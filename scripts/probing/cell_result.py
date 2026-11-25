@@ -23,7 +23,9 @@ cell as failed instead.
 
 Live latency is the receive time minus the publisher's send time. The two clocks
 are on different machines, so only differences between latencies mean anything:
-the rise during the probe over the two seconds before it.
+the rise during the probe over the median of the two seconds before it. The
+median, because those seconds can include the start of the session, where a
+congestion controller still in slow start delays some objects by a round trip.
 """
 
 import argparse
@@ -131,8 +133,8 @@ def main():
         result["live_latency_before"] = before
         result["live_latency_during"] = during
         if before and during:
-            result["live_p95_rise_ms"] = during["p95_ms"] - before["p95_ms"]
-            result["live_max_rise_ms"] = during["max_ms"] - before["max_ms"]
+            result["live_p95_rise_ms"] = during["p95_ms"] - before["p50_ms"]
+            result["live_max_rise_ms"] = during["max_ms"] - before["p50_ms"]
 
         deadline = start + probe_duration_ms(a.probe) * 1000 + ALLOWANCE_US
         on_time = sum(int(r["bytes"]) for r in probe_rows if int(r["received_us"]) <= deadline)

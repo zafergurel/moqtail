@@ -29,6 +29,10 @@ The rules, with the published values they start from:
   Completion  fits when 80 % of the probe's bytes arrived within its duration
               plus 250 ms (the share WebRTC needs of a probe cluster)
 
+The live p95 rise is the p95 of live latency during the probe minus the median of
+the two seconds before it, recomputed here from each cell's stored latencies so
+that cells written by any version of cell_result.py agree.
+
 For greedy probes it also prints the ramp: how long after the request the probe's
 own receive rate, in 200 ms bins, first reached each of RAMP_STEPS.
 """
@@ -74,6 +78,13 @@ def verdicts(cell):
     }
 
 
+def live_rise(cell):
+    before, during = cell.get("live_latency_before"), cell.get("live_latency_during")
+    if not before or not during:
+        return None
+    return during["p95_ms"] - before["p50_ms"]
+
+
 def fits(cell):
     return cell["rate"] == 0 or cell["rate"] >= cell["next_bps"]
 
@@ -117,7 +128,7 @@ def main():
             mean([x.get("pct") for x in s]), mean([x.get("pdt") for x in s]),
             mean([x.get("delay_rise_ms") for x in s], 1),
             mean([c.get("completion") for c in ran]),
-            mean([c.get("live_p95_rise_ms") for c in ran], 1),
+            mean([live_rise(c) for c in ran], 1),
             sum(c.get("live_gaps", 0) for c in ran),
         ])
     print("## Measurements\n")

@@ -44,7 +44,7 @@ echo "Deploying $SOURCE"
 copy() {
   local target=$1 dir=$2
   rsync -az --delete \
-    --exclude .git --exclude target --exclude node_modules --exclude results \
+    --exclude .git --exclude target --exclude node_modules --exclude results --exclude __pycache__ \
     --exclude 'docs/.vitepress/dist' --exclude 'docs/.vitepress/cache' \
     --exclude 'scripts/.env' --exclude 'scripts/tc/.env' --exclude 'apps/relay/cert/*.pem' \
     "$ROOT_DIR/" "$target:$dir/"
