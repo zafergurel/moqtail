@@ -15,6 +15,7 @@
 use crate::cli::{CliFilter, DeliveryMode};
 use crate::connection::MoqConnection;
 use crate::filter_spec::{check_limit, object_filter};
+use crate::probe::{ProbeConfig, Recorder};
 use crate::routing::{Router, Window};
 use crate::stats::ReceptionStats;
 use crate::utils::should_log;
@@ -23,6 +24,7 @@ use moqtail::model::common::location::Location;
 use moqtail::model::common::tuple::{Tuple, TupleField};
 use moqtail::model::control::constant::{GroupOrder, SwitchMode};
 use moqtail::model::control::control_message::ControlMessage;
+use moqtail::model::control::request_error::RequestError;
 use moqtail::model::control::request_update::RequestUpdate;
 use moqtail::model::control::subscribe::Subscribe;
 use moqtail::model::data::constant::{DEFAULT_PUBLISHER_PRIORITY, ObjectStatus};
@@ -112,7 +114,7 @@ fn filter_parameters(config: &SubscribeConfig) -> Vec<MessageParameter> {
 /// request-stream handler, which the caller keeps alive for the subscription's
 /// lifetime.
 #[allow(clippy::too_many_arguments)]
-async fn subscribe_track(
+pub(crate) async fn subscribe_track(
   connection: &Arc<TransportConnection>,
   namespace: &str,
   track_name: &str,
@@ -167,12 +169,24 @@ async fn subscribe_track(
       Ok((m.track_alias, largest, request_stream))
     }
     Ok(ControlMessage::RequestError(m)) => {
-      anyhow::bail!("SUBSCRIBE for {} refused: {:?}", track_name, m)
+      Err(anyhow::Error::new(Refused(*m)).context(format!("SUBSCRIBE for {track_name} refused")))
     }
     Ok(m) => anyhow::bail!("Expected SubscribeOk for {}, got {:?}", track_name, m),
     Err(e) => anyhow::bail!("Failed waiting for SubscribeOk for {}: {:?}", track_name, e),
   }
 }
+
+/// A SUBSCRIBE the publisher refused, with its answer.
+#[derive(Debug)]
+pub(crate) struct Refused(pub RequestError);
+
+impl std::fmt::Display for Refused {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    write!(f, "{:?}", self.0)
+  }
+}
+
+impl std::error::Error for Refused {}
 
 #[derive(Clone)]
 pub struct SubscribeConfig {
@@ -208,6 +222,8 @@ pub struct SubscribeConfig {
   pub ignore_filter_limit: bool,
   /// Counts what arrives for a load test; `None` outside one.
   pub perf: Option<Arc<crate::perf::PerfRecorder>>,
+  /// Probe tracks to run beside the subscription; `None` runs none.
+  pub probe: Option<ProbeConfig>,
 }
 
 pub async fn run(moq: MoqConnection, config: SubscribeConfig) -> Result<()> {
@@ -365,6 +381,20 @@ pub async fn run(moq: MoqConnection, config: SubscribeConfig) -> Result<()> {
     }));
   }
 
+  let recorder = match &config.probe {
+    Some(probe) => {
+      let recorder = Recorder::new(probe.log.as_deref())?;
+      subscriptions.push(tokio::spawn(crate::probe::run(
+        connection.clone(),
+        router.clone(),
+        recorder.clone(),
+        probe.clone(),
+      )));
+      Some(recorder)
+    }
+    None => None,
+  };
+
   if let Some((ref extra_name, extra_priority)) = config.extra_track {
     // The extra track is for priority testing and carries no Range Filters.
     let extra_filters = vec![MessageParameter::new_location_filter(
@@ -417,6 +447,7 @@ pub async fn run(moq: MoqConnection, config: SubscribeConfig) -> Result<()> {
         config.duration,
         all_done,
         config.perf.clone(),
+        recorder,
       )
       .await
     }
@@ -593,6 +624,7 @@ async fn receive_streams(
   duration: u64,
   all_done: impl std::future::Future<Output = ()>,
   perf: Option<Arc<crate::perf::PerfRecorder>>,
+  recorder: Option<Arc<Recorder>>,
 ) -> Result<()> {
   info!("Listening for incoming streams...");
 
@@ -601,14 +633,21 @@ async fn receive_streams(
   let pending_fetches_clone = pending_fetches.clone();
 
   let task_router = router.clone();
+  let task_recorder = recorder.clone();
   let stream_task = tokio::spawn(async move {
     let router = task_router;
-    let mut stats = ReceptionStats::new();
+    let stats = Arc::new(Mutex::new(ReceptionStats::new()));
+    // One reader per stream: read in turn, a stream's objects would be timed only
+    // once the stream before it had ended.
+    let mut readers = tokio::task::JoinSet::new();
 
     loop {
       match conn.accept_uni().await {
         Ok(stream) => {
           let stream_handler = RecvDataStream::new(stream, pending_fetches_clone.clone());
+          let (router, stats) = (router.clone(), stats.clone());
+          let (perf, task_recorder) = (perf.clone(), task_recorder.clone());
+          readers.spawn(async move {
           let mut handler = &stream_handler;
           let mut fill_request: Option<Option<u64>> = None;
 
@@ -645,6 +684,7 @@ async fn receive_streams(
                     ),
                   }
                 }
+                let mut stats = stats.lock().unwrap();
                 stats.record_duplicates(route.duplicates);
 
                 for (owner, label) in route.owners.iter().zip(labels) {
@@ -661,6 +701,16 @@ async fn receive_streams(
                   if let Some(perf) = &perf {
                     let payload = obj.payload.as_ref().map_or(0, |p| p.len());
                     perf.record(payload, obj.properties.as_ref(), status == "GAP");
+                  }
+                  if let Some(recorder) = &task_recorder {
+                    recorder.object(
+                      *owner,
+                      &label,
+                      obj.location.group,
+                      obj.location.object,
+                      obj.payload.as_ref().map_or(0, |p| p.len()),
+                      crate::perf::sent_at(obj.properties.as_ref()),
+                    );
                   }
 
                   // Where a group or the track ends is always worth seeing.
@@ -692,6 +742,7 @@ async fn receive_streams(
               }
             }
           }
+          });
         }
         Err(e) => {
           info!("Stream accept ended: {:?}", e);
@@ -700,6 +751,12 @@ async fn receive_streams(
       }
     }
 
+    // The connection is closed, so every reader ends with its stream.
+    while readers.join_next().await.is_some() {}
+    let stats = Arc::into_inner(stats)
+      .expect("every reader has ended")
+      .into_inner()
+      .unwrap();
     stats.report();
     stats
   });
@@ -707,6 +764,9 @@ async fn receive_streams(
   close_when_done(connection, duration, all_done).await;
 
   let stats = stream_task.await?;
+  if let Some(recorder) = &recorder {
+    recorder.flush();
+  }
   report_subscriptions(&stats, &router);
 
   Ok(())

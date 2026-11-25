@@ -18,6 +18,7 @@ mod fetcher;
 mod filter_spec;
 mod perf;
 mod prefix_subscriber;
+mod probe;
 mod publisher;
 mod routing;
 mod stats;
@@ -205,6 +206,13 @@ async fn run_command(moq_conn: Option<MoqConnection>, cli: Cli) -> Result<(), an
         update_range_filters: cli.update_range_filter,
         ignore_filter_limit: cli.ignore_filter_limit,
         perf: None,
+        probe: (!cli.probe.is_empty()).then(|| probe::ProbeConfig {
+          names: cli.probe.clone(),
+          after: cli.probe_after,
+          every: cli.probe_every,
+          count: cli.probe_count,
+          log: cli.probe_log.clone(),
+        }),
       };
       if cli.sessions > 1 || cli.report.is_some() {
         let load = perf::LoadConfig {

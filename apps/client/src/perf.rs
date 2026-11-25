@@ -80,7 +80,8 @@ impl PerfRecorder {
   }
 }
 
-fn sent_at(properties: Option<&Vec<ObjectProperty>>) -> Option<u64> {
+/// The send time an object carries, in microseconds, if it carries one.
+pub fn sent_at(properties: Option<&Vec<ObjectProperty>>) -> Option<u64> {
   properties?.iter().find_map(|p| match p {
     ObjectProperty::Unknown {
       kvp: KeyValuePair::VarInt { type_value, value },

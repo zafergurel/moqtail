@@ -384,6 +384,29 @@ pub struct Cli {
   #[arg(long)]
   pub switch_track: Option<String>,
 
+  /// A probe track to run beside the subscription, by name, such as d1000-r3000000;
+  /// repeatable, and the names are run in turn (subscribe only). The relay
+  /// generates the probe, and what arrives says whether the link carries more.
+  #[arg(long)]
+  pub probe: Vec<String>,
+
+  /// Seconds after subscribing that the first --probe starts
+  #[arg(long, default_value_t = 2)]
+  pub probe_after: u64,
+
+  /// Seconds from the start of one --probe to the start of the next
+  #[arg(long, default_value_t = 3)]
+  pub probe_every: u64,
+
+  /// Probes to run in all; 0 runs each --probe once
+  #[arg(long, default_value_t = 0)]
+  pub probe_count: u64,
+
+  /// Write every object received to this CSV file, and one summary per probe to
+  /// <file>.probes.jsonl (subscribe + --probe only)
+  #[arg(long)]
+  pub probe_log: Option<String>,
+
   /// How the switch stops the subscription it suspends
   #[arg(long, value_enum, default_value = "hard")]
   pub switch_mode: CliSwitchMode,
