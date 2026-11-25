@@ -34,6 +34,8 @@
 #   --next <bps>        Bitrate the probe decides about, for scoring (default 4000000)
 #   --fps <n>           Objects per second of the live track (default 30)
 #   --warmup <s>        Seconds of live playback before the probe (default 5)
+#   --cross <kind>      Competing traffic through the same shaped link: none, or tcp
+#                       for one long Cubic flow from the relay host (default none)
 #   --build             Build the binaries on both hosts first
 #   --output <dir>      Results directory (default results/probing_<time>)
 #   --resume            Continue an existing --output directory
@@ -49,7 +51,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 CC_LIST="bbr"; RATES="0"; DELAYS="100"; QUEUES="300"; LOSSES="0"; PROBES=""
-REPS=10; LIVE=1000000; NEXT=4000000; FPS=30; WARMUP=5
+REPS=10; LIVE=1000000; NEXT=4000000; FPS=30; WARMUP=5; CROSS=none
 BUILD=false; RESUME=false; OUTPUT_DIR=""
 
 while [ $# -gt 0 ]; do
@@ -65,10 +67,11 @@ while [ $# -gt 0 ]; do
     --next) NEXT="$2"; shift 2 ;;
     --fps) FPS="$2"; shift 2 ;;
     --warmup) WARMUP="$2"; shift 2 ;;
+    --cross) CROSS="$2"; shift 2 ;;
     --build) BUILD=true; shift ;;
     --output) OUTPUT_DIR="$2"; shift 2 ;;
     --resume) RESUME=true; shift ;;
-    --help|-h) sed -n '16,44p' "$0"; exit 0 ;;
+    --help|-h) sed -n '16,46p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -77,6 +80,7 @@ log() { echo "[$(date '+%H:%M:%S')] $*"; }
 die() { log "ERROR: $*"; exit 1; }
 
 [ -n "$PROBES" ] || die "--probes is required"
+[[ "$CROSS" =~ ^(none|tcp)$ ]] || die "--cross is none or tcp"
 for name in ${PROBES//,/ }; do
   [[ "$name" =~ ^[a-z0-9-]+$ ]] || die "probe name '$name' is not a track name this script handles"
 done
@@ -91,6 +95,8 @@ TC_MARK=42
 NAMESPACE=probing
 REMOTE_DIR=/tmp/moqtail-probing
 LOCK="$REMOTE_DIR.lock"
+# The iperf3 server on the relay host sends the cross-traffic flow from this port.
+CROSS_PORT=5299
 
 OUTPUT_DIR="${OUTPUT_DIR:-$ROOT_DIR/results/probing_$(date +%Y%m%d_%H%M%S)}"
 RUN_ID="$(basename "$OUTPUT_DIR")"
@@ -201,6 +207,57 @@ ensure_running() {
     log "The publisher is down; restarting it"
     start_publisher
   fi
+
+  if [ "$CROSS" = tcp ] && { [ -z "$CROSS_PID" ] || ! kill -0 "$CROSS_PID" 2>/dev/null; }; then
+    start_cross
+  fi
+}
+
+# ── Cross traffic ───────────────────────────────────────────────────────────────
+
+CROSS_PID=""
+OFFLOAD_SAVED=""
+
+# One long TCP flow from the relay host to this machine (iperf3 in reverse), marked
+# into the same tc class as the relay's traffic so both share the queue.
+setup_cross() {
+  local iface
+  iface=$(relay "ip route get $SUBSCRIBER_IP" | awk '{for(i=1;i<=NF;i++) if ($i=="dev") {print $(i+1); exit}}')
+  # TCP hands tc 64 kB segmentation buffers, which the queue limit in packets cannot
+  # bound; off for the run, restored by cleanup.
+  OFFLOAD_SAVED="$iface $(relay "ethtool -k $iface" | awk '/^tcp-segmentation-offload:/{t=$2} /^generic-segmentation-offload:/{g=$2} END{print t, g}')"
+  log "Cross traffic: one TCP flow on port $CROSS_PORT; tso and gso off on $iface (were: ${OFFLOAD_SAVED#* })"
+  relay "sudo ethtool -K $iface tso off gso off" || die "ethtool failed on the relay host"
+  relay "sudo iptables -t mangle -C OUTPUT -p tcp --sport $CROSS_PORT -d $SUBSCRIBER_IP -j MARK --set-mark $TC_MARK 2>/dev/null \
+    || sudo iptables -t mangle -A OUTPUT -p tcp --sport $CROSS_PORT -d $SUBSCRIBER_IP -j MARK --set-mark $TC_MARK" \
+    || die "iptables failed on the relay host"
+  relay "mkdir -p $REMOTE_DIR; iperf3 -s -p $CROSS_PORT -D -I $REMOTE_DIR/iperf.pid --logfile $REMOTE_DIR/iperf.log" \
+    || die "iperf3 server did not start on the relay host"
+  sleep 1
+}
+
+start_cross() {
+  if [ -n "$CROSS_PID" ]; then
+    log "The cross-traffic flow is down; restarting it"
+  fi
+  iperf3 -c "$RELAY_IP" -p "$CROSS_PORT" -B "$SUBSCRIBER_IP" -R -C cubic -t 86400 -i 10 \
+    > "$OUTPUT_DIR/cross.log" 2>&1 &
+  CROSS_PID=$!
+  sleep 5
+}
+
+teardown_cross() {
+  if [ -n "$CROSS_PID" ]; then
+    kill "$CROSS_PID" 2>/dev/null || true
+  fi
+  CROSS_PID=""
+  relay "[ -f $REMOTE_DIR/iperf.pid ] && kill \$(cat $REMOTE_DIR/iperf.pid) 2>/dev/null; rm -f $REMOTE_DIR/iperf.pid; \
+    sudo iptables -t mangle -D OUTPUT -p tcp --sport $CROSS_PORT -d $SUBSCRIBER_IP -j MARK --set-mark $TC_MARK 2>/dev/null; true"
+  if [ -n "$OFFLOAD_SAVED" ]; then
+    read -r iface tso gso <<<"$OFFLOAD_SAVED"
+    relay "sudo ethtool -K $iface tso $tso gso $gso" || log "could not restore tso/gso on $iface: set tso $tso gso $gso"
+    OFFLOAD_SAVED=""
+  fi
 }
 
 # ── Link shaping ────────────────────────────────────────────────────────────────
@@ -219,7 +276,8 @@ clear_link() {
 }
 
 cleanup() {
-  log "Cleaning up: link, relay, publisher, lock"
+  log "Cleaning up: link, relay, publisher, cross traffic, lock"
+  teardown_cross
   clear_link
   stop_relay
   relay "rm -rf $LOCK"
@@ -273,7 +331,7 @@ json.dump({
   "queues_ms": [int(q) for q in "$QUEUES".split(",")],
   "losses_pct": [float(l) for l in "$LOSSES".split(",")],
   "probes": "$PROBES".split(","), "reps": $REPS,
-  "live_bps": $LIVE, "next_bps": $NEXT, "fps": $FPS, "warmup_s": $WARMUP,
+  "live_bps": $LIVE, "next_bps": $NEXT, "fps": $FPS, "warmup_s": $WARMUP, "cross": "$CROSS",
 }, open(sys.argv[1], "w"), indent=2)
 PYEOF
 }
@@ -289,6 +347,9 @@ TOTAL=$(( ${#CCS[@]} * ${#RATE_LIST[@]} * ${#DELAY_LIST[@]} * ${#QUEUE_LIST[@]} 
 log "Run $RUN_ID: subscriber $SUBSCRIBER_IP on $SUBSCRIBER_IFACE, relay $RELAY_IP"
 log "Total runs: $TOTAL"
 write_metadata
+if [ "$CROSS" = tcp ]; then
+  setup_cross
+fi
 
 done_count=0
 for cc in "${CCS[@]}"; do

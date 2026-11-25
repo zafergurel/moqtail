@@ -570,6 +570,15 @@ All of it holds for one path with no competing traffic.
 One factor at a time away from the baseline. Output: the conditions under which the phase 1
 choice stops holding, and whether `d` should scale with the round trip.
 
+As run (2026-11-25): P-gap at 500 ms and 1 s, each with `r` = N − L; F waits for phase 4.
+The baseline is phase 1's 1 → 4 Mbps at 100 ms round trip, 300 ms queue, no loss, with links
+at 3.6, 4.0 and 4.72 Mbps. tc delays only the downlink, so the one-way delays become added
+round trips of 2, 300 and 600 ms (100 ms is the baseline); the delay run adds P-gap at 2 s,
+since 500 ms is less than one round trip at 600 ms. The cross-traffic run (`--cross tcp`) keeps
+one Cubic iperf3 flow from the relay host to hp in the same tc class for the whole run, with
+TSO and GSO off on the relay host's interface so the queue limit holds; its links are 4.72, 8
+and 9.44 Mbps, since the flow takes about half the link, so its verdicts are read per link.
+
 **Phase 3: real switches on a changing link.** The client starts on the lowest rung, probes
 every 5 s (WebRTC's interval while application-limited) and switches with SWITCH_FROM when a
 probe passes. All methods use Shaka's rule and values: up when the estimate reaches the next

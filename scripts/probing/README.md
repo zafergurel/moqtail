@@ -51,6 +51,10 @@ scripts/expctl/expctl report <id>
 that has a `<cell>.json`. See `bash scripts/probing/experiment.sh --help` for the
 options.
 
+With `--cross tcp` a run also starts an iperf3 server on the relay host (TCP port 5299) and one long Cubic flow from it to hp, marked into the probing tc class. For the
+run it turns TSO and GSO off on the relay host's interface, so that the queue limit
+counts real packets, and turns them back to their earlier state when it ends.
+
 ## Files of a run
 
 In `results/<id>/` on hp:
@@ -59,6 +63,7 @@ In `results/<id>/` on hp:
 | -------------------------- | -------------------------------------------------------------------- |
 | `experiment-metadata.json` | The source stamp, the subscriber's address and interface, the matrix |
 | `link.csv`                 | Every link change, with its time                                     |
+| `cross.log`                | The iperf3 cross-traffic flow, with `--cross tcp`                    |
 | `<cell>.json`              | The cell's measurements; its presence marks the cell done            |
 | `<cell>.csv`               | Every object received, live and probe                                |
 | `<cell>.csv.probes.jsonl`  | The client's summary of the probe                                    |

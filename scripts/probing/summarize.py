@@ -108,6 +108,10 @@ def main():
 
     print(f"# Probing run {results.name}\n")
     print(f"{len(cells)} cells measured, {len(failed)} failed.\n")
+    metadata = results / "experiment-metadata.json"
+    if metadata.exists() and json.loads(metadata.read_text()).get("cross", "none") != "none":
+        print("A competing TCP flow shared the link, so the link rate overstates what the switch")
+        print("can get: read the verdicts per link, not against the fits/does-not-fit truth.\n")
     if not cells:
         return
 
