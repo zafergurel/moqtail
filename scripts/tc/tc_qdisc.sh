@@ -71,11 +71,12 @@ fi
 # ── netem leaf qdisc (delay) ──────────────────────────────────────────────────
 
 # netem holds the packets it delays as well as the backlog, so its limit covers
-# both: the packets that arrive at RATE over queue_ms + delay_ms. 1250 bytes is a
-# typical QUIC packet on the wire.
+# both: the packets that arrive at RATE over queue_ms + delay_ms. A sender that
+# fills the path MTU sends 1500-byte frames on Ethernet; one that uses segmentation
+# offload hands tc much larger buffers, which this limit cannot bound.
 NETEM="delay ${DELAY_MS}ms"
 if [ -n "$QUEUE_MS" ]; then
-  LIMIT=$(( RATE / 8 * (QUEUE_MS + DELAY_MS) / 1000 / 1250 ))
+  LIMIT=$(( RATE / 8 * (QUEUE_MS + DELAY_MS) / 1000 / 1500 ))
   [ "$LIMIT" -lt 4 ] && LIMIT=4
   NETEM="$NETEM limit $LIMIT"
 fi

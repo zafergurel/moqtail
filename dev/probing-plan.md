@@ -451,7 +451,19 @@ than the relay's 5 s maximum, a single 3 Mbps probe cannot work there, and only 
 candidate remains. If the first burst overshoots instead, the greedy candidates need the
 `max_rate` cap set near the top rung.
 
-**Phase 0 results (2026-11-25).** Runs `phase0-sanity`, `phase0-ramp-2s` and
+**These phase 0 results are invalid, and so are runs `phase1-bbr` (428 cells) and
+`phase1-cubic`.** The relay used UDP segmentation offload, so tc counted each buffer of up to
+about 44 datagrams as one packet: the 300 ms queue held up to 2.3 s of data (564 kB in 70
+"packets" at 2 Mbps, measured). Rates were right; queueing delay, live latency cost and loss
+were not. The relay now has `segmentation_offload`, which the experiments turn off; the queue
+then held 119.5 kB in 80 packets of 1,494 bytes, and the tc script sizes its limit for
+1,500-byte packets. Phase 0 and phase 1 run again as `p0b-*` and `p1b-*`. Two more bugs found
+in the same pause: a greedy probe was written into the transport at once, so `d` bounded the
+writing, not the delivery (the relay now resets its streams at `d`); and the sender waited for
+each group to be acknowledged before opening the next. The client now ends a probing session
+when its probe is over, since a paced probe on a slow link drains for several times `d`.
+
+**Phase 0 results, first attempt (2026-11-25, invalid, see above).** Runs `phase0-sanity`, `phase0-ramp-2s` and
 `phase0-ramp-30s` on hp: 80 cells, none failed; relay and client byte counts matched in all 80.
 
 - The delay trend separates the cases. On a 4 Mbps link with 1 Mbps live, a 1 Mbps probe kept

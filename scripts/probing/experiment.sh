@@ -151,6 +151,9 @@ bind: '[::]:$PORT'
 cert_file: $RELAY_PROJECT/apps/relay/cert/cert.pem
 key_file: $RELAY_PROJECT/apps/relay/cert/key.pem
 congestion_control: $cc
+# tc counts a segmentation-offload buffer as one packet, which would make the
+# emulated queue many times longer than set.
+segmentation_offload: false
 probe:
   enable: true
 YAML
@@ -236,7 +239,9 @@ probe_seconds() {
 run_cell() {
   local cell=$1 cc=$2 rate=$3 delay=$4 queue=$5 loss=$6 probe=$7 rep=$8 last_try=${9:-}
   local out="$OUTPUT_DIR/$cell"
-  local seconds=$(( WARMUP + $(probe_seconds "$probe") + 5 ))
+  # The client ends the session once the probe is over; this only caps it. A paced
+  # probe on a slow link drains for several times its duration.
+  local seconds=$(( WARMUP + $(probe_seconds "$probe") + 20 ))
   local offset
   offset=$(relay "stat -c %s $REMOTE_DIR/relay.log")
 
