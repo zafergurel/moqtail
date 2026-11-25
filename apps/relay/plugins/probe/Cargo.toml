@@ -1,0 +1,19 @@
+[package]
+name = "relay-probe"
+description = "MOQtail relay plugin that serves probe tracks for bandwidth estimation"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+bytes.workspace = true
+moqtail.workspace = true
+moqtail-probe.workspace = true
+relay-hooks = { path = "../../../../libs/relay-hooks" }
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true

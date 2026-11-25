@@ -25,7 +25,10 @@
 //!
 //! Everything that serves or exports this data lives in the observability crate,
 //! `relay-api`, which the core never imports.
+//!
+//! [`session_tracks`] is a fourth hook, for plugins that serve tracks themselves.
 
+pub mod session_tracks;
 pub mod settings;
 pub mod stats;
 

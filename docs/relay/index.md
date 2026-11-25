@@ -14,7 +14,7 @@ The MOQtail relay sits between publishers and subscribers. A publisher sends a t
 
 **Relay mesh.** Relays connect to each other over raw QUIC and tell each other which namespaces their clients publish. A relay routes each request to the cheapest source it knows for the namespace, and Hop IDs keep announcements from going around in a loop. A subscriber on one relay can then receive a track published on another. See [Build a relay mesh](/relay/clustering).
 
-**Observability.** An optional HTTP API under `/api/v1` reports connections, tracks, the cache and the time objects spend in the relay. It also serves Prometheus metrics, with a Grafana dashboard in `apps/relay-api/grafana`, streams events, and runs an MCP server so an AI agent can inspect the relay. Separately, qlog traces record the control messages of every connection. The API is a Cargo feature: a relay built without it carries none of this code. See [Monitor the relay](/relay/observability) and [Connect an AI agent](/relay/mcp).
+**Observability.** An optional HTTP API under `/api/v1` reports connections, tracks, the cache and the time objects spend in the relay. It also serves Prometheus metrics, with a Grafana dashboard in `apps/relay/plugins/api/grafana`, streams events, and runs an MCP server so an AI agent can inspect the relay. Separately, qlog traces record the control messages of every connection. The API is a Cargo feature: a relay built without it carries none of this code. See [Monitor the relay](/relay/observability) and [Connect an AI agent](/relay/mcp).
 
 **Post-quantum TLS.** Connections use TLS 1.3 only. Next to the classical key exchanges, the relay offers X25519MLKEM768, a hybrid post-quantum key exchange that some QUIC clients use by default.
 

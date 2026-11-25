@@ -27,6 +27,8 @@ async fn main() -> Result<(), anyhow::Error> {
   let mut server = Server::new();
   #[cfg(feature = "observability")]
   observability::start(&server)?;
+  #[cfg(feature = "probing")]
+  relay_probe::install(&server.app_config.probe).map_err(anyhow::Error::msg)?;
   // An error here, such as a port already in use, ends the relay with a failure
   // status and the reason, rather than a silent success.
   server

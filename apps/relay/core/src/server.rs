@@ -19,6 +19,7 @@ mod logging;
 mod message_handlers;
 mod requests;
 mod session;
+mod session_tracks;
 mod ssts;
 mod stream_id;
 mod subscription;

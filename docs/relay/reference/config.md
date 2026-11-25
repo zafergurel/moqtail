@@ -31,4 +31,4 @@ This is the file `apps/relay/relay.example.yaml` from the repository. It lists e
 
 <<< ../../../apps/relay/relay.example.yaml
 
-The field documentation on `AppConfig` in [`apps/relay/src/server/config.rs`](https://github.com/moqtail/moqtail/blob/main/apps/relay/src/server/config.rs) has the longer descriptions.
+The field documentation on `AppConfig` in [`apps/relay/core/src/server/config.rs`](https://github.com/moqtail/moqtail/blob/main/apps/relay/core/src/server/config.rs) has the longer descriptions.

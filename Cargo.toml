@@ -1,5 +1,5 @@
 [workspace]
-members = ["apps/relay", "apps/relay-api", "apps/client", "libs/moqtail-rs", "libs/moqtail-ssts", "libs/relay-hooks"]
+members = ["apps/relay/core", "apps/relay/plugins/api", "apps/relay/plugins/probe", "apps/client", "libs/moqtail-rs", "libs/moqtail-ssts", "libs/moqtail-probe", "libs/relay-hooks"]
 resolver = "2"
 
 [workspace.dependencies]
@@ -12,6 +12,7 @@ hex = "0.4"
 humantime-serde = "1.1.1"
 moqtail = { version = "*", path = "libs/moqtail-rs" }
 moqtail-ssts = { version = "*", path = "libs/moqtail-ssts" }
+moqtail-probe = { version = "*", path = "libs/moqtail-probe" }
 moka = { version = "0.12", features = ["future"] }
 once_cell = "1.21.4"
 rand = "0.10"

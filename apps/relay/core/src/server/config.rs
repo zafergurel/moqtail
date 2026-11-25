@@ -17,7 +17,7 @@ use clap::Parser;
 use figment::Figment;
 use figment::providers::{Format, Yaml};
 use moqtail::model::control::constant::SUPPORTED_VERSIONS;
-use relay_hooks::settings::ApiSettings;
+use relay_hooks::settings::{ApiSettings, ProbeSettings};
 use serde::{Deserialize, Serialize};
 use smart_default::SmartDefault;
 use socket2::{Domain, Socket, Type};
@@ -28,7 +28,7 @@ use std::time::Duration;
 use tracing::{error, info, warn};
 use validator::Validate;
 use wtransport::Identity;
-use wtransport::quinn::congestion::BbrConfig;
+use wtransport::quinn::congestion::{BbrConfig, CubicConfig};
 use wtransport::quinn::{self, TransportConfig};
 use wtransport::tls::WEBTRANSPORT_ALPN;
 use wtransport::tls::rustls;
@@ -54,6 +54,14 @@ pub enum TrackAliasMode {
   PerTrack,
   /// A fresh alias for every subscription, unique within the subscriber's session.
   PerSubscription,
+}
+
+/// The congestion controller of every QUIC connection the relay accepts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CongestionControl {
+  Bbr,
+  Cubic,
 }
 
 /// Upper bound on `io_sockets`. Past the core count extra sockets only add
@@ -174,6 +182,9 @@ pub struct AppConfig {
   /// Track Alias given to subscribers: one per subscription, or one per track.
   #[default(TrackAliasMode::PerSubscription)]
   pub track_alias_mode: TrackAliasMode,
+  /// Congestion controller of the connections the relay accepts: bbr or cubic.
+  #[default(CongestionControl::Bbr)]
+  pub congestion_control: CongestionControl,
   /// Simulate a bandwidth cap per subscriber connection (kbps). 0 = unlimited.
   /// Useful for testing QUIC stream priority scheduling without OS-level throttling.
   pub write_kbps_limit: u64,
@@ -270,6 +281,9 @@ pub struct AppConfig {
   /// The HTTP API and the measurements behind it, under `api:`; the fields are
   /// documented on `relay_hooks::settings::ApiSettings`.
   pub api: ApiSettings,
+  /// Probe tracks, under `probe:`; the fields are documented on
+  /// `relay_hooks::settings::ProbeSettings`.
+  pub probe: ProbeSettings,
 }
 
 impl AppConfig {
@@ -330,9 +344,15 @@ impl AppConfig {
 
   /// The QUIC transport settings every connection uses.
   pub fn transport_config(&self) -> Result<TransportConfig> {
-    // set up BBR congestion control
     let mut transport_config = TransportConfig::default();
-    transport_config.congestion_controller_factory(Arc::new(BbrConfig::default()));
+    match self.congestion_control {
+      CongestionControl::Bbr => {
+        transport_config.congestion_controller_factory(Arc::new(BbrConfig::default()))
+      }
+      CongestionControl::Cubic => {
+        transport_config.congestion_controller_factory(Arc::new(CubicConfig::default()))
+      }
+    };
     transport_config.keep_alive_interval(Some(self.keep_alive_interval));
     transport_config.max_idle_timeout(Some(self.max_idle_timeout.try_into()?));
     // Request flow control: bound the number of concurrent request streams a peer
@@ -534,6 +554,18 @@ mod tests {
     assert_eq!(config.track_alias_mode, TrackAliasMode::PerTrack);
   }
 
+  #[test]
+  fn congestion_control_defaults_to_bbr_and_refuses_unknown_names() {
+    assert_eq!(
+      AppConfig::default().congestion_control,
+      CongestionControl::Bbr
+    );
+    let config = from_yaml("congestion_control: cubic").unwrap();
+    assert_eq!(config.congestion_control, CongestionControl::Cubic);
+    assert!(config.transport_config().is_ok());
+    assert!(from_yaml("congestion_control: reno").is_err());
+  }
+
   fn test_config(max_request_streams: u64) -> AppConfig {
     AppConfig {
       max_request_streams,
@@ -709,7 +741,7 @@ mod tests {
 
   #[test]
   fn the_example_config_loads() {
-    from_yaml(include_str!("../../relay.example.yaml")).unwrap();
+    from_yaml(include_str!("../../../relay.example.yaml")).unwrap();
   }
 
   #[test]

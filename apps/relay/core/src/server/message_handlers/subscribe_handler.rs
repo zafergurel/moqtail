@@ -18,6 +18,7 @@ use crate::server::requests::DownstreamRequest;
 use crate::server::session::client::MOQTClient;
 use crate::server::session::client::switch_context::SwitchPlan;
 use crate::server::session::session_context::SessionContext;
+use crate::server::session_tracks::Peer;
 use crate::server::subscription::Subscription;
 use crate::server::subscription::filter_constructor;
 use crate::server::subscription::subscription_manager::SubscriptionId;
@@ -171,6 +172,17 @@ async fn handle_subscribe_message(
   info!("received Subscribe message: {:?}", sub);
   let track_namespace = sub.track_namespace.clone();
   let full_track_name = sub.get_full_track_name();
+
+  // A session-scoped track is served by a plugin, if one takes it, and touches no
+  // track state: it is never shared, cached or forwarded.
+  if track_namespace.is_session_namespace()
+    && let Some(session_tracks) = relay_hooks::session_tracks::handler()
+  {
+    let peer = Arc::new(Peer::new(client.clone(), context.clone()));
+    if session_tracks.subscribe(sub.clone(), peer) {
+      return Ok(());
+    }
+  }
 
   // The relay applies Range Filters itself, so ones it cannot honour are refused
   // before anything is created rather than dropped.
@@ -600,6 +612,12 @@ pub(crate) async fn cancel_subscription(
   request_id: u64,
   context: &Arc<SessionContext>,
 ) {
+  if let Some(session_tracks) = relay_hooks::session_tracks::handler()
+    && session_tracks.cancel(context.connection_id as u64, request_id)
+  {
+    return;
+  }
+
   // find the track alias by using the request id
   let full_track_name = {
     let Some(request) = client.downstream_requests.get_subscribe(request_id).await else {

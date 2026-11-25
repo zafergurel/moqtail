@@ -1,0 +1,14 @@
+[package]
+name = "moqtail-probe"
+description = "Probe tracks for bandwidth estimation in MOQT: names, shapes, schedules and limits"
+keywords = ["moq", "moqt", "abr", "bandwidth", "probing"]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+serde_json.workspace = true

@@ -12,7 +12,7 @@ on:
       - 'apps/relay/**'
       - 'libs/moqtail-rs/**'
       - 'libs/moqtail-ssts/**'
-      - 'apps/relay-api/**'
+      - 'libs/moqtail-probe/**'
       - 'libs/relay-hooks/**'
       - 'Cargo.toml'
       - 'Cargo.lock'

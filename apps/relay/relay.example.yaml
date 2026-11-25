@@ -1,5 +1,5 @@
 # MOQtail relay configuration. Every key is optional and shown here with its
-# default; full descriptions are on `AppConfig` in apps/relay/src/server/config.rs.
+# default; full descriptions are on `AppConfig` in apps/relay/core/src/server/config.rs.
 # Pass with `relay --config <file>`; --bind, --cert-file and --key-file override it.
 # Durations take units: 500ms, 10s, 30m, 1h. Relative paths resolve against the
 # directory the relay is started from, not this file's.
@@ -52,6 +52,8 @@ delivery_timeout: 0s
 max_subscriber_queue_bytes: 16777216
 # PUBLISH streams per SUBSCRIBE_TRACKS before PUBLISH_SKIPPED.
 max_publish_streams: 0
+# Congestion controller of the connections the relay accepts: bbr or cubic.
+congestion_control: bbr
 # Simulated per-connection bandwidth cap in kbps.
 write_kbps_limit: 0
 
@@ -154,3 +156,34 @@ api:
   # publisher connects to this relay over loopback. Needs enable.
   metrics_track_enable: false
   # metrics_resource_id: 0123456789abcdef
+
+# Probe tracks: synthetic tracks a subscriber asks for under .session/.probe to
+# measure the bandwidth from the relay to itself. The track name describes the
+# probe, such as d1000-r3000000 for 3 Mbps over one second.
+probe:
+  enable: false
+  # Limits on one probe. A probe over any of them is refused, never shortened.
+  max_duration: 5s
+  max_bytes: 10000000
+  # Bits per second. Greedy probes, which name no rate, are held to it.
+  max_rate: 50000000
+  max_object_size: 1048576
+  # Objects per second.
+  max_object_rate: 1000
+  # Limits on one session: probes at once, the pause between two, bytes per minute.
+  session_concurrent: 1
+  session_min_gap: 1s
+  session_bytes_per_minute: 50000000
+  # Limits on all sessions together: probes at once and their summed rate.
+  relay_concurrent: 64
+  relay_total_rate: 500000000
+  # Accept greedy probes, which take all the link gives up to max_rate.
+  allow_greedy: true
+  # Refuse a probe without naming the limit it broke.
+  hide_limits: false
+  # Named probes, listed in the catalog track .session/.probe/catalog. For example:
+  # presets:
+  #   hd-check:
+  #     probe: d1000-f30-g30-k5-r5000000
+  #     label: 5 Mbps video-like probe with key frames, 1 s
+  presets: {}

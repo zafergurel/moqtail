@@ -149,10 +149,10 @@ export function snakeKeys(value: unknown): unknown {
 describe('the trace shared with the relay', () => {
   it("gives the timeline the relay's port expects", () => {
     // The relay's Rust test reads the same two files, so the two stay in step.
-    const text = readFileSync('../relay-api/testdata/timeline.sqlog', 'utf8');
+    const text = readFileSync('../relay/plugins/api/testdata/timeline.sqlog', 'utf8');
     const events = new JsonSeqParser().push(text) as QlogEvent[];
     const expected: unknown = JSON.parse(
-      readFileSync('../relay-api/testdata/timeline.expected.json', 'utf8'),
+      readFileSync('../relay/plugins/api/testdata/timeline.expected.json', 'utf8'),
     );
     expect(snakeKeys(buildTimeline(events))).toEqual(expected);
   });

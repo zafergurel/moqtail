@@ -383,6 +383,7 @@ dependencies = [
  "bytes",
  "clap",
  "moqtail",
+ "moqtail-probe",
  "rand",
  "serde_json",
  "tokio",
@@ -1214,6 +1215,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "moqtail-probe"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "moqtail-ssts"
 version = "0.15.0"
 dependencies = [
@@ -1622,6 +1630,7 @@ dependencies = [
  "quinn",
  "relay-api",
  "relay-hooks",
+ "relay-probe",
  "serde",
  "serde_json",
  "smart-default",
@@ -1661,9 +1670,23 @@ name = "relay-hooks"
 version = "0.19.0"
 dependencies = [
  "humantime-serde",
+ "moqtail",
  "serde",
  "serde_json",
  "smart-default",
+]
+
+[[package]]
+name = "relay-probe"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "moqtail",
+ "moqtail-probe",
+ "relay-hooks",
+ "serde_json",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

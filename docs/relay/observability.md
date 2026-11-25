@@ -123,7 +123,7 @@ scrape_configs:
 
 ## Import the Grafana dashboard
 
-The repository ships a Grafana dashboard for these metrics, `moqtail-relay.json` in [`apps/relay-api/grafana`](https://github.com/moqtail/moqtail/tree/main/apps/relay-api/grafana). It charts traffic, processing time, connections and QUIC, requests, the cache, accounting zones and the mesh, for one relay or several.
+The repository ships a Grafana dashboard for these metrics, `moqtail-relay.json` in [`apps/relay/plugins/api/grafana`](https://github.com/moqtail/moqtail/tree/main/apps/relay/plugins/api/grafana). It charts traffic, processing time, connections and QUIC, requests, the cache, accounting zones and the mesh, for one relay or several.
 
 1. Download `moqtail-relay.json`.
 2. In Grafana, open **Dashboards → New → Import** and upload the file.

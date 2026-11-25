@@ -12,13 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The `api:` section of the relay's configuration file.
+//! The sections of the relay's configuration file that belong to its plugins:
+//! `api:` and `probe:`.
 //!
-//! The relay reads it with the rest of its settings and hands it to the API as it
-//! is, so the two never copy fields between each other.
+//! The relay reads them with the rest of its settings and hands each to its plugin
+//! as it is, so the two never copy fields between each other.
 
 use serde::{Deserialize, Serialize};
 use smart_default::SmartDefault;
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -99,9 +101,84 @@ pub struct ApiSettings {
   pub metrics_resource_id: Option<String>,
 }
 
+/// Settings of probe tracks: synthetic tracks a subscriber asks for to measure the
+/// bandwidth from the relay to itself. YAML keys are the field names under
+/// `probe:`.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, SmartDefault)]
+#[serde(default, deny_unknown_fields)]
+pub struct ProbeSettings {
+  /// Serves probe tracks under the `.session/.probe` namespace.
+  pub enable: bool,
+  /// Longest a probe may run, and how long a greedy probe that names no duration
+  /// runs at most.
+  #[default(Duration::from_secs(5))]
+  #[serde(with = "humantime_serde")]
+  pub max_duration: Duration,
+  /// Most payload bytes one probe may carry.
+  #[default(10_000_000)]
+  pub max_bytes: u64,
+  /// Highest rate of one probe in bits per second. Greedy probes are held to it.
+  #[default(50_000_000)]
+  pub max_rate: u64,
+  /// Largest probe object in bytes.
+  #[default(1_048_576)]
+  pub max_object_size: u64,
+  /// Most objects per second in one probe.
+  #[default(1000)]
+  pub max_object_rate: u64,
+  /// Probes one session may run at once.
+  #[default(1)]
+  pub session_concurrent: usize,
+  /// Time a session waits between the end of one probe and the start of the next.
+  #[default(Duration::from_secs(1))]
+  #[serde(with = "humantime_serde")]
+  pub session_min_gap: Duration,
+  /// Probe bytes one session may ask for per minute.
+  #[default(50_000_000)]
+  pub session_bytes_per_minute: u64,
+  /// Probes all sessions together may run at once.
+  #[default(64)]
+  pub relay_concurrent: usize,
+  /// Bits per second all running probes together may be sent at.
+  #[default(500_000_000)]
+  pub relay_total_rate: u64,
+  /// Accepts greedy probes, which name no rate and take what the link gives.
+  #[default(true)]
+  pub allow_greedy: bool,
+  /// Answers a refused probe without naming the limit it broke.
+  pub hide_limits: bool,
+  /// Named probes, listed in the probe catalog. The key is the track name.
+  pub presets: BTreeMap<String, ProbePreset>,
+}
+
+/// One entry of `probe.presets`.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProbePreset {
+  /// The probe name the preset stands for, such as `d1000-f30-g30-r1000000`.
+  pub probe: String,
+  /// A description for people reading the catalog.
+  #[serde(default)]
+  pub label: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn probe_settings_are_off_by_default_and_read_presets() {
+    let empty: ProbeSettings = serde_json::from_str("{}").unwrap();
+    assert!(!empty.enable);
+    assert_eq!(empty.max_duration, Duration::from_secs(5));
+
+    let json = r#"{"enable": true, "session_min_gap": "250ms",
+      "presets": {"hd-check": {"probe": "d1000-r5000000", "label": "5 Mbps"}}}"#;
+    let settings: ProbeSettings = serde_json::from_str(json).unwrap();
+    assert_eq!(settings.session_min_gap, Duration::from_millis(250));
+    assert_eq!(settings.presets["hd-check"].probe, "d1000-r5000000");
+    assert!(serde_json::from_str::<ProbeSettings>(r#"{"max_rat": 1}"#).is_err());
+  }
 
   #[test]
   fn an_empty_section_takes_the_defaults_and_unknown_keys_are_refused() {

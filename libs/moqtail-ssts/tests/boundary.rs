@@ -56,7 +56,7 @@ fn the_host_implements_no_algorithms() {
     .parent()
     .and_then(Path::parent)
     .expect("workspace root")
-    .join("apps/relay/src");
+    .join("apps/relay/core/src");
   let offenders: Vec<PathBuf> = source_files(&relay_src)
     .into_iter()
     .filter(|path| {

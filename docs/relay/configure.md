@@ -114,6 +114,48 @@ track_alias_mode: per-track
 
 By default, `per-subscription`, each subscription gets a new Track Alias, unique within the subscriber's session. With `per-track`, every subscription to a track gets the same alias, the relay's ID for the track. MOQT allows both, so a subscriber has to handle either.
 
+## Choose the congestion controller
+
+When you compare how the relay behaves under different congestion controllers, set the one it uses in `relay.yaml`:
+
+```yaml
+congestion_control: cubic
+```
+
+The default is `bbr`. The setting applies to every connection the relay accepts, so restart the relay to change it.
+
+## Serve probe tracks
+
+When subscribers need to know whether the link from the relay carries a higher bitrate before they switch to it, turn on probe tracks in `relay.yaml`:
+
+```yaml
+probe:
+  enable: true
+```
+
+A subscriber then subscribes to a track in the namespace `.session/.probe`. The track name describes the probe, and the relay generates it for that subscription only: objects filled with zeros, sent at the lowest priority, each with its send time in the LOC Timestamp property. The relay ends the subscription when the probe is over.
+
+| Track name                  | Probe                                                                                                                   |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `d1000-r3000000`            | 3 Mbps for one second, one object every 20 ms.                                                                          |
+| `d2000-f30-g30-k5-r3000000` | 3 Mbps for two seconds at 30 objects a second, in groups of 30 whose first object is five times the size of the others. |
+| `b500000`                   | 500,000 bytes as fast as the link allows, up to `max_rate`.                                                             |
+
+The fields are `r` (bits per second), `d` (milliseconds), `b` (bytes), `f` (objects per second), `s` (object size in bytes), `g` (objects per group) and `k` (size of the first object of a group, as a multiple of `s`).
+
+To offer a probe under a name of your own, add a preset. The relay lists presets in the catalog track `.session/.probe/catalog`:
+
+```yaml
+probe:
+  enable: true
+  presets:
+    hd-check:
+      probe: d1000-f30-g30-k5-r5000000
+      label: 5 Mbps video-like probe with key frames, 1 s
+```
+
+The relay refuses a probe over its limits instead of shortening it. A probe that can never run is refused with `DOES_NOT_EXIST`, and one that has to wait with `EXCESSIVE_LOAD` and a retry interval. The limits and their defaults are in the [configuration reference](/relay/reference/config).
+
 ## More information
 
 - [Configuration file](/relay/reference/config): every key, its default and the startup checks

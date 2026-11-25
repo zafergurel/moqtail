@@ -89,11 +89,11 @@ pub fn api_token_command() -> Result<bool> {
 mod tests {
   use std::path::Path;
 
-  /// The relay core reaches the observability layer only through `relay_hooks`.
-  /// Everything under `src/server` is core, so none of it may name the API crate or
-  /// the libraries it is built on.
+  /// The relay core reaches its plugins only through `relay_hooks`. Everything under
+  /// `src/server` is core, so none of it may name a plugin crate or the libraries
+  /// one is built on.
   #[test]
-  fn core_does_not_import_the_observability_layer() {
+  fn core_does_not_import_its_plugins() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = vec![root.join("server.rs")];
     let mut dirs = vec![root.join("server")];
@@ -109,11 +109,17 @@ mod tests {
     }
     for file in files {
       let text = std::fs::read_to_string(&file).unwrap();
-      for forbidden in ["relay_api", "axum", "prometheus"] {
+      for forbidden in [
+        "relay_api",
+        "axum",
+        "prometheus",
+        "relay_probe",
+        "moqtail_probe",
+      ] {
         assert!(
           !text.contains(forbidden),
-          "{} mentions `{forbidden}`; core files must reach the observability layer \
-           only through relay_hooks",
+          "{} mentions `{forbidden}`; core files must reach the relay's plugins only \
+           through relay_hooks",
           file.display()
         );
       }

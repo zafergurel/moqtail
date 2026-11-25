@@ -1,6 +1,6 @@
 [package]
 name = "relay-hooks"
-description = "The interface between the MOQtail relay core and its observability layer"
+description = "The interface between the MOQtail relay core and its plugins"
 version = "0.19.0"
 edition = "2024"
 license = "Apache-2.0"
@@ -11,6 +11,7 @@ doctest = false
 
 [dependencies]
 humantime-serde.workspace = true
+moqtail.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 smart-default.workspace = true

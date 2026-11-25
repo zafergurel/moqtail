@@ -8,7 +8,7 @@ MOQtail is an open-source implementation of Media over QUIC Transport (MOQT), th
 
 ## The pieces
 
-**The relay** (`apps/relay`) forwards MOQT between publishers and subscribers. It accepts WebTransport and raw QUIC on one UDP port, caches what it forwards, and can join other relays in a mesh. It ships as the container image `ghcr.io/moqtail/relay`. See the [relay overview](/relay/).
+**The relay** (`apps/relay/core`) forwards MOQT between publishers and subscribers. It accepts WebTransport and raw QUIC on one UDP port, caches what it forwards, and can join other relays in a mesh. It ships as the container image `ghcr.io/moqtail/relay`. See the [relay overview](/relay/).
 
 **The `moqtail` package** on npm is the browser side, in three layers, each built on the one below it:
 
