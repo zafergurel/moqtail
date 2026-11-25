@@ -398,7 +398,8 @@ pub struct Cli {
   #[arg(long, default_value_t = 3)]
   pub probe_every: u64,
 
-  /// Probes to run in all; 0 runs each --probe once
+  /// Probes to run in all; 0 runs each --probe once. The session ends once they
+  /// have, with --duration as the longest it waits
   #[arg(long, default_value_t = 0)]
   pub probe_count: u64,
 

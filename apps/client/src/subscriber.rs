@@ -381,18 +381,18 @@ pub async fn run(moq: MoqConnection, config: SubscribeConfig) -> Result<()> {
     }));
   }
 
-  let recorder = match &config.probe {
+  let (recorder, probes) = match &config.probe {
     Some(probe) => {
       let recorder = Recorder::new(probe.log.as_deref())?;
-      subscriptions.push(tokio::spawn(crate::probe::run(
+      let probes = tokio::spawn(crate::probe::run(
         connection.clone(),
         router.clone(),
         recorder.clone(),
         probe.clone(),
-      )));
-      Some(recorder)
+      ));
+      (Some(recorder), Some(probes))
     }
-    None => None,
+    None => (None, None),
   };
 
   if let Some((ref extra_name, extra_priority)) = config.extra_track {
@@ -424,9 +424,18 @@ pub async fn run(moq: MoqConnection, config: SubscribeConfig) -> Result<()> {
     );
   }
 
+  // A session that runs probes is over once they are: a probe on a slow link can
+  // take far longer than its duration to drain, and --duration only caps the wait.
   let all_done = async move {
-    for subscription in subscriptions {
-      let _ = subscription.await;
+    match probes {
+      Some(probes) => {
+        let _ = probes.await;
+      }
+      None => {
+        for subscription in subscriptions {
+          let _ = subscription.await;
+        }
+      }
     }
   };
   match config.delivery_mode {
