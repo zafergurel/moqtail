@@ -413,12 +413,9 @@ Derived per probe (in `moqtail-probe::measure`, and again offline):
 - **Verdict**, three candidate rules, all computed from the same samples:
   - "SLoPS": does not fit when PCT > 0.55 or PDT > 0.4 over group medians of the delays.
   - "WebRTC": estimate = min(send rate, receive rate), times 0.95 when the receive rate is
-    under 0.9 of the send rate; fits when the estimate covers `r`.
+    under 0.9 of the send rate; fits when the estimate covers `r`. After phase 1 a paced probe
+    fits when its receive rate is at least 0.95 of its send rate (see the phase 1 results).
   - "Completion": fits when at least 80 % of `b` arrived within `d` plus 250 ms.
-  - "Capacity", greedy probes only, added after phase 1 under `bbr`: fits when 0.9 of the
-    receive rate covers N (dash.js `bandwidthSafetyFactor`). A short greedy probe measures the
-    whole link, not the headroom beside the live track, and N replaces the live track, so the
-    receive rate is compared with N, not with the gap.
 
   The thresholds start at the published values and are then swept offline.
 
@@ -529,29 +526,36 @@ The same table answers the side questions: whether a margin on `r` is worth its 
 the video-like shape changes the verdict, and whether greedy's estimate is good enough to
 skip rungs.
 
-**Phase 1 results under `bbr` (run `p1b-bbr`, 2026-11-25).** 1,440 cells, none failed;
-100 ms round trip, 300 ms queue, no loss.
+**Phase 1 results (runs `p1b-bbr` and `p1b-cubic`, 2026-11-25).** 1,440 cells each, none
+failed; 100 ms round trip, 300 ms queue, no loss.
 
-- With the three original rules no candidate passes steps 1 and 2. Every paced probe long
-  enough to be judged right at 3.6 Mbps costs the live track 134 ms (P-gap at 1 s) to 512 ms
-  (P-gap at 2 s) at p95; the 250 ms paced probes are cheap (24 ms) but say "fits" on every
-  3.6 Mbps link.
-- The greedy branch of "WebRTC" was wrong. A greedy probe of 250 or 500 ms received about the
-  link rate, not the headroom: per repetition 3.55 to 3.75 Mbps on 3.6, 3.94 to 4.17 on 4.0,
-  4.63 to 4.89 on 4.7, 5.90 to 6.26 on 6.0. The ranges do not overlap. Compared with the gap
-  (3 Mbps), it said "fits" on 3.6 Mbps every time.
-- The "Capacity" rule scores `b93750-d250`, `b125000-d500` and `b187500-d500` with no false fit
-  and no false no-fit at 4.7 Mbps; its only misses are the 4.0 Mbps link, where N fits with no
-  margin at all. Live p95 rise at 3.6 Mbps: 13 ms for `b93750-d250` (no live gaps), 82 ms for
-  `b125000-d500`. `b93750-d250` is the provisional winner, pending `cubic`.
-- Greedy probes of 1 s and longer do not reach the link rate on 4.7 and 6 Mbps (3 to 4 Mbps
-  received) and cost 400 to 750 ms of live latency.
-- "SLoPS" cannot judge greedy probes (PCT and PDT are 1.0 on every link), and the video-shaped
-  probes are often too sparse to compute PCT and PDT.
+- Step 2 cannot be met. No candidate that is right at 3.6 Mbps keeps the live p95 rise under
+  one frame (33 ms) there; under `cubic` the cheapest probe costs 45 ms. A probe has to load
+  the link past its capacity long enough to be seen, and the live track shares that queue.
+- With the published thresholds, only P-gap at 1 s (`d1000-r3000000`, rule "WebRTC") is right
+  on every link under both controllers. It costs 134 ms (`bbr`) and 167 ms (`cubic`) at p95.
+- Raising the WebRTC unsaturated ratio from 0.9 to 0.95 makes P-gap at 500 ms
+  (`d500-r3000000`) right on every 3.6 and 4.7 Mbps probe under both controllers (0 of 10
+  "fits" at 3.6, 10 of 10 at 4.7), at 55 ms (`bbr`) and 90 ms (`cubic`). At 250 ms the same
+  rule misses 9 of 10 probes at 4.7 Mbps under `cubic`. **Provisional winner: P-gap at 500 ms
+  with ratio 0.95.** The ratio was chosen after seeing both runs, so phase 2 is its first
+  independent check.
+- Short greedy probes measure the sender's congestion window, not the link. Under `bbr` a
+  250 ms greedy probe received about the link rate (3.55 to 3.75 Mbps on 3.6, 4.63 to 4.89 on
+  4.7), because quinn's BBR keeps its start-up estimate through the application-limited
+  playback (cwnd 870 kB at the probe). Under `cubic` the cwnd was 19 kB, the probe ran in slow
+  start, and it received 2.85 Mbps on 3.6 and only 3.83 on 12 Mbps. The "Capacity" rule, fitted
+  to the `bbr` run, said "no fit" on every `cubic` link. Greedy probes are dropped as verdict
+  candidates, and the "Capacity" rule is removed.
+- Greedy probes of 1 s and longer cost 260 to 780 ms of live latency.
+- Margins on `r` (P-0.9, P-0.85) only add live cost: with "WebRTC" they say "no fit" on the
+  4.0 Mbps link, where N fits with no margin.
+- "SLoPS" cannot judge greedy probes (PCT and PDT are 1.0 on every link). On paced probes under
+  `bbr` it says "no fit" on 3 to 7 of 10 probes even at 6 and 12 Mbps.
+- "Completion" says "fits" on every 3.6 Mbps probe: the 300 ms queue and the 250 ms allowance
+  absorb a 0.4 Mbps overload.
 
-The 0.9 threshold was chosen after seeing these results, so `p1b-cubic` is its first
-independent check. All of it holds for one path with no competing traffic; against another
-flow a greedy burst measures its share, which phase 2's cross-traffic cells test.
+All of it holds for one path with no competing traffic.
 
 **Phase 2: does it generalize.** The top two candidates and F only.
 
