@@ -1,0 +1,635 @@
+# Probe tracks: design, implementation plan and test plan
+
+Implements downlink probes from `draft-gurel-moq-probing` in MOQtail, then measures which
+probe shapes and values make a good up-switch decision.
+
+## 1. Scope
+
+In:
+
+- Downlink probes: SUBSCRIBE in (`.session`, `.probe`), Dynamic Probe Names, presets, the
+  probe catalog, limits, error mapping, the probe object format.
+- A relay config key for the congestion controller, so tests can compare BBR and Cubic.
+- A probing mode in the Rust test client (`apps/client`), which is the measurement tool.
+- Later, a probe-track backend for the player's ABR prober, next to the FETCH one it has.
+
+Out, and why:
+
+- Uplink probes (`.session`, `.sink`). The draft marks discovery and the result report TBD,
+  and switching does not need them.
+- The empty-namespace `.probe/<name>` form. It is a SHOULD and an open issue in the draft.
+- Publisher-served probes. Same TODO state in the draft.
+
+## 2. Design
+
+### 2.1 Layout: core and plugins under `apps/relay`
+
+Probing is an extension of the relay, so it is its own crate under the relay's `plugins/`
+folder, not a file inside the core's `src/`. The core moved to `apps/relay/core` to make room.
+
+```text
+apps/relay/core/            the relay crate: knows no plugin, talks to them through relay-hooks
+apps/relay/plugins/probe/   the probe plugin (crate relay-probe)
+apps/relay/                 what operators use: Dockerfile, cert/, relay.example.yaml
+apps/relay/plugins/api/     the observability plugin (crate relay-api), moved from apps/relay-api
+libs/relay-hooks/           the seam: SessionTracks, SessionPeer, ProbeSettings
+libs/moqtail-probe/         pure probe logic, shared by relay-probe and apps/client
+```
+
+| Crate                      | Depends on                                | Imported by                               |
+| -------------------------- | ----------------------------------------- | ----------------------------------------- |
+| `libs/moqtail-probe`       | nothing of the relay                      | `apps/relay/plugins/probe`, `apps/client` |
+| `apps/relay/plugins/probe` | `moqtail-probe`, `relay-hooks`, `moqtail` | the relay's `main.rs` only                |
+| `libs/relay-hooks`         | `moqtail` (for message types)             | core and plugins                          |
+
+The relay has a cargo feature `probing = ["dep:relay-probe"]`, like `observability`. A test
+keeps `relay_api`, `relay_probe` and `moqtail_probe` out of the core's `src/server`.
+
+### 2.2 `libs/moqtail-probe` (new, pure logic)
+
+Both ends must resolve a name to the same shape, so this lives in one crate.
+
+| Module     | Holds                                                                                           |
+| ---------- | ----------------------------------------------------------------------------------------------- |
+| `name`     | Parse a Dynamic Probe Name; every validation rule of the draft; `Invalid` errors                |
+| `shape`    | `resolve()`: the draft's pseudocode. Output: paced or greedy, `s k g f r b d`                   |
+| `schedule` | Iterator over objects: `(index, group, object_id, size, release_offset)`, last object truncated |
+| `limits`   | Per-probe limit check, `Admission` for session and relay-wide limits                            |
+| `catalog`  | Presets to the catalog JSON                                                                     |
+| `measure`  | Receiver-side estimators over `(send_ts, recv_ts, bytes)` samples (section 4.4)                 |
+
+`Admission` holds the relay-wide counters (concurrent probes, total probe rate) and one
+entry per session (running probe, end time of the last one, bytes in the last 60 s). It
+returns a permit that releases on drop, or `LoadLimit { retry_after }`.
+
+Tests in the crate: the three resolved examples from the draft's table, one case per
+validation rule, schedule totals equal `b`, admission and release.
+
+### 2.3 The seam in `libs/relay-hooks`
+
+Two traits, one per direction, the same way `Inspect` and `Reporter` work today.
+
+```rust
+/// The plugin implements it. The core calls it for a SUBSCRIBE whose namespace
+/// starts with `.session`. `false` when the namespace is not the plugin's; the core
+/// then rejects the request as it does today.
+pub trait SessionTracks: Send + Sync {
+  fn subscribe(&self, subscribe: Subscribe, peer: Arc<dyn SessionPeer>) -> bool;
+  fn cancel(&self, connection_id: u64, request_id: u64);
+}
+
+/// The core implements it: the one session a session-scoped track is served to.
+pub trait SessionPeer: Send + Sync {
+  fn connection_id(&self) -> u64;
+  /// Sends SUBSCRIBE_OK, REQUEST_ERROR or PUBLISH_DONE on the request's stream.
+  fn respond(&self, request_id: u64, message: ControlMessage) -> BoxFuture<'_, bool>;
+  fn open_stream(&self, priority: i32) -> BoxFuture<'_, Result<TransportSendStream>>;
+  fn new_track_alias(&self) -> u64;
+  fn stream_priority(&self, subscriber: u8, publisher: u8, group: u64) -> i32;
+  fn quic_stats(&self) -> quinn::ConnectionStats;
+}
+```
+
+`ProbeSettings` also lives here, in `relay_hooks::settings`, next to `ApiSettings`.
+
+### 2.4 Changes to the relay core
+
+1. `server/session_tracks.rs`, new: `SessionPeer` for the core's client, about 40 lines of
+   delegation to methods that exist (`send_response`, `connection.open_uni`,
+   `assign_track_alias`, `compute_stream_priority`).
+2. `subscribe_handler.rs`: one branch just before `reserved_namespace_rejection`. About 8
+   lines.
+3. `cancel_subscription`: when no track subscription matches the request id, call
+   `SessionTracks::cancel`. About 4 lines.
+4. `config.rs`: `pub probe: ProbeSettings`, and `congestion_control` (section 2.6).
+5. `main.rs`: `#[cfg(feature = "probing")] relay_probe::install(&config.probe);`
+
+Nothing else changes: no new `TrackOrigin`, no entry in the track manager, no cache, no
+subscription object. A probe never touches those, which is also what the draft requires
+(never cached, never aggregated, never forwarded).
+
+### 2.5 `apps/relay/plugins/probe` (the plugin)
+
+On a SUBSCRIBE in (`.session`, `.probe`):
+
+1. Track name `catalog`: SUBSCRIBE_OK, one object with the catalog JSON, keep it open.
+2. Otherwise resolve the name (preset table first, then the grammar), check per-probe
+   limits, ask `Admission`.
+3. On failure send REQUEST_ERROR: `DOES_NOT_EXIST` with retry 0 for invalid and per-probe
+   limits, `EXCESSIVE_LOAD` with the retry interval for session and relay-wide limits. The
+   reason phrase names the field unless `probe.hide_limits` is set.
+4. On success send SUBSCRIBE_OK with a fresh track alias, then spawn the sender task.
+
+The sender task walks `schedule`:
+
+- One uni stream per group, Subgroup ID 0, publisher priority 255. Stream priority comes
+  from the core's own mapping with the SUBSCRIBE's subscriber priority, so a probe sorts
+  below media exactly as media tracks sort among themselves.
+- Each object: LOC Timestamp (0x10) set to the wall clock at release, Video Frame Marking
+  (0x09) on the first object of a group when `g` is present, zero payload from one shared
+  zero buffer.
+- Paced: sleep until `t0 + i / f`, then `write_all`. A blocked write delays the following
+  objects; it does not skip them. The timestamp is taken when the object is handed to the
+  stream, so the receiver sees the backlog as growing delay.
+- Greedy: write back to back, held to `max_rate` by a token bucket.
+- Stop at `b` bytes or `d` ms, FIN the stream, send PUBLISH_DONE, drop the permit.
+- On cancel or a closed connection: reset the stream, drop the permit.
+
+At the end the task logs one JSON line at `info` under the target `relay::probe`: name,
+resolved shape, bytes and objects written, wall time, time spent blocked in writes, and
+`cwnd`, `rtt`, lost packets at start and end. The tests read this as the sender-side record.
+No new HTTP endpoint in the first version.
+
+### 2.6 Config
+
+`congestion_control` is a new top-level relay key: `bbr` (default, today's behaviour) or
+`cubic`. It replaces the hard-coded `BbrConfig` in `AppConfig::transport_config`. It applies
+to every connection of the process, so a test changes it by restarting the relay.
+
+Under `probe:`. `enable` defaults to false, for the same reason `ssts_enable` does: the
+draft is not adopted.
+
+| Key                        | Default     |
+| -------------------------- | ----------- |
+| `enable`                   | `false`     |
+| `max_duration`             | `5s`        |
+| `max_bytes`                | 10,000,000  |
+| `max_rate`                 | 50,000,000  |
+| `max_object_size`          | 1,048,576   |
+| `session_concurrent`       | 1           |
+| `session_min_gap`          | `1s`        |
+| `session_bytes_per_minute` | 50,000,000  |
+| `relay_concurrent`         | 64          |
+| `relay_total_rate`         | 500,000,000 |
+| `allow_greedy`             | `true`      |
+| `hide_limits`              | `false`     |
+| `presets`                  | `{}`        |
+
+The two relay-wide defaults are my choice: the draft leaves them to the operator.
+
+### 2.7 Clients
+
+**Rust client (`apps/client`), first.** Flags on `subscribe`, modelled on `--switch-after`:
+
+- `--probe <name>`: probe name to run, repeatable (cycled).
+- `--probe-after <s>`, `--probe-every <s>`: when the first one starts and the period.
+- `--probe-log <file>`: one CSV row per probe object and per live object.
+- `--switch-on-probe <rule>`: perform the existing `--switch-track` switch when a probe
+  passes `rule` (section 4.4), instead of on a timer.
+
+**TypeScript, second, and only for the browser phase.** Yes, the browser test changes
+TypeScript, in the player's ABR plugin and the demo app. The client library is not touched.
+
+| File                                              | Change                                                                                        |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `libs/moqtail-ts/src/player/plugins/abr/probe.ts` | `Prober` gets a second backend: SUBSCRIBE to a probe track instead of FETCHing cached objects |
+| `.../abr/index.ts`, `controller.ts`               | Option `abr({ probe: 'fetch' \| 'track' })`; `'fetch'` stays the default                      |
+| `apps/client-js`                                  | A URL parameter that picks the backend, and the ABR decisions exported for the harness        |
+| `docs/ts/player/*`                                | The new option                                                                                |
+
+Arrivals, estimates, backoff and the policy model stay as they are. This work waits for the
+test results, because they decide which probe name the player asks for.
+
+## 3. Implementation plan
+
+Each step is one PR and leaves the tree green.
+
+| #   | Step                                                                                      | Done when                                                                                   |
+| --- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| 1   | `congestion_control` config key, with its docs                                            | Relay starts with `bbr` and with `cubic`; an unknown value is refused at startup            |
+| 2   | `libs/moqtail-probe`: `name`, `shape`, `schedule`, `limits`, `catalog`                    | Crate tests pass, including the draft's three examples                                      |
+| 3   | Seam in `relay-hooks`; core side: `session_tracks.rs`, subscribe branch, cancel           | Relay builds with and without `probing`; `.session` requests still rejected with it off     |
+| 4   | `apps/relay/plugins/probe`: catalog, admission, sender task, error mapping, JSON log line | Relay integration test: a paced probe delivers `b` bytes then PUBLISH_DONE; each error code |
+| 5   | Rust client: `--probe*` flags, CSV log, `measure` estimators                              | Local run prints an estimate for a paced and a greedy probe                                 |
+| 6   | Docs: `relay.example.yaml`, `docs/relay/configure.md`, `docs/relay/reference/cli.md`      | `npm run docs:build` passes                                                                 |
+| 7   | Harness: test branch and checkouts (4.7), `expctl` changes and probing script (4.6)       | A smoke run queued from the Mac finishes on hp and survives `stop` and `resume`             |
+| 8   | Phases 0 to 3                                                                             | Result tables, and a chosen probe for the up-switch                                         |
+| 9   | Player backend `probe: 'track'` with the chosen values, then phase 4                      | Browser run: an up-switch after a passing probe                                             |
+
+## 4. Test plan
+
+### 4.1 The decision the tests have to make
+
+A viewer plays the 1 Mbps track. The next track it wants is 4 Mbps. The gap is 3 Mbps. Which
+probe tells it, quickly and without hurting the 1 Mbps playback, whether 4 Mbps fits?
+
+Everything else in this plan supports that one choice: shape (paced or greedy), rate, length,
+and the rule that turns the samples into yes or no.
+
+**What I expect, to be confirmed or refuted.** A paced probe at the gap, about 3 Mbps for
+about a second, judged by its delay trend, is the right default. Three reasons:
+
+- It asks the actual question. "Does 1 + 3 fit?" needs no capacity estimate above 4.
+- Its cost is bounded by its name: at most `r × d` bytes, at most `r` on the wire.
+- Rising one-way delay under a stream sent at rate R is the classic sign that R is above the
+  available bandwidth (the pathload method), and the LOC timestamps give exactly that.
+
+Greedy is the challenger. It returns a number, so it can justify skipping rungs, and it is
+what HTTP players do with every segment. But it takes all it can get, so it is the most
+disruptive, and a short one may measure the congestion controller instead of the link.
+
+**The risk that can overturn this: what the congestion controller does after a long quiet
+spell.** The relay's connection has been sending 1 Mbps, limited by the application. Asked
+for 4, two opposite things can happen, and I cannot tell which from reading the code:
+
+- A slow ramp. The relay's BBR (quinn 0.11.19) is BBR version 1: in its steady state it
+  sends at 1.25 times its bandwidth estimate for one phase in eight, each about one round
+  trip. From 1 to 4 Mbps that is roughly 50 round trips, about 5 s at the 100 ms baseline.
+  Until then the probe is held at the sender and shows rising delay on a link with plenty
+  of room: a false "does not fit".
+- A stale high estimate. quinn drops every application-limited sample from its bandwidth
+  filter. The BBR draft keeps such a sample when it is above the current estimate; quinn
+  does not. So the estimate may still be the one from the connection's start-up, and the
+  probe goes out at once, possibly faster than the link can carry.
+
+Phase 0 measures which one happens, under `bbr` and `cubic`, before anything else. It sets
+the lower bound on `d` and decides whether one 3 Mbps probe or two smaller steps is the
+better way up.
+
+### 4.2 Reference points from practice
+
+Every value below was read from its source on 2026-11-25. The last column says what the
+plan takes from it.
+
+**WebRTC send-side probing** (libwebrtc `main`: `goog_cc/probe_controller.cc`,
+`pacing/bitrate_prober.cc`, `goog_cc/probe_bitrate_estimator.cc`)
+
+| Value                                                                                                      | Source constant                                                      | Used here                                           |
+| ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------- |
+| First probes at 3 and 6 times the start bitrate                                                            | `first_exponential_probe_scale` 3.0, `second_…` 6.0                  | Shows rung-skipping probes are normal practice      |
+| Probe again at 2 times the estimate when the estimate is above 0.7 of the last probe                       | `further_exponential_probe_scale` 2, `further_probe_threshold` 0.7   | The stepwise candidate P-step                       |
+| A probe cluster is at least 5 packets and 15 ms                                                            | `kMinProbePacketsSent` 5, `kMinProbeDurationMs` 15                   | Not reachable: the client sees objects, not packets |
+| Wait at most 1 s for a probe result                                                                        | `kMaxWaitingTimeForProbingResultMs` 1000                             | Verdict timeout candidate                           |
+| A cluster counts when 80 % of its packets and bytes arrived                                                | `kMinReceivedProbesRatio` .80, `kMinReceivedBytesRatio` .80          | Completion threshold candidate                      |
+| Estimate = min(send rate, receive rate); when receive rate is under 0.9 of send rate, 0.95 of receive rate | `kMinRatioForUnsaturatedLink` 0.9, `kTargetUtilizationFraction` 0.95 | Verdict rule "WebRTC"                               |
+| Probe every 5 s at 2 times the rate while application-limited                                              | `alr_probing_interval` 5 s, `alr_probe_scale` 2                      | Probe period in phase 3                             |
+| Probe cap of 5 Mbps when no maximum bitrate is set                                                         | `kDefaultMaxProbingBitrateBps` 5000000                               | Context only                                        |
+
+**BBR**
+
+| Value                                                                                                                | Source                                                        | Used here                        |
+| -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | -------------------------------- |
+| Version 1: gain cycle of 8 phases, 5/4, 3/4, then 1 six times; each phase about one round trip                       | draft-cardwell-iccrg-bbr-congestion-control-00, section 4.3.4 | The ramp estimate                |
+| Version 1: start-up gain 2/ln 2 (about 2.89); bandwidth filter over 10 round trips                                   | same draft, section 2                                         | Phase 0 expectations             |
+| Version 1: an application-limited sample counts only when it is above the estimate                                   | same draft, section 4.1.1.4                                   | Phase 0 expectations             |
+| Version 3: gains 0.90 down, 1.0 cruise, 1.0 refill, 1.25 up; a bandwidth probe every 2 to 3 s                        | draft-ietf-ccwg-bbr-07 (2 November 2026)                      | Context: not what the relay runs |
+| The relay: gain cycle `[1.25, 0.75, 1, 1, 1, 1, 1, 1]`, start-up gain 2.885, all application-limited samples dropped | quinn-proto 0.11.19, `congestion/bbr`                         | What is actually under test      |
+
+**HTTP players**
+
+| Player  | Value                                                                                  | Setting                                                                            | Used here                 |
+| ------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------- |
+| dash.js | Safety factor 0.9; throughput EWMA half-lives 3 s and 8 s                              | `streaming.abr.throughput.bandwidthSafetyFactor`, `…ewma.*`                        | Margin 0.9                |
+| Shaka   | Up when the estimate reaches the next bitrate / 0.85; down below the current / 0.95    | `abr.bandwidthUpgradeTarget` 0.85, `bandwidthDowngradeTarget` 0.95                 | Margin 0.85; phase 3 rule |
+| Shaka   | At least 8 s between switches                                                          | `abr.switchInterval` 8                                                             | Phase 3 hold time         |
+| Shaka   | Ignore samples under 16 kB; no estimate before 128 kB in total; half-lives 2 s and 5 s | `abr.advanced.minBytes`, `minTotalBytes`, `fastHalfLife`, `slowHalfLife`           | Lower bound on greedy `b` |
+| hls.js  | Up factor 0.7, down factor 0.95; live EWMA half-lives 3 s and 9 s                      | `abrBandWidthUpFactor`, `abrBandWidthFactor`, `abrEwmaFastLive`, `abrEwmaSlowLive` | Margin 0.7                |
+
+All three estimate from greedy segment downloads. That is the precedent for the greedy
+candidates.
+
+**pathload** (Jain and Dovrolis, SIGCOMM 2002)
+
+| Value                                                                                                                                     | Used here                                   |
+| ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| Principle (SLoPS): send a periodic stream at rate R; one-way delays rise when R is above the available bandwidth                          | The paced verdict                           |
+| A stream is K = 100 packets; delays are reduced to √K group medians before testing                                                        | Median filtering of object delays           |
+| Rising trend when PCT > 0.55 (share of consecutive medians that increase) or PDT > 0.4 (end-to-start rise over the sum of absolute steps) | Verdict rule "SLoPS"                        |
+| A fleet is N = 12 streams; the fleet decides when 70 % of them agree                                                                      | Why the player takes the median of 3 probes |
+| Abort on more than 10 % loss in a stream                                                                                                  | Early stop rule candidate                   |
+
+**RFC 8867 and RFC 8868.** RFC 8868 gives the metrics and the parameter ranges; RFC 8867
+gives the test cases. My earlier draft of this plan put both under RFC 8868.
+
+| Value                                                                                                                             | Source               | Used here             |
+| --------------------------------------------------------------------------------------------------------------------------------- | -------------------- | --------------------- |
+| Default path: 50 ms one way, tail-drop queue of 300 ms, no loss, 1 Mbps reference capacity                                        | RFC 8867 section 4.2 | Baseline link         |
+| Variable capacity, one flow: 100 s; capacity 1.0, then 2.5 at 40 s, 0.6 at 60 s, 1.0 at 80 s, times the reference                 | RFC 8867 section 5.1 | Phase 3 trace A       |
+| Variable capacity, several flows: 125 s; 2.0, 1.0 at 25 s, 1.75 at 50 s, 0.5 at 75 s, 1.0 at 100 s, times a 2 Mbps reference      | RFC 8867 section 5.2 | Phase 3 trace B       |
+| Media against one long TCP flow: 120 s, 2 Mbps, queue 300 to 1000 ms                                                              | RFC 8867 section 5.6 | Phase 2 cross traffic |
+| One-way delay 0 to 1, 50, 150, 300 ms                                                                                             | RFC 8868 section 4.1 | Phase 2 delay         |
+| Loss 0, 1, 5, 10, 20 %                                                                                                            | RFC 8868 section 4.2 | Phase 2 loss          |
+| Queue 70 ms, 300 to 500 ms, 1000 to 2000 ms; drop-tail                                                                            | RFC 8868 section 4.3 | Phase 2 queue         |
+| Metrics: sending and receiving rate at 200 ms intervals, packet delay, loss, convergence time, oscillation, bandwidth utilization | RFC 8868 section 3   | Section 4.4           |
+
+The RFC 8867 section 5.6 row is the one value here I have only from a summary of the page,
+not from its text. Read that section before the cross-traffic cell is built.
+
+**MOQtail player today** (`plugins/abr/probe.ts`, `features.ts`): a FETCH of cached objects,
+1 s of the gap, priority 200, 2 s timeout; up-switch when the median of the last 3
+estimates times 0.9 covers the next bitrate; down-switch to what fits in 0.8 of measured
+throughput; probe backoff 5, 10, 15 s. This is the FETCH baseline, unchanged.
+
+The margins translate into probe rates. To switch to N from L with safety factor m, the link
+must carry N / m, so the probe rate is `N / m - L`. For 1 → 4 Mbps:
+
+| Margin m      | Link must carry | Probe rate r |
+| ------------- | --------------- | ------------ |
+| 1.0 (the gap) | 4.0 Mbps        | 3.0 Mbps     |
+| 0.9 (dash.js) | 4.44 Mbps       | 3.44 Mbps    |
+| 0.85 (Shaka)  | 4.71 Mbps       | 3.71 Mbps    |
+| 0.7 (hls.js)  | 5.71 Mbps       | 4.71 Mbps    |
+
+### 4.3 Setup
+
+```text
+hp.home.gurel                             ubuntu.home.gurel (192.168.1.22)
+  expctl service (queue, resume, report)
+  experiment script  ---- ssh ---------->  starts relay and publisher, sets tc
+  apps/client (subscriber)   <---------    relay :4433  <-- loopback --  publisher (ladder)
+                                           tc on enp0s31f6 egress, UDP port 4433 to hp
+                                           (rate, queue, round-trip delay, loss)
+```
+
+Seen on the hosts on 2026-11-25, as user `zafer`:
+
+- Both run Linux x86_64 with `tc`, `cargo` and `python3`. `sudo tc` needs no password on
+  ubuntu.
+- LAN round trip between them is under 1 ms, so all delay in a test is the delay `tc` adds.
+- hp has two interfaces on the same subnet, Wi-Fi (`.203`) and USB Ethernet (`.240`). The
+  existing scripts pick the address with `ip route get`; the run must confirm it is the
+  Ethernet one, or the Wi-Fi link becomes the bottleneck.
+- ubuntu already runs another relay in Docker on port 4443. The test relay uses 4433.
+- `iperf3` 3.9 is on both hosts and Chrome 158 is on hp, installed on 2026-11-25.
+
+What the existing `scripts/tc` does, read and measured with `iperf3` on 2026-11-25:
+
+| Property          | Finding                                                                                                                                                                      | Consequence for this plan                                                                                  |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Rate              | An HTB class, selected by an iptables mark on UDP source port 4433 to the client. Set to 4 Mbps it passed 4.0 Mbps of Ethernet frames, which is 3.86 Mbps of UDP payload     | The rate is exact. Capacity C is counted in frame bytes; the ladder leaves about 4 % for headers           |
+| Ceiling           | `ceil` is 1.1 times the rate, but the class has nothing to borrow from, so it had no effect                                                                                  | None                                                                                                       |
+| Queue             | Always 1000 packets: the interface default without delay, netem's default with delay. At 4 Mbps that is about 2.5 s; at 1 Mbps about 10 s                                    | Far from the 300 ms baseline. The queue must be set per cell                                               |
+| Delay             | A netem leaf under the class, downlink only                                                                                                                                  | The whole round trip goes on this leaf: 100 ms for the 50 ms each way of RFC 8867. Nothing is shaped on hp |
+| Loss              | Not supported                                                                                                                                                                | Needs a netem `loss` argument                                                                              |
+| Changing the rate | Every call deletes and re-adds the leaf, which drops the queued packets                                                                                                      | Phase 3 changes the rate mid-run, so it needs an update path that keeps the leaf                           |
+| Cleaning up       | `del` removes the iptables rule and leaves the class. `clear_all.sh` removes the root qdisc, flushes the whole mangle OUTPUT table and runs `killall sleep` and `killall tc` | The probing script removes only its own class, leaf, filter and rule, and never calls `clear_all.sh`       |
+
+So the tc change is: always attach a netem leaf with `delay`, `loss` and `limit`; compute
+`limit` in packets as `C × (queue + delay) / (8 × 1250)`, because the leaf holds the delayed
+packets as well as the backlog; add an update call that changes rate and limit in place.
+About 30 lines in `tc_qdisc.sh`, kept compatible with the calls `experiment.sh` makes today.
+The queue is then right to within the spread of packet sizes, which `iperf3` confirms per
+profile.
+
+Parts:
+
+- **Bottleneck.** Rate C with delay, loss and queue length on ubuntu's egress, for UDP port
+  4433 towards hp. SSH and the publisher are not shaped. C is the ground truth. Check each
+  profile once with `iperf3 -u`.
+- **Baseline link**, the RFC 8867 default path: 50 ms each way (applied as 100 ms on the
+  downlink), tail-drop queue of 300 ms at rate C, no loss, no cross traffic.
+- **Ladder.** Synthetic constant-bitrate tracks from the test client with send timestamps:
+  0.5, 1, 2, 4 and 8 Mbps, 30 objects a second, 1 s groups, first object 5 times the others.
+  Synthetic because the ground truth needs exact bitrates. Real video comes in phase 4.
+- **Truth.** For current rung L and next rung N on a link of C: the switch fits when
+  `C >= N`, and fits with margin m when `C >= N / m`.
+- **Congestion control.** Every phase 0 and phase 1 cell runs under `bbr` and under `cubic`.
+- **Clocks.** Nothing depends on synchronized clocks. Probe measures use differences of
+  timestamps; live latency is reported relative to the run's minimum.
+
+### 4.4 What is logged and what is derived
+
+Logged:
+
+| Source              | Record                                                                                            |
+| ------------------- | ------------------------------------------------------------------------------------------------- |
+| Client, per object  | run id, probe id or live track, group, object, bytes, LOC send timestamp, monotonic receive time  |
+| Client, per request | SUBSCRIBE sent, SUBSCRIBE_OK or error (code, retry interval), PUBLISH_DONE, switch events         |
+| Relay, per probe    | the JSON line of section 2.5                                                                      |
+| Harness             | every `tc` change with its time: the bandwidth schedule                                           |
+| Per run             | `metadata.json`: git commit, relay config, congestion controller, link, ladder, probe, repetition |
+
+Raw samples are kept so that verdict rules are swept offline. A new rule never needs a new
+run.
+
+Derived per probe (in `moqtail-probe::measure`, and again offline):
+
+- **Receive rate**: bytes over first-to-last arrival, first object excluded.
+- **Total rate**: probe plus live bytes from the request to the last probe object. This is
+  what the player's FETCH prober reports, so the two are comparable.
+- **Completion**: share of `b` that arrived within `d` plus a 250 ms allowance.
+- **Delay trend**: slope of `(receive time - send timestamp)` over the probe, in ms per
+  second, and its maximum rise above the first objects. A constant clock offset cancels.
+- **Verdict**, three candidate rules, all computed from the same samples:
+  - "SLoPS": does not fit when PCT > 0.55 or PDT > 0.4 over group medians of the delays.
+  - "WebRTC": estimate = min(send rate, receive rate), times 0.95 when the receive rate is
+    under 0.9 of the send rate; fits when the estimate covers `r`.
+  - "Completion": fits when at least 80 % of `b` arrived within `d` plus 250 ms.
+
+  The thresholds start at the published values and are then swept offline.
+
+Derived per cell, the metrics the candidates are ranked on:
+
+| Metric            | Definition                                                                    | Why                                            |
+| ----------------- | ----------------------------------------------------------------------------- | ---------------------------------------------- |
+| False fit rate    | Share of probes that said yes on a link where N does not fit                  | The costly error: it causes a stall or a spike |
+| False no-fit rate | Share that said no where N fits with margin                                   | The cheap error: quality left unused           |
+| Estimate error    | `(estimate - (C - L)) / (C - L)`, greedy and FETCH only                       | Whether the number can justify skipping a rung |
+| Time to verdict   | Request sent to verdict known                                                 | How fast the player can react                  |
+| Live latency rise | Live object latency p95 and max in the probe window, minus the 2 s before     | The price the viewer pays for the probe        |
+| Live loss         | Live objects late by more than one group, relay packets lost during the probe | Same                                           |
+| Probe bytes       | Bytes sent for the probe                                                      | Cost to the relay and the viewer's data plan   |
+
+For the switching phases the RFC 8868 section 3 measures are added, taken at 200 ms
+intervals: receive rate, bandwidth utilization (rate over capacity), convergence time after
+a capacity step, and oscillation (switch count). With them: wrong up-switches (a down-switch
+or stall inside 10 s), stall count, rebuffer ratio and live latency.
+
+### 4.5 Phases
+
+**Phase 0: sanity and the ramp.** About two hours.
+
+1. Client and relay byte counts agree for one paced and one greedy probe.
+2. A probe well above the link shows a rising delay trend; one well below does not.
+3. The ramp. Play 1 Mbps for 30 s on a 20 Mbps link, then run a 5 s greedy probe. Plot
+   receive rate at 200 ms intervals. Read off the time to reach 2, 4 and 8 Mbps, and whether
+   the first burst overshoots. Repeat for one-way delays of 1, 50 and 150 ms, under `bbr`
+   and `cubic`, and once after only 2 s of playback, when the start-up estimate is fresh.
+
+The ramp result fixes the durations worth testing in phase 1. If 1 → 4 Mbps takes longer
+than the relay's 5 s maximum, a single 3 Mbps probe cannot work there, and only the stepwise
+candidate remains. If the first burst overshoots instead, the greedy candidates need the
+`max_rate` cap set near the top rung.
+
+**Phase 0 results (2026-11-25).** Runs `phase0-sanity`, `phase0-ramp-2s` and
+`phase0-ramp-30s` on hp: 80 cells, none failed; relay and client byte counts matched in all 80.
+
+- The delay trend separates the cases. On a 4 Mbps link with 1 Mbps live, a 1 Mbps probe kept
+  flat delay; a 6 Mbps probe raised it by 660 to 850 ms and arrived at 2.9 to 3.3 Mbps, the
+  capacity left over after the live track.
+- There is no slow ramp. A greedy probe on a 20 Mbps link reached 16 Mbps in 200 ms at 2 ms
+  round trip, 400 to 600 ms at 100 ms, and 600 to 1,440 ms at 300 ms, and peaked at 18.6 to
+  19 Mbps. After 30 s of 1 Mbps playback BBR got there sooner than after 2 s (400 against
+  640 ms at 100 ms; 600 against 1,320 ms at 300 ms): quinn keeps its start-up estimate through
+  the application-limited period. Cubic was the same after 2 s and 30 s.
+- Probes that go above the link are expensive, whatever their priority. A paced probe above
+  the link raised live latency by about 0.8 s at p95; a greedy probe on a 20 Mbps link with
+  room to spare raised it by 230 to 530 ms and cost up to 6 live objects, because it fills the
+  bottleneck queue that the live track shares. Priority 255 only orders the relay's own send
+  queue.
+
+Consequences for phase 1: a paced probe's duration is not bound by the ramp, so the 250 and
+500 ms cells stay. The stepwise candidate P-step loses its reason and is dropped. Greedy
+candidates stay as challengers, but their live cost is now the number to beat. The FETCH
+baseline F needs a FETCH probe in the Rust client, which does not exist yet; phase 1 runs
+without it and F moves to phase 4, where the player provides it.
+
+**Phase 1: the 1 → 4 Mbps decision.** The client plays 1 Mbps and probes. No switch happens;
+only the verdict is scored.
+
+Candidates:
+
+| ID        | Probe                                            | Name at 1 s                        |
+| --------- | ------------------------------------------------ | ---------------------------------- |
+| P-gap     | Paced, smooth, the gap                           | `d1000-r3000000`                   |
+| P-0.9     | Paced, smooth, margin 0.9                        | `d1000-r3440000`                   |
+| P-0.85    | Paced, smooth, margin 0.85                       | `d1000-r3710000`                   |
+| P-video   | Paced, shaped like the 4 Mbps track's extra load | `d1000-f30-g30-k5-r3000000`        |
+| P-step    | Paced, two steps: 1 Mbps, then 2 Mbps more       | `d1000-r1000000`, `d1000-r2000000` |
+| G-gap     | Greedy, the same bytes as P-gap                  | `b375000-d1000`                    |
+| G-segment | Greedy, one second of the 4 Mbps track           | `b500000-d2000`                    |
+| F         | FETCH probe, as the player does today            | not a probe track                  |
+
+Factors:
+
+| Factor      | Values                                                                                        |
+| ----------- | --------------------------------------------------------------------------------------------- |
+| Link C      | 2.0, 3.6, 4.0, 4.7, 6.0, 12 Mbps: far too small, just under, exact, with margin, roomy, ample |
+| Duration    | 250, 500, 1000, 2000 ms for the P and G candidates, trimmed by the phase 0 ramp               |
+| Congestion  | `bbr`, `cubic`                                                                                |
+| Repetitions | 10, with 3 s between probes                                                                   |
+
+About 1,400 probes per congestion controller, near 3 hours each, unattended.
+
+How the winner is picked, in this order:
+
+1. Drop every candidate with a false fit rate above 5 % at C = 3.6 Mbps.
+2. Drop every candidate whose live latency rise at C = 3.6 Mbps exceeds one frame interval
+   at p95.
+3. Of the rest, take the lowest false no-fit rate at C = 4.7 Mbps.
+4. Break ties by time to verdict, then by probe bytes.
+
+The same table answers the side questions: whether a margin on `r` is worth its bytes, whether
+the video-like shape changes the verdict, and whether greedy's estimate is good enough to
+skip rungs.
+
+**Phase 2: does it generalize.** The top two candidates and F only.
+
+| Factor        | Values                                                                |
+| ------------- | --------------------------------------------------------------------- |
+| Rung pair     | 0.5 → 1, 1 → 2, 2 → 8 Mbps, with links at 0.9, 1.0 and 1.18 times N   |
+| One-way delay | 1, 50, 150, 300 ms (RFC 8868 section 4.1)                             |
+| Queue         | 70, 300, 1000 ms (RFC 8868 section 4.3)                               |
+| Random loss   | 0, 1, 5 % (RFC 8868 section 4.2; 10 and 20 % left out as unplayable)  |
+| Cross traffic | none; one long TCP flow through the same class (RFC 8867 section 5.6) |
+
+One factor at a time away from the baseline. Output: the conditions under which the phase 1
+choice stops holding, and whether `d` should scale with the round trip.
+
+**Phase 3: real switches on a changing link.** The client starts on the lowest rung, probes
+every 5 s (WebRTC's interval while application-limited) and switches with SWITCH_FROM when a
+probe passes. All methods use Shaka's rule and values: up when the estimate reaches the next
+bitrate / 0.85, down when it falls below the current bitrate / 0.95, at least 8 s between
+switches.
+
+| Method       | Values                                                                                                                     |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| No probe     | Up one rung after 10 calm seconds. A throughput rule cannot go up on paced live media, which is the problem probing solves |
+| FETCH probe  | The player's current values (section 4.2)                                                                                  |
+| Paced probe  | The phase 1 winner                                                                                                         |
+| Greedy probe | The best greedy candidate of phase 1, also allowed to skip rungs on its estimate                                           |
+
+Link traces:
+
+- A: RFC 8867 section 5.1, 100 s, with a 2 Mbps reference: 2, then 5 at 40 s, 1.2 at 60 s,
+  2 at 80 s.
+- B: RFC 8867 section 5.2's schedule, 125 s, with a 4 Mbps reference: 8, 4, 7, 2, 4 Mbps.
+- C: a step down in the middle of a probe.
+- D: a flat line just under a rung, 120 s.
+
+Measured: mean bitrate, time below the highest rung that fits, wrong up-switches, live
+latency p95 and max, probe bytes as a share of media bytes, and probe requests refused by a
+limit. The last one tests the draft's default limits.
+
+**Phase 4: the player.** After implementation step 9. Headless Chrome on hp with real video
+from the publisher, `abr({ probe: 'fetch' })` against `abr({ probe: 'track' })`, on the
+phase 3 traces. Measured from the player's telemetry: stalls, rebuffer ratio, mean bitrate,
+switch count, live latency. This checks that the phase 3 result survives a real buffer and a
+real decoder.
+
+### 4.6 Running the tests: on hp, with expctl
+
+The tests run on hp and do not need the Mac. The Mac only deploys, queues runs and reads
+results. Everything below is in `scripts/probing/`, with its README.
+
+**Reused.** `expctl`, the controller written for the switch experiments (copied from
+branch `switch-test-d22` with `scripts/tc/`). It is a systemd user service with lingering
+on, so it survives logout and reboot, and it keeps all state on disk: queue, stop and resume
+over one HTTP API, a CLI and a web page; one run at a time; each run in `results/<id>/` with
+`state.json`, `run.log` and `exit_code` under `.expctl/`; resume skips every cell that has a
+result file.
+
+**Added.**
+
+1. `expctl` reads `EXPCTL_SCRIPT`, `EXPCTL_REPORT` and, in the CLI, `EXPCTL_TOKEN_FILE`, so a
+   second instance, `expctl-probing` on port 8081, runs `scripts/probing/experiment.sh`.
+2. `scripts/probing/experiment.sh`: per congestion controller it starts the relay and a live
+   publisher on ubuntu; per link it sets tc in place; per cell it runs one client session
+   (live playback for `--warmup` seconds, then one probe) and collects the client's CSV and
+   summary and the relay's probe record.
+3. `scripts/probing/cell_result.py` turns a cell's files into `<cell>.json`: the probe
+   summary, the relay record, live latency rise, completion and the probe's rate in 200 ms
+   bins. A cell without a probe summary is retried once, then recorded as failed.
+4. `scripts/tc` gains queue length, loss, a change in place, and `purge` for one mark.
+5. `scripts/probing/summarize.py` prints the measurement and verdict tables of section 4.4.
+   `expctl report` calls it.
+
+The WebRTC verdict for a paced probe is its saturation test (receive rate at least 0.9 of
+the send rate), not "estimate covers the rate": the estimate is capped at the send rate, so
+the second form fails on rounding alone.
+
+The files of a run are listed in the README.
+
+### 4.7 Code on the hosts
+
+Both ends must run the same code, or the probe format on the wire can differ.
+`scripts/probing/deploy.sh` copies the checkout with rsync to one folder per host, stamps
+both with the same `SOURCE` (the commit and a hash of the changes on top), and builds there.
+The experiment refuses to start when the stamps differ, and records the stamp in
+`experiment-metadata.json`.
+
+| Where  | Your checkout (untouched)                       | Probing copy                      |
+| ------ | ----------------------------------------------- | --------------------------------- |
+| hp     | `~/projects/moqtail`, `switch-test-d22`         | `~/projects/moqtail-probing`      |
+| ubuntu | `~/projects/moqtail/moqtail`, `switch-test-d22` | `~/projects/moqtail/probing-test` |
+
+Copies, not git worktrees, so a deploy needs no commit. `results/`, `target/` and the hosts'
+`.env` files survive a deploy.
+
+The two harnesses share one relay host, port and link, so two runs at once would spoil each
+other. The probing run takes a lock on ubuntu (`/tmp/moqtail-probing.lock`, naming the run, so
+a resumed run takes it back), refuses while another process listens on UDP 4433, and touches
+only its own tc mark (42) and pid files. The switch experiments do not check the lock and
+stop any process named `relay`, so only one kind may run at a time.
+
+### 4.8 What a good result looks like
+
+- One candidate passes the phase 1 filter under both congestion controllers.
+- Probe tracks make no more wrong up-switches than FETCH probes in phase 3, for equal or
+  fewer probe bytes.
+- The default limits never refuse a probe the client wanted.
+
+If no paced candidate passes because of the ramp, the draft's "Downlink Use" advice (one
+probe at `r = R2 - R1`) needs a duration rule or a stepwise rule before the player work
+starts.
+
+## 5. Open points
+
+- Cross-session priority: a probe yields to its own session's media only. Phase 2's cross
+  traffic cell shows the effect on a TCP flow; a second MOQT viewer is not tested.
+- Datagram probes are an open issue in the draft and are not covered.
+- The verdict on the client sees object arrivals, not packets, so cluster-style probes of a
+  few milliseconds, as WebRTC sends, cannot be judged. 250 ms is the shortest cell for that
+  reason.
+- BBR version 3 is not available in the relay's QUIC library, so its behaviour is not
+  tested.

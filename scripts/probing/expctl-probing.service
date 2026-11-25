@@ -1,0 +1,20 @@
+# systemd user unit for the expctl instance that runs probing experiments, beside
+# the one that runs the switch experiments. Install: see scripts/probing/README.md.
+[Unit]
+Description=expctl for probing experiments
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/projects/moqtail-probing
+EnvironmentFile=%h/.config/expctl-probing/env
+Environment=EXPCTL_PORT=8081
+Environment=EXPCTL_SCRIPT=scripts/probing/experiment.sh
+Environment=EXPCTL_REPORT=scripts/probing/summarize.py
+ExecStart=/usr/bin/python3 %h/projects/moqtail-probing/scripts/expctl/server.py
+Restart=on-failure
+# Restarting the service must not kill a running experiment; the new instance
+# picks it up again from results/<id>/.expctl/.
+KillMode=process
+
+[Install]
+WantedBy=default.target

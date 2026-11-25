@@ -1,0 +1,323 @@
+#!/usr/bin/env bash
+# Copyright 2026 The MOQtail Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Probe-track experiments. Runs on the subscriber machine (hp); starts the relay
+# and a live publisher on the relay host over SSH, shapes the link to this machine
+# with tc there, and runs one client session per cell: a live track, then one probe.
+#
+# A cell is one combination of congestion controller, link rate, delay, queue,
+# loss, probe name and repetition. Its results are written as <cell>.json once
+# it is done, so --resume skips it.
+#
+# Usage: bash scripts/probing/experiment.sh [options]
+#
+#   --cc <list>         Congestion controllers, bbr and/or cubic (default bbr)
+#   --rates <list>      Link rates in bit/s; 0 leaves the rate unshaped (default 0)
+#   --delays <list>     Round-trip delay added on the downlink, ms (default 100)
+#   --queues <list>     Drop-tail queue, ms of drain time at the link rate (default 300)
+#   --losses <list>     Random loss, percent (default 0)
+#   --probes <list>     Probe track names, such as d1000-r3000000 (required)
+#   --reps <n>          Repetitions per cell (default 10)
+#   --live <bps>        Bitrate of the live track playing during the probe (default 1000000)
+#   --next <bps>        Bitrate the probe decides about, for scoring (default 4000000)
+#   --fps <n>           Objects per second of the live track (default 30)
+#   --warmup <s>        Seconds of live playback before the probe (default 5)
+#   --build             Build the binaries on both hosts first
+#   --output <dir>      Results directory (default results/probing_<time>)
+#   --resume            Continue an existing --output directory
+#
+# Lists are comma-separated. Configuration is read from scripts/.env:
+#   RELAY_SSH       user@ip of the relay host; the IP is also where tc points from
+#   RELAY_PROJECT   the probing checkout on the relay host
+
+set -euo pipefail
+
+INVOCATION="$0 $*"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
+
+CC_LIST="bbr"; RATES="0"; DELAYS="100"; QUEUES="300"; LOSSES="0"; PROBES=""
+REPS=10; LIVE=1000000; NEXT=4000000; FPS=30; WARMUP=5
+BUILD=false; RESUME=false; OUTPUT_DIR=""
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --cc) CC_LIST="$2"; shift 2 ;;
+    --rates) RATES="$2"; shift 2 ;;
+    --delays) DELAYS="$2"; shift 2 ;;
+    --queues) QUEUES="$2"; shift 2 ;;
+    --losses) LOSSES="$2"; shift 2 ;;
+    --probes) PROBES="$2"; shift 2 ;;
+    --reps) REPS="$2"; shift 2 ;;
+    --live) LIVE="$2"; shift 2 ;;
+    --next) NEXT="$2"; shift 2 ;;
+    --fps) FPS="$2"; shift 2 ;;
+    --warmup) WARMUP="$2"; shift 2 ;;
+    --build) BUILD=true; shift ;;
+    --output) OUTPUT_DIR="$2"; shift 2 ;;
+    --resume) RESUME=true; shift ;;
+    --help|-h) sed -n '16,44p' "$0"; exit 0 ;;
+    *) echo "unknown option: $1" >&2; exit 2 ;;
+  esac
+done
+
+log() { echo "[$(date '+%H:%M:%S')] $*"; }
+die() { log "ERROR: $*"; exit 1; }
+
+[ -n "$PROBES" ] || die "--probes is required"
+for name in ${PROBES//,/ }; do
+  [[ "$name" =~ ^[a-z0-9-]+$ ]] || die "probe name '$name' is not a track name this script handles"
+done
+
+# shellcheck source=/dev/null
+source "$ROOT_DIR/scripts/.env" 2>/dev/null || die "scripts/.env is missing (RELAY_SSH, RELAY_PROJECT)"
+[ -n "${RELAY_SSH:-}" ] && [ -n "${RELAY_PROJECT:-}" ] || die "set RELAY_SSH and RELAY_PROJECT in scripts/.env"
+RELAY_IP="${RELAY_SSH#*@}"
+PORT=4433
+# The tc class and iptables mark of this harness; others use their own.
+TC_MARK=42
+NAMESPACE=probing
+REMOTE_DIR=/tmp/moqtail-probing
+LOCK="$REMOTE_DIR.lock"
+
+OUTPUT_DIR="${OUTPUT_DIR:-$ROOT_DIR/results/probing_$(date +%Y%m%d_%H%M%S)}"
+RUN_ID="$(basename "$OUTPUT_DIR")"
+if [ -d "$OUTPUT_DIR" ] && ! $RESUME && [ -n "$(ls -A "$OUTPUT_DIR" | grep -v '^\.expctl$' || true)" ]; then
+  die "$OUTPUT_DIR has results; pass --resume to continue it"
+fi
+mkdir -p "$OUTPUT_DIR"
+
+relay() { ssh -o ConnectTimeout=10 -o BatchMode=yes "$RELAY_SSH" "$@"; }
+
+SUBSCRIBER_IP=$(ip route get "$RELAY_IP" | awk '{for(i=1;i<=NF;i++) if ($i=="src") {print $(i+1); exit}}')
+SUBSCRIBER_IFACE=$(ip route get "$RELAY_IP" | awk '{for(i=1;i<=NF;i++) if ($i=="dev") {print $(i+1); exit}}')
+[ -n "$SUBSCRIBER_IP" ] || die "no route to $RELAY_IP"
+
+# ── Both hosts run the same source ──────────────────────────────────────────────
+
+LOCAL_SOURCE=$(cat "$ROOT_DIR/SOURCE" 2>/dev/null || echo none)
+REMOTE_SOURCE=$(relay "cat $RELAY_PROJECT/SOURCE 2>/dev/null || echo none")
+[ "$LOCAL_SOURCE" = "$REMOTE_SOURCE" ] || die "the hosts run different sources: here $LOCAL_SOURCE, relay $REMOTE_SOURCE"
+
+if $BUILD; then
+  log "Building on the relay host..."
+  relay "source ~/.cargo/env && cd $RELAY_PROJECT && cargo build --release -p relay -p client 2>&1 | tail -2"
+  log "Building here..."
+  source "$HOME/.cargo/env" 2>/dev/null || true
+  (cd "$ROOT_DIR" && cargo build --release -p client 2>&1 | tail -2)
+fi
+CLIENT="$ROOT_DIR/target/release/client"
+[ -x "$CLIENT" ] || die "$CLIENT is missing; run with --build"
+
+# ── One run at a time on the relay host ─────────────────────────────────────────
+
+# The lock names the run holding it, so a resumed run takes its own lock back.
+holder=$(relay "mkdir $LOCK 2>/dev/null && echo $RUN_ID > $LOCK/run; cat $LOCK/run")
+[ "$holder" = "$RUN_ID" ] || die "the relay host is in use by run $holder (remove $LOCK there if it is stale)"
+
+relay_pid() { relay "cat $REMOTE_DIR/relay.pid 2>/dev/null || true"; }
+
+port_taken_by_other() {
+  local ours
+  ours=$(relay_pid)
+  relay "ss -lunpH 'sport = :$PORT' 2>/dev/null" | grep -q . || return 1
+  [ -z "$ours" ] && return 0
+  ! relay "kill -0 $ours 2>/dev/null"
+}
+
+# ── Relay and publisher ─────────────────────────────────────────────────────────
+
+CURRENT_CC=""
+
+start_relay() {
+  local cc=$1
+  stop_relay
+  port_taken_by_other && die "something else listens on UDP $PORT on the relay host"
+  log "Starting the relay (congestion_control: $cc)..."
+  relay "mkdir -p $REMOTE_DIR && cat > $REMOTE_DIR/relay-$cc.yaml" <<YAML
+bind: '[::]:$PORT'
+cert_file: $RELAY_PROJECT/apps/relay/cert/cert.pem
+key_file: $RELAY_PROJECT/apps/relay/cert/key.pem
+congestion_control: $cc
+probe:
+  enable: true
+YAML
+  # `;`, not `&&`: `a && b &` would background a subshell that keeps SSH waiting,
+  # and $! would name the subshell instead of the relay.
+  relay "cd $RELAY_PROJECT; nohup target/release/relay --config $REMOTE_DIR/relay-$cc.yaml \
+    > $REMOTE_DIR/relay.log 2>&1 < /dev/null & echo \$! > $REMOTE_DIR/relay.pid"
+  sleep 2
+  relay "kill -0 \$(cat $REMOTE_DIR/relay.pid)" || die "the relay did not start: $(relay "tail -5 $REMOTE_DIR/relay.log")"
+  CURRENT_CC=$cc
+  start_publisher
+}
+
+stop_relay() {
+  stop_publisher
+  relay "[ -f $REMOTE_DIR/relay.pid ] && kill -INT \$(cat $REMOTE_DIR/relay.pid) 2>/dev/null; rm -f $REMOTE_DIR/relay.pid; true"
+  sleep 1
+}
+
+start_publisher() {
+  # A constant bitrate: --interval ms between objects of payload bytes.
+  local interval=$(( 1000 / FPS ))
+  local payload=$(( LIVE * interval / 8000 ))
+  log "Starting the live publisher: ${LIVE} bit/s, $payload bytes every ${interval} ms"
+  relay "cd $RELAY_PROJECT; nohup target/release/client --server moqt://127.0.0.1:$PORT \
+    --no-cert-validation --command publish --namespace $NAMESPACE --track-name live \
+    --payload-size $payload --interval $interval --objects-per-group $FPS \
+    --group-count 1000000 --timestamp > $REMOTE_DIR/publisher.log 2>&1 < /dev/null & \
+    echo \$! > $REMOTE_DIR/publisher.pid"
+  sleep 3
+}
+
+stop_publisher() {
+  relay "[ -f $REMOTE_DIR/publisher.pid ] && kill \$(cat $REMOTE_DIR/publisher.pid) 2>/dev/null; rm -f $REMOTE_DIR/publisher.pid; true"
+}
+
+ensure_running() {
+  local alive
+  alive=$(relay "kill -0 \$(cat $REMOTE_DIR/relay.pid 2>/dev/null) 2>/dev/null && echo relay; \
+    kill -0 \$(cat $REMOTE_DIR/publisher.pid 2>/dev/null) 2>/dev/null && echo publisher; true")
+  if ! grep -q relay <<<"$alive"; then
+    log "The relay is down; restarting it"
+    start_relay "$CURRENT_CC"
+  elif ! grep -q publisher <<<"$alive"; then
+    log "The publisher is down; restarting it"
+    start_publisher
+  fi
+}
+
+# ── Link shaping ────────────────────────────────────────────────────────────────
+
+set_link() {
+  local rate=$1 delay=$2 queue=$3 loss=$4
+  log "Link: rate=${rate} delay=${delay}ms queue=${queue}ms loss=${loss}%"
+  relay "sudo bash $RELAY_PROJECT/scripts/tc/set_bandwidth.sh $rate $SUBSCRIBER_IP $TC_MARK $delay set $queue $loss >/dev/null" \
+    || die "tc failed on the relay host"
+  echo "$(date +%s%6N),$rate,$delay,$queue,$loss" >> "$OUTPUT_DIR/link.csv"
+  sleep 2
+}
+
+clear_link() {
+  relay "sudo bash $RELAY_PROJECT/scripts/tc/set_bandwidth.sh 0 $SUBSCRIBER_IP $TC_MARK 0 purge >/dev/null 2>&1; true"
+}
+
+cleanup() {
+  log "Cleaning up: link, relay, publisher, lock"
+  clear_link
+  stop_relay
+  relay "rm -rf $LOCK"
+}
+trap cleanup EXIT
+trap 'exit 143' TERM INT
+
+# ── Cells ───────────────────────────────────────────────────────────────────────
+
+# Seconds a probe can run: its d, or the relay's maximum when it names none.
+probe_seconds() {
+  local d
+  d=$(grep -oE '(^|-)d[0-9]+' <<<"$1" | grep -oE '[0-9]+' || true)
+  echo $(( ${d:-5000} / 1000 + 1 ))
+}
+
+run_cell() {
+  local cell=$1 cc=$2 rate=$3 delay=$4 queue=$5 loss=$6 probe=$7 rep=$8 last_try=${9:-}
+  local out="$OUTPUT_DIR/$cell"
+  local seconds=$(( WARMUP + $(probe_seconds "$probe") + 5 ))
+  local offset
+  offset=$(relay "stat -c %s $REMOTE_DIR/relay.log")
+
+  RUST_LOG=info timeout $(( seconds + 30 )) "$CLIENT" --server "moqt://$RELAY_IP:$PORT" --no-cert-validation \
+    --command subscribe --namespace "$NAMESPACE" --track-name live --duration "$seconds" \
+    --probe "$probe" --probe-after "$WARMUP" --probe-count 1 --probe-log "$out.csv" \
+    > "$out.client.log" 2>&1 || log "client exited with $?"
+
+  relay "tail -c +$(( offset + 1 )) $REMOTE_DIR/relay.log" \
+    | sed 's/\x1b\[[0-9;]*m//g' | grep 'relay::probe' | sed 's/^.*relay::probe: //' > "$out.relay.jsonl" || true
+
+  python3 "$SCRIPT_DIR/cell_result.py" "$out" --cc "$cc" --rate "$rate" --delay "$delay" \
+    --queue "$queue" --loss "$loss" --probe "$probe" --rep "$rep" --live "$LIVE" --next "$NEXT" \
+    --warmup "$WARMUP" $last_try
+}
+
+write_metadata() {
+  python3 - "$OUTPUT_DIR/experiment-metadata.json" <<PYEOF
+import json, sys
+json.dump({
+  "kind": "probing",
+  "source": "$LOCAL_SOURCE",
+  "command": "$INVOCATION",
+  "relay": "$RELAY_SSH",
+  "subscriber_ip": "$SUBSCRIBER_IP",
+  "subscriber_interface": "$SUBSCRIBER_IFACE",
+  "cc": "$CC_LIST".split(","), "rates": [int(r) for r in "$RATES".split(",")],
+  "delays_ms": [int(d) for d in "$DELAYS".split(",")],
+  "queues_ms": [int(q) for q in "$QUEUES".split(",")],
+  "losses_pct": [float(l) for l in "$LOSSES".split(",")],
+  "probes": "$PROBES".split(","), "reps": $REPS,
+  "live_bps": $LIVE, "next_bps": $NEXT, "fps": $FPS, "warmup_s": $WARMUP,
+}, open(sys.argv[1], "w"), indent=2)
+PYEOF
+}
+
+IFS=, read -r -a CCS <<<"$CC_LIST"
+IFS=, read -r -a RATE_LIST <<<"$RATES"
+IFS=, read -r -a DELAY_LIST <<<"$DELAYS"
+IFS=, read -r -a QUEUE_LIST <<<"$QUEUES"
+IFS=, read -r -a LOSS_LIST <<<"$LOSSES"
+IFS=, read -r -a PROBE_LIST <<<"$PROBES"
+
+TOTAL=$(( ${#CCS[@]} * ${#RATE_LIST[@]} * ${#DELAY_LIST[@]} * ${#QUEUE_LIST[@]} * ${#LOSS_LIST[@]} * ${#PROBE_LIST[@]} * REPS ))
+log "Run $RUN_ID: subscriber $SUBSCRIBER_IP on $SUBSCRIBER_IFACE, relay $RELAY_IP"
+log "Total runs: $TOTAL"
+write_metadata
+
+done_count=0
+for cc in "${CCS[@]}"; do
+  pending=false
+  for rate in "${RATE_LIST[@]}"; do for delay in "${DELAY_LIST[@]}"; do for queue in "${QUEUE_LIST[@]}"; do
+  for loss in "${LOSS_LIST[@]}"; do for probe in "${PROBE_LIST[@]}"; do for rep in $(seq 1 "$REPS"); do
+    [ -f "$OUTPUT_DIR/${cc}_c${rate}_d${delay}_q${queue}_l${loss}_${probe}_rep${rep}.json" ] || pending=true
+  done; done; done; done; done; done
+  if ! $pending; then
+    done_count=$(( done_count + ${#RATE_LIST[@]} * ${#DELAY_LIST[@]} * ${#QUEUE_LIST[@]} * ${#LOSS_LIST[@]} * ${#PROBE_LIST[@]} * REPS ))
+    continue
+  fi
+
+  start_relay "$cc"
+  for rate in "${RATE_LIST[@]}"; do for delay in "${DELAY_LIST[@]}"; do for queue in "${QUEUE_LIST[@]}"; do
+  for loss in "${LOSS_LIST[@]}"; do
+    link_set=false
+    for probe in "${PROBE_LIST[@]}"; do for rep in $(seq 1 "$REPS"); do
+      cell="${cc}_c${rate}_d${delay}_q${queue}_l${loss}_${probe}_rep${rep}"
+      done_count=$(( done_count + 1 ))
+      [ -f "$OUTPUT_DIR/$cell.json" ] && continue
+      if ! $link_set; then
+        set_link "$rate" "$delay" "$queue" "$loss"
+        link_set=true
+      fi
+
+      log "--- ${cell%_rep*} rep $rep --- ($done_count/$TOTAL)"
+      ensure_running
+      run_cell "$cell" "$cc" "$rate" "$delay" "$queue" "$loss" "$probe" "$rep" \
+        || { log "cell failed; retrying once"; ensure_running; sleep 2; \
+             run_cell "$cell" "$cc" "$rate" "$delay" "$queue" "$loss" "$probe" "$rep" --last-try || true; }
+    done; done
+  done; done; done; done
+done
+
+python3 "$SCRIPT_DIR/summarize.py" "$OUTPUT_DIR" > "$OUTPUT_DIR/results.md"
+log "Done: $OUTPUT_DIR/results.md"

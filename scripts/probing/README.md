@@ -1,0 +1,74 @@
+# Probing experiments
+
+Measures probe tracks on a shaped link: a subscriber plays a live track, runs one
+probe, and the scripts record what arrived and whether each verdict rule got the
+link right. The test plan these scripts serve is `dev/probing-plan.md`.
+
+| Host            | Role                                                   | Folder                            |
+| --------------- | ------------------------------------------------------ | --------------------------------- |
+| hp (subscriber) | `expctl-probing` on port 8081, the client, the results | `~/projects/moqtail-probing`      |
+| ubuntu (relay)  | the relay, the live publisher, `tc` towards hp         | `~/projects/moqtail/probing-test` |
+
+Both folders are copies made by `deploy.sh`, apart from the hosts' own checkouts.
+
+## Deploy
+
+From a development machine, after a change:
+
+```bash
+bash scripts/probing/deploy.sh
+```
+
+It copies the checkout to both hosts, stamps both with the same `SOURCE`, and builds
+the relay and the client. An experiment refuses to start when the two stamps differ.
+
+## Install the service on hp
+
+Once:
+
+```bash
+mkdir -p ~/.config/expctl-probing ~/.config/systemd/user
+echo "EXPCTL_TOKEN=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')" > ~/.config/expctl-probing/env
+chmod 600 ~/.config/expctl-probing/env
+ln -sf ~/projects/moqtail-probing/scripts/probing/expctl-probing.service ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now expctl-probing
+```
+
+## Run
+
+From any machine with the token:
+
+```bash
+export EXPCTL_URL=http://zafer-hp:8081 EXPCTL_TOKEN_FILE=~/.config/expctl-probing/token
+scripts/expctl/expctl start --name phase1-bbr -- --cc bbr --rates 2000000,3600000,4000000,4700000,6000000,12000000 \
+  --probes d1000-r3000000,d1000-r3440000,d1000-r3710000,b375000-d1000 --reps 10
+scripts/expctl/expctl list
+scripts/expctl/expctl log <id>
+scripts/expctl/expctl report <id>
+```
+
+`stop` ends a run and clears the link; `resume` continues it, skipping every cell
+that has a `<cell>.json`. See `bash scripts/probing/experiment.sh --help` for the
+options.
+
+## Files of a run
+
+In `results/<id>/` on hp:
+
+| File                       | Holds                                                                |
+| -------------------------- | -------------------------------------------------------------------- |
+| `experiment-metadata.json` | The source stamp, the subscriber's address and interface, the matrix |
+| `link.csv`                 | Every link change, with its time                                     |
+| `<cell>.json`              | The cell's measurements; its presence marks the cell done            |
+| `<cell>.csv`               | Every object received, live and probe                                |
+| `<cell>.csv.probes.jsonl`  | The client's summary of the probe                                    |
+| `<cell>.relay.jsonl`       | The relay's record of the probe                                      |
+| `<cell>.client.log`        | The client's log                                                     |
+| `results.md`               | `summarize.py` output, written when the run ends                     |
+
+## Sharing the relay host
+
+The switch experiments (`scripts/experiment.sh` in the hosts' own checkouts) use the
+same relay host, port and link, and stop any process named `relay` there. Run one kind
+at a time. The probing run takes a lock on the relay host and refuses to start while
+another process listens on UDP 4433, but the switch experiments do not check it.
