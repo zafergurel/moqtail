@@ -415,6 +415,10 @@ Derived per probe (in `moqtail-probe::measure`, and again offline):
   - "WebRTC": estimate = min(send rate, receive rate), times 0.95 when the receive rate is
     under 0.9 of the send rate; fits when the estimate covers `r`.
   - "Completion": fits when at least 80 % of `b` arrived within `d` plus 250 ms.
+  - "Capacity", greedy probes only, added after phase 1 under `bbr`: fits when 0.9 of the
+    receive rate covers N (dash.js `bandwidthSafetyFactor`). A short greedy probe measures the
+    whole link, not the headroom beside the live track, and N replaces the live track, so the
+    receive rate is compared with N, not with the gap.
 
   The thresholds start at the published values and are then swept offline.
 
@@ -524,6 +528,30 @@ How the winner is picked, in this order:
 The same table answers the side questions: whether a margin on `r` is worth its bytes, whether
 the video-like shape changes the verdict, and whether greedy's estimate is good enough to
 skip rungs.
+
+**Phase 1 results under `bbr` (run `p1b-bbr`, 2026-11-25).** 1,440 cells, none failed;
+100 ms round trip, 300 ms queue, no loss.
+
+- With the three original rules no candidate passes steps 1 and 2. Every paced probe long
+  enough to be judged right at 3.6 Mbps costs the live track 134 ms (P-gap at 1 s) to 512 ms
+  (P-gap at 2 s) at p95; the 250 ms paced probes are cheap (24 ms) but say "fits" on every
+  3.6 Mbps link.
+- The greedy branch of "WebRTC" was wrong. A greedy probe of 250 or 500 ms received about the
+  link rate, not the headroom: per repetition 3.55 to 3.75 Mbps on 3.6, 3.94 to 4.17 on 4.0,
+  4.63 to 4.89 on 4.7, 5.90 to 6.26 on 6.0. The ranges do not overlap. Compared with the gap
+  (3 Mbps), it said "fits" on 3.6 Mbps every time.
+- The "Capacity" rule scores `b93750-d250`, `b125000-d500` and `b187500-d500` with no false fit
+  and no false no-fit at 4.7 Mbps; its only misses are the 4.0 Mbps link, where N fits with no
+  margin at all. Live p95 rise at 3.6 Mbps: 13 ms for `b93750-d250` (no live gaps), 82 ms for
+  `b125000-d500`. `b93750-d250` is the provisional winner, pending `cubic`.
+- Greedy probes of 1 s and longer do not reach the link rate on 4.7 and 6 Mbps (3 to 4 Mbps
+  received) and cost 400 to 750 ms of live latency.
+- "SLoPS" cannot judge greedy probes (PCT and PDT are 1.0 on every link), and the video-shaped
+  probes are often too sparse to compute PCT and PDT.
+
+The 0.9 threshold was chosen after seeing these results, so `p1b-cubic` is its first
+independent check. All of it holds for one path with no competing traffic; against another
+flow a greedy burst measures its share, which phase 2's cross-traffic cells test.
 
 **Phase 2: does it generalize.** The top two candidates and F only.
 

@@ -28,6 +28,10 @@ The rules, with the published values they start from:
               probe fits when its estimate covers the gap between --live and --next
   Completion  fits when 80 % of the probe's bytes arrived within its duration
               plus 250 ms (the share WebRTC needs of a probe cluster)
+  Capacity    greedy probes only: fits when 0.9 of the receive rate covers --next
+              (dash.js bandwidthSafetyFactor). A short greedy probe fills the
+              link, so it measures the whole link rate, not the headroom beside
+              the live track, and the new rendition replaces the live one
 
 The live p95 rise is the p95 of live latency during the probe minus the median of
 the two seconds before it, recomputed here from each cell's stored latencies so
@@ -43,7 +47,7 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-PCT, PDT, COMPLETE, UNSATURATED = 0.55, 0.4, 0.8, 0.9
+PCT, PDT, COMPLETE, UNSATURATED, SAFETY = 0.55, 0.4, 0.8, 0.9, 0.9
 RAMP_STEPS = (2e6, 4e6, 8e6, 16e6)
 BIN_MS = 200
 
@@ -65,6 +69,14 @@ def webrtc(cell):
     return None if estimate is None else estimate >= cell["next_bps"] - cell["live_bps"]
 
 
+def capacity(cell):
+    summary = cell["probe_summary"]
+    receive = summary.get("receive_rate")
+    if summary.get("target_rate") or receive is None:
+        return None
+    return receive * SAFETY >= cell["next_bps"]
+
+
 def verdicts(cell):
     """What each rule says about a probe that ran; None where a rule cannot say."""
     summary = cell["probe_summary"]
@@ -75,6 +87,7 @@ def verdicts(cell):
         "SLoPS": None if pct is None else not (pct > PCT or pdt > PDT),
         "WebRTC": webrtc(cell),
         "Completion": None if cell.get("completion") is None else cell["completion"] >= COMPLETE,
+        "Capacity": capacity(cell),
     }
 
 
@@ -147,7 +160,7 @@ def main():
         by_probe[(cell["cc"], cell["probe"])].append(cell)
     rows = []
     for (cc, probe), group in sorted(by_probe.items()):
-        for rule in ("SLoPS", "WebRTC", "Completion"):
+        for rule in ("SLoPS", "WebRTC", "Completion", "Capacity"):
             scored = [(verdicts(c).get(rule), fits(c)) for c in group]
             scored = [(said, truth) for said, truth in scored if said is not None]
             if not scored:
