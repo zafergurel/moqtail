@@ -124,6 +124,14 @@ congestion_control: cubic
 
 The default is `bbr`. The setting applies to every connection the relay accepts, so restart the relay to change it.
 
+When you emulate a link with `tc` on the relay's machine, also turn off segmentation offload:
+
+```yaml
+segmentation_offload: false
+```
+
+With it on, the relay hands the kernel up to dozens of datagrams in one buffer, and `tc` counts each buffer as one packet, so a queue limit in packets holds far more data than it says.
+
 ## Serve probe tracks
 
 When subscribers need to know whether the link from the relay carries a higher bitrate before they switch to it, turn on probe tracks in `relay.yaml`:

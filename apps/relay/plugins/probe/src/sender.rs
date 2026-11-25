@@ -126,6 +126,11 @@ async fn write_objects(peer: &dyn SessionPeer, probe: &Probe, started: Instant) 
   let zeros = Bytes::from(vec![0u8; shape.key_object_size().min(shape.bytes) as usize]);
   let mut sent = Sent::default();
   let mut group: Option<GroupStream> = None;
+  let mut closing = Vec::new();
+  // A greedy probe is written into the transport at once, so its duration bounds
+  // delivery, not writing: what has not arrived by then is dropped. A paced probe
+  // stops releasing objects at its duration and lets the last ones drain.
+  let delivery_deadline = matches!(shape.pace, Pace::Greedy).then(|| started + probe.deadline);
 
   for object in schedule(shape) {
     let release = match shape.pace {
@@ -141,7 +146,10 @@ async fn write_objects(peer: &dyn SessionPeer, probe: &Probe, started: Instant) 
     }
 
     if object.starts_group() {
-      finish(group.take()).await;
+      if let Some(previous) = group.take() {
+        // Finishing waits for every byte to be acknowledged; the next group must not.
+        closing.push(tokio::spawn(close(previous, delivery_deadline)));
+      }
       match open_group(peer, probe, object.group).await {
         Some(stream) => group = Some(stream),
         None => {
@@ -168,7 +176,15 @@ async fn write_objects(peer: &dyn SessionPeer, probe: &Probe, started: Instant) 
     sent.objects += 1;
   }
 
-  finish(group).await;
+  if let Some(last) = group {
+    closing.push(tokio::spawn(close(last, delivery_deadline)));
+  }
+  for stream in closing {
+    if !stream.await.unwrap_or(false) && sent.stopped.is_none() {
+      sent.stopped = Some("probe reached its time limit");
+    }
+  }
+
   sent
 }
 
@@ -219,10 +235,21 @@ async fn write_object(group: &mut GroupStream, object: &ProbeObject, zeros: &Byt
   }
 }
 
-async fn finish(group: Option<GroupStream>) {
-  if let Some(mut group) = group {
-    group.finished = group.stream.finish().await.is_ok();
-  }
+/// Finishes a group's stream once its data has arrived, or by `deadline`, after
+/// which the stream is reset and the rest of its data dropped. `false` when the
+/// stream did not finish.
+async fn close(mut group: GroupStream, deadline: Option<Instant>) -> bool {
+  let finishing = group.stream.finish();
+  let finished = match deadline {
+    Some(deadline) => tokio::time::timeout_at(deadline.into(), finishing)
+      .await
+      .ok(),
+    None => Some(finishing.await),
+  };
+
+  // An unfinished stream is reset when `group` is dropped.
+  group.finished = matches!(finished, Some(Ok(())));
+  group.finished
 }
 
 /// The wall clock now, in microseconds, as the property a receiver reads send times from.

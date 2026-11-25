@@ -185,6 +185,11 @@ pub struct AppConfig {
   /// Congestion controller of the connections the relay accepts: bbr or cubic.
   #[default(CongestionControl::Bbr)]
   pub congestion_control: CongestionControl,
+  /// Hand the kernel several datagrams in one buffer (UDP GSO). Turn it off when tc
+  /// emulates a link: tc counts each buffer as one packet, so a queue limit in
+  /// packets would hold dozens of datagrams per packet.
+  #[default(true)]
+  pub segmentation_offload: bool,
   /// Simulate a bandwidth cap per subscriber connection (kbps). 0 = unlimited.
   /// Useful for testing QUIC stream priority scheduling without OS-level throttling.
   pub write_kbps_limit: u64,
@@ -353,6 +358,7 @@ impl AppConfig {
         transport_config.congestion_controller_factory(Arc::new(CubicConfig::default()))
       }
     };
+    transport_config.enable_segmentation_offload(self.segmentation_offload);
     transport_config.keep_alive_interval(Some(self.keep_alive_interval));
     transport_config.max_idle_timeout(Some(self.max_idle_timeout.try_into()?));
     // Request flow control: bound the number of concurrent request streams a peer
@@ -564,6 +570,14 @@ mod tests {
     assert_eq!(config.congestion_control, CongestionControl::Cubic);
     assert!(config.transport_config().is_ok());
     assert!(from_yaml("congestion_control: reno").is_err());
+  }
+
+  #[test]
+  fn segmentation_offload_is_on_unless_turned_off() {
+    assert!(AppConfig::default().segmentation_offload);
+    let config = from_yaml("segmentation_offload: false").unwrap();
+    assert!(!config.segmentation_offload);
+    assert!(config.transport_config().is_ok());
   }
 
   fn test_config(max_request_streams: u64) -> AppConfig {
