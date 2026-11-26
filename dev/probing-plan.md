@@ -658,7 +658,10 @@ from the rule above where live media differs from Shaka's segments:
 - Up: a paced probe of 1 s at `r` = N − L that passes the WebRTC rule at 0.95 moves one rung
   up. Shaka's N / 0.85 is not applied on top: the probe is sized for N, and phases 1 and 2
   scored the 0.95 rule as the margin. A probe starts only while the live queue is under 50 ms,
-  at most every 5 s, and at least 8 s after the last switch.
+  at most every 5 s, and at least 8 s after the last switch. Each failed probe from a rung
+  doubles that wait, up to 40 s, and a switch resets it to 5 s: on trace D, where every probe
+  fails, probes every 5 s took 19 % of the bytes. The backoff came after `p3-bbr` and
+  `p3-cubic`, which ran without it.
 - Down: from the live objects, since their receive rate never exceeds their bitrate. A queue
   over 150 ms (median one-way delay over 500 ms, above the lowest seen), or a receive rate
   under 0.8 of the rung over 2 s, moves to the highest rung within 0.85 of the receive rate.
@@ -681,6 +684,62 @@ triggered further down-switches; a probe stuck on a collapsed link blocked the l
 queue. Two misses remain in the last smoke run and are left to the full runs to measure: a
 probe passes on a link equal to N (trace B's wrong up-switches), and a probe for 8 Mbps from
 4 Mbps on a 5 Mbps link builds a queue of over 1 s.
+
+Results: `20261126_082956_p3-bbr` and `20261126_082956_p3-cubic`, RTT 100 ms, queue 300 ms,
+no loss, 10 repetitions, all 160 cells measured. Means over the repetitions; "best" is the
+mean bitrate of always playing the highest rung that fits, and the delay is the live p95
+rise over the session's lowest.
+
+| CC    | Trace | Method | Mean / best Mbps | Below best s | Above best s | Wrong ups | p95 rise ms | Probe bytes % |
+| ----- | ----- | ------ | ---------------- | ------------ | ------------ | --------- | ----------- | ------------- |
+| BBR   | A     | none   | 1.44 / 1.60      | 50.8         | 26.6         | 4.0       | 2925        | 0             |
+| BBR   | A     | paced  | 1.54 / 1.60      | 27.4         | 21.2         | 3.0       | 394         | 7.6           |
+| BBR   | B     | none   | 2.71 / 2.60      | 29.6         | 44.0         | 7.5       | 826         | 0             |
+| BBR   | B     | paced  | 2.42 / 2.60      | 34.1         | 28.6         | 4.9       | 570         | 10.7          |
+| BBR   | C     | none   | 2.29 / 3.38      | 72.6         | 8.8          | 1.3       | 590         | 0             |
+| BBR   | C     | paced  | 2.32 / 3.38      | 70.0         | 9.1          | 0.0       | 332         | 6.3           |
+| BBR   | D     | none   | 2.17 / 2.00      | 18.3         | 22.0         | 8.0       | 149         | 0             |
+| BBR   | D     | paced  | 1.80 / 2.00      | 18.8         | 0.0          | 0.0       | 57          | 18.9          |
+| Cubic | A     | none   | 1.73 / 1.60      | 26.3         | 26.6         | 6.7       | 984         | 0             |
+| Cubic | A     | paced  | 1.55 / 1.60      | 27.4         | 21.4         | 3.0       | 290         | 7.4           |
+| Cubic | B     | none   | 2.71 / 2.60      | 24.8         | 43.9         | 7.6       | 563         | 0             |
+| Cubic | B     | paced  | 2.47 / 2.60      | 31.1         | 33.8         | 4.5       | 410         | 10.3          |
+| Cubic | C     | none   | 2.24 / 3.38      | 74.9         | 9.1          | 1.6       | 525         | 0             |
+| Cubic | C     | paced  | 2.33 / 3.38      | 69.5         | 8.6          | 0.0       | 317         | 6.3           |
+| Cubic | D     | none   | 2.17 / 2.00      | 18.3         | 21.7         | 8.0       | 150         | 0             |
+| Cubic | D     | paced  | 1.80 / 2.00      | 18.8         | 0.0          | 0.0       | 57          | 18.9          |
+
+- Probing lowers the live delay on every trace and both CCs, by 1.4 to 7.4 times at the p95,
+  and removes the wrong up-switches on C and D. A mean above best is not a gain: it is time
+  on a rung that does not fit, paid for in delay.
+- Every wrong up-switch with probes, 154 of them, is onto a link exactly equal to the rung
+  (1 to 2 Mbps on 2 Mbps, 2 to 4 Mbps on 4 Mbps). The probe passes there because the live
+  media runs about 3 % under its nominal bitrate, so live plus probe just fits; the rung's
+  headers do not. Sizing the probe for the rung's overhead, not N − L, is the candidate fix.
+- On C neither method follows a 9 s high spell: the 8 s hold after a switch outlasts it.
+  Trace C measures that the probe does not climb into the drops, which it does not.
+- On D every probe fails, and probing every 5 s took 19 % of the bytes. This led to the
+  backoff above.
+- BBR and Cubic give nearly the same table: at 300 ms of queue and no loss the switching
+  rules, not the CC, decide the result.
+
+Follow-up `20261126_151123_p3-sized`, BBR, paced, 10 repetitions: the probe is sized for the
+next rung's headers, at N × 1.04 − L, and failed probes back off as above.
+
+| Trace | Version    | Mean / best Mbps | Below best s | Above best s | Wrong ups | p95 rise ms | Probes | Probe bytes % |
+| ----- | ---------- | ---------------- | ------------ | ------------ | --------- | ----------- | ------ | ------------- |
+| B     | `p3-bbr`   | 2.42 / 2.60      | 34.1         | 28.6         | 4.9       | 570         | 12.9   | 10.7          |
+| B     | `p3-sized` | 2.14 / 2.60      | 37.8         | 22.3         | 2.3       | 279         | 9.5    | 7.4           |
+| D     | `p3-bbr`   | 1.80 / 2.00      | 18.8         | 0.0          | 0.0       | 57          | 21.0   | 18.9          |
+| D     | `p3-sized` | 1.80 / 2.00      | 18.8         | 0.0          | 0.0       | 12          | 6.0    | 4.9           |
+
+- The backoff cuts trace D's probes from 21 to 6 and their bytes from 19 % to 5 %, with no
+  other change.
+- The sized probe halves trace B's wrong up-switches and its delay, at 0.28 Mbps of mean
+  bitrate. The 23 that remain are still onto a link equal to the rung, with 0.956 to 0.983 of
+  the probe received. A link 4 % short delays a 1 s probe by its excess rather than dropping
+  it while a 300 ms queue holds that excess, so the 0.95 rule cannot separate it from a link
+  that fits. Not yet checked against the probe's arrival times.
 
 **Phase 4: the player.** After implementation step 9. Headless Chrome on hp with real video
 from the publisher, `abr({ probe: 'fetch' })` against `abr({ probe: 'track' })`, on the

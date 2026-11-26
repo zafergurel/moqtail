@@ -68,8 +68,15 @@ const DOWN_HOLD: Duration = Duration::from_secs(2);
 const GROUP: Duration = Duration::from_secs(1);
 /// WebRTC probes this often while the sender is application-limited.
 const PROBE_EVERY: Duration = Duration::from_secs(5);
+/// Each failed probe from a rung doubles the wait before the next, up to this. A
+/// link that keeps failing is likely flat, and every probe costs a queue there.
+const PROBE_BACKOFF_MAX: Duration = Duration::from_secs(40);
 /// Without probes, this long without congestion before going up.
 const CALM: Duration = Duration::from_secs(10);
+/// Headers on top of a rung's bitrate. Live media runs a few percent under its
+/// nominal bitrate, so a probe of exactly N − L passes on a link of exactly N, where
+/// N's headers then do not fit.
+const OVERHEAD: f64 = 1.04;
 /// A paced probe passes when this share of its send rate arrives.
 const UNSATURATED: f64 = 0.95;
 /// Live delay this far above the lowest seen means a queue is building.
@@ -121,6 +128,7 @@ pub async fn run(
   // The probe in flight, the rung it was sent from, and when.
   let mut probing: Option<(JoinHandle<Value>, usize, Instant)> = None;
   let mut probed: Option<Instant> = None;
+  let mut probe_wait = PROBE_EVERY;
   let mut drained = started;
   // After going down, the queue the higher rung left drains first.
   let mut recovering = false;
@@ -164,6 +172,8 @@ pub async fn run(
       drained = Instant::now() + PROBE_DRAIN;
       if from == rung && passed(&summary) {
         probe_passed = Some(summary);
+      } else if from == rung {
+        probe_wait = (probe_wait * 2).min(PROBE_BACKOFF_MAX);
       }
     }
 
@@ -189,13 +199,13 @@ pub async fn run(
             let clear = queue_ms.is_some_and(|queue_ms| queue_ms < CLEAR_MS);
             if clear
               && probing.is_none()
-              && probed.is_none_or(|probed| probed.elapsed() >= PROBE_EVERY)
+              && probed.is_none_or(|probed| probed.elapsed() >= probe_wait)
             {
               probed = Some(Instant::now());
               let name = format!(
                 "d{}-r{}",
                 config.probe_ms,
-                config.ladder[rung + 1] - bitrate
+                probe_rate(bitrate, config.ladder[rung + 1])
               );
               let (connection, router, recorder) =
                 (connection.clone(), router.clone(), recorder.clone());
@@ -240,6 +250,8 @@ pub async fn run(
         }));
         recovering = to < rung;
         rung = to;
+        // A new rung probes for a different step, so it starts from the short wait.
+        probe_wait = PROBE_EVERY;
         request_id = to_id;
         switched = Instant::now();
       }
@@ -262,6 +274,11 @@ async fn run_probe(
   summary["request_id"] = json!(request_id);
   recorder.summary(&summary);
   summary
+}
+
+/// The probe rate that tests room for `next` and its headers on top of `current`.
+fn probe_rate(current: u64, next: u64) -> u64 {
+  (next as f64 * OVERHEAD).ceil() as u64 - current
 }
 
 /// The WebRTC rule: the probe arrived at nearly the rate it was sent.
@@ -341,6 +358,12 @@ mod tests {
     assert!(passed(&json!({ "send_rate": 3e6, "receive_rate": 2.9e6 })));
     assert!(!passed(&json!({ "send_rate": 3e6, "receive_rate": 2.7e6 })));
     assert!(!passed(&json!({ "refused": "Excessive" })));
+  }
+
+  #[test]
+  fn a_probe_covers_the_next_rungs_headers() {
+    assert_eq!(probe_rate(1_000_000, 2_000_000), 1_080_000);
+    assert_eq!(probe_rate(4_000_000, 8_000_000), 4_320_000);
   }
 
   #[test]
