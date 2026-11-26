@@ -579,6 +579,51 @@ one Cubic iperf3 flow from the relay host to hp in the same tc class for the who
 TSO and GSO off on the relay host's interface so the queue limit holds; its links are 4.72, 8
 and 9.44 Mbps, since the flow takes about half the link, so its verdicts are read per link.
 
+**Phase 2 results (runs `p2-*`, 2026-11-26).** 1,500 cells, none failed. WebRTC rule at
+0.95, false fits / false no-fits per CC; "knife edge" means link = N.
+
+| Run             | Probe | BBR    | Cubic  | Where the misses are                                                        |
+| --------------- | ----- | ------ | ------ | --------------------------------------------------------------------------- |
+| 0.5 → 1         | 500   | 5 / 0  | 0 / 0  | BBR false fits at 0.9 N: receive 0.96 of send                               |
+| 0.5 → 1         | 1000  | 0 / 0  | 0 / 0  |                                                                             |
+| 1 → 2           | 500   | 6 / 0  | 0 / 0  | BBR false fits at 0.9 N                                                     |
+| 1 → 2           | 1000  | 0 / 0  | 0 / 0  |                                                                             |
+| 2 → 8           | 500   | 0 / 0  | 0 / 10 | Cubic knife edge                                                            |
+| 2 → 8           | 1000  | 0 / 0  | 0 / 10 | Cubic knife edge                                                            |
+| RTT 2, 300, 600 | 500   | 0 / 0  | 0 / 40 | Cubic at 300 and 600 ms, on 4.0 and 4.72: cwnd can't reach 3 Mbps in 500 ms |
+| RTT 2, 300, 600 | 1000  | 0 / 0  | 0 / 20 | Cubic knife edge at 300 and 600 ms                                          |
+| RTT 2, 300, 600 | 2000  | 0 / 0  | 0 / 20 | Cubic knife edge; on 3.6 it costs 450–840 ms of live p95 and 4–80 gaps      |
+| Queue 70, 1000  | 500   | 0 / 0  | 0 / 17 | Cubic knife edge                                                            |
+| Queue 70, 1000  | 1000  | 0 / 0  | 0 / 15 | Cubic knife edge                                                            |
+| Loss 1, 5 %     | 500   | 4 / 15 | 0 / 20 | see below                                                                   |
+| Loss 1, 5 %     | 1000  | 1 / 17 | 0 / 18 | see below                                                                   |
+
+- The live track runs about 3 % under its nominal rate in every pair, so that does not explain
+  the low-rate false fits. 500 ms leaves too little margin: at 0.9 N the receive ratio lands at
+  0.96, just over 0.95. 1 s got every pair right.
+- Round trip: under Cubic a 500 ms probe is cwnd-limited once the round trip reaches 300 ms and
+  says "does not fit" on a link that fits. 1 s holds to 600 ms apart from the knife edge, which
+  phase 1 already showed. 2 s adds nothing and hurts the live track. BBR is unaffected.
+- Queue: a 70 ms queue drops packets during the probe on 3.6 Mbps (BBR d1000: 6 live gaps,
+  294 ms live p95 rise), but the verdicts stay right.
+- Loss: with BBR the misses are mostly "does not fit" at 4.0 and 4.72 Mbps, from lost probe
+  objects, plus a few false fits at 3.6. Quinn's Cubic carries only about 0.5 Mbps of probe at
+  1 % loss and none at 5 % (the live track itself breaks up), matching the loss-limited TCP
+  rate of about 1.2 Mbps at 1 % and 0.5 Mbps at 5 % for a 100 ms round trip. Its "does not fit"
+  is right for the transport even where the link rate says otherwise.
+- Cross traffic: the iperf3 flow ran the whole run (one connection, 6.6 Mbps median over 10 s
+  intervals) and cleanup restored TSO, GSO and the iptables rules. Probes received 1–2 Mbps of
+  3 Mbps on every link, and every rule says "does not fit" almost always. An app-limited flow
+  can't take its share from a queue-filling TCP flow within 1 s; whether the switch would have
+  fit needs the real switch in phase 3.
+
+Answer to the phase 2 question: the phase 1 choice of 500 ms holds for BBR at any round trip up
+to 600 ms and any queue tested, but gives false fits at low rates and false "does not fit"
+under Cubic at round trips of 300 ms and more. 1 s has no false fits anywhere without loss,
+and its only misses are Cubic's knife edge. Proposed for phase 3: P-gap at 1 s, `r` = N − L, WebRTC
+rule at 0.95. A fixed 1 s covered every round trip tested, so `d` need not scale with it up to
+600 ms; longer paths are untested.
+
 **Phase 3: real switches on a changing link.** The client starts on the lowest rung, probes
 every 5 s (WebRTC's interval while application-limited) and switches with SWITCH_FROM when a
 probe passes. All methods use Shaka's rule and values: up when the estimate reaches the next
