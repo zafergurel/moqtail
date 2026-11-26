@@ -1,0 +1,139 @@
+/**
+ * Copyright 2026 The MOQtail Authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/**
+ * Plays the publisher's ladder with `abr({ probe })` and posts what the player did to `/log`,
+ * one JSON line per decision, rendition change and state change, timed by this host's clock.
+ * Runs in headless Chrome on the subscriber host: `play.html?source=<MSF URL>&certHash=<hex>&probe=fetch|track`.
+ */
+
+import { Action, abr, followData, liveBuffer, MOQtailPlayer } from 'moqtail/player'
+import { LogLevel, setLogLevel } from 'moqtail'
+import { certificateOptions } from './certificate'
+
+const FLUSH_MS = 1000
+
+const params = new URLSearchParams(location.search)
+const source = params.get('source')!
+const probe = params.get('probe') === 'track' ? 'track' : 'fetch'
+const actions = Object.fromEntries(Object.entries(Action).map(([name, value]) => [value, name]))
+
+let lines: string[] = []
+setInterval(flush, FLUSH_MS)
+
+// `debug` copies the library's console output into the log
+if (params.has('debug')) {
+  setLogLevel(LogLevel.DEBUG)
+  for (const level of ['debug', 'log', 'warn', 'error'] as const) {
+    const original = console[level].bind(console)
+    console[level] = (...args: unknown[]) => {
+      original(...args)
+      log({
+        event: 'console',
+        level,
+        text: args
+          .map((a) => (typeof a === 'string' ? a : safe(a)))
+          .join(' ')
+          .slice(0, 500),
+      })
+    }
+  }
+}
+
+const video = document.querySelector('video')!
+const player = new MOQtailPlayer({
+  // Without a hash, the relay's certificate must be trusted
+  ...(params.has('certHash') && { client: { transportOptions: certificateOptions(params.get('certHash')!) } }),
+  plugins: [
+    liveBuffer(),
+    abr({
+      probe,
+      onDecision: ({ action, observation: o, probeResult, switchedTo, warmingUp }) =>
+        log({
+          event: 'decision',
+          action: actions[action],
+          requested: o.ladder[o.requested],
+          playing: o.activeBitrate,
+          switched_to: switchedTo === undefined ? null : o.ladder[switchedTo],
+          probe_result_bps: probeResult === undefined ? null : probeResult * 8,
+          probing: o.probing,
+          probe_failures: o.probeFailures,
+          forward_buffer: o.forwardBuffer,
+          stalled_time: o.stalledTime,
+          throughput_bps: o.throughput * 8,
+          warming_up: warmingUp ?? false,
+        }),
+    }),
+  ],
+})
+  .source(source)
+  .sink(video)
+
+player.on('statechange', (state) => log({ event: 'state', state }))
+player.on('renditionchange', (_source, rendition) => log({ event: 'rendition', bitrate: rendition.bitrate }))
+player.on('error', (error) => log({ event: 'error', message: String(error) }))
+player.on('warning', (warning) => log({ event: 'warning', message: String(warning) }))
+
+video.muted = true
+let objects: Record<string, number> = {}
+followData(player, (event, track) => {
+  if (event.kind === 'object') objects[track ?? '?'] = (objects[track ?? '?'] ?? 0) + 1
+  if (event.kind === 'object' && event.objectStatus !== undefined) {
+    log({
+      event: 'status',
+      track,
+      group: Number(event.groupId),
+      object: Number(event.objectId),
+      status: event.objectStatus,
+    })
+  }
+  if (event.kind === 'end') log({ event: 'stream_end', track, reason: event.reason })
+})
+setInterval(() => {
+  const { buffered, currentTime } = video
+  const ranges = Array.from({ length: buffered.length }, (_, i) => [buffered.start(i), buffered.end(i)])
+  log({
+    event: 'media',
+    current_time: currentTime,
+    buffered: ranges,
+    dropped_frames: video.getVideoPlaybackQuality().droppedVideoFrames,
+    objects,
+  })
+  objects = {}
+}, 1000)
+void player.start().then(
+  () => log({ event: 'started' }),
+  (error: unknown) => log({ event: 'error', message: String(error) }),
+)
+
+function log(entry: object): void {
+  lines.push(JSON.stringify({ at_us: Date.now() * 1000, ...entry }))
+}
+
+function safe(value: unknown): string {
+  try {
+    return JSON.stringify(value, (_, v: unknown) => (typeof v === 'bigint' ? v.toString() : v))
+  } catch {
+    return String(value)
+  }
+}
+
+function flush(): void {
+  if (lines.length === 0) return
+
+  void fetch('/log', { method: 'POST', body: lines.join('\n') + '\n' })
+  lines = []
+}

@@ -17,7 +17,9 @@
 # and a live publisher on the relay host over SSH, shapes the link to this machine
 # with tc there, and runs one client session per cell: a live track, then one probe.
 # With --traces a cell is instead one session on a ladder of renditions while the
-# link rate follows a trace, and the client switches as it sees fit.
+# link rate follows a trace, and the client switches as it sees fit. With the
+# methods fetch and track that session is the browser player in headless Chrome,
+# playing a video ladder that a headless Chrome on the relay host publishes.
 #
 # A cell is one combination of congestion controller, link rate, delay, queue,
 # loss, probe name and repetition. Its results are written as <cell>.json once
@@ -40,8 +42,11 @@
 #                       for one long Cubic flow from the relay host (default none)
 #   --traces <list>     Link traces A, B, C or D (see trace_steps); replaces --rates
 #                       and --probes
-#   --methods <list>    How the client goes up the ladder: none and/or paced (default
-#                       none,paced)
+#   --methods <list>    How the client goes up the ladder: none and/or paced for the
+#                       test client, or fetch and/or track for the browser player's
+#                       abr({ probe }) (default none,paced)
+#   --video <file>      With fetch or track: the video file on the relay host that the
+#                       publisher loops
 #   --ladder <list>     Rendition bitrates, lowest first (default
 #                       500000,1000000,2000000,4000000,8000000)
 #   --probe-ms <ms>     Duration of the paced probes (default 1000)
@@ -63,6 +68,7 @@ CC_LIST="bbr"; RATES="0"; DELAYS="100"; QUEUES="300"; LOSSES="0"; PROBES=""
 REPS=10; LIVE=1000000; NEXT=4000000; FPS=30; WARMUP=5; CROSS=none
 BUILD=false; RESUME=false; OUTPUT_DIR=""
 TRACES=""; METHODS="none,paced"; LADDER="500000,1000000,2000000,4000000,8000000"; PROBE_MS=1000
+VIDEO=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -82,10 +88,11 @@ while [ $# -gt 0 ]; do
     --methods) METHODS="$2"; shift 2 ;;
     --ladder) LADDER="$2"; shift 2 ;;
     --probe-ms) PROBE_MS="$2"; shift 2 ;;
+    --video) VIDEO="$2"; shift 2 ;;
     --build) BUILD=true; shift ;;
     --output) OUTPUT_DIR="$2"; shift 2 ;;
     --resume) RESUME=true; shift ;;
-    --help|-h) sed -n '16,56p' "$0"; exit 0 ;;
+    --help|-h) sed -n '16,62p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -98,7 +105,15 @@ if [ -n "$TRACES" ]; then
   # of the rate.
   PROBES="$METHODS"; RATES="$TRACES"
   [[ "$TRACES" =~ ^[ABCD](,[ABCD])*$ ]] || die "--traces are A, B, C or D"
-  [[ "$METHODS" =~ ^(none|paced)(,(none|paced))*$ ]] || die "--methods are none or paced"
+  [[ "$METHODS" =~ ^(none|paced|fetch|track)(,(none|paced|fetch|track))*$ ]] \
+    || die "--methods are none, paced, fetch or track"
+fi
+# The browser player's methods need the video publisher, the test client's the synthetic ones.
+PLAYER=false
+if [[ ",$METHODS," =~ ,(fetch|track), ]]; then
+  [[ "$METHODS" =~ ^(fetch|track)(,(fetch|track))*$ ]] || die "fetch and track don't mix with none and paced"
+  [ -n "$VIDEO" ] || die "--video is required with fetch or track"
+  PLAYER=true
 fi
 [ -n "$PROBES" ] || die "--probes is required"
 [[ "$CROSS" =~ ^(none|tcp)$ ]] || die "--cross is none or tcp"
@@ -118,6 +133,15 @@ REMOTE_DIR=/tmp/moqtail-probing
 LOCK="$REMOTE_DIR.lock"
 # The iperf3 server on the relay host sends the cross-traffic flow from this port.
 CROSS_PORT=5299
+# The harness pages' servers, each on its own host's localhost.
+PUBLISH_PAGE_PORT=8090
+PLAY_PAGE_PORT=8091
+VIDEO_NAMESPACE=probing/video
+# The relay's certificate in player runs, by its SHA-256: Chrome takes a pinned hash
+# only for a certificate valid at most 14 days, so each relay start makes one.
+CERT_HASH=""
+# The page server and Chrome of the player cell in progress, for cleanup.
+PLAYER_PIDS=""
 
 OUTPUT_DIR="${OUTPUT_DIR:-$ROOT_DIR/results/probing_$(date +%Y%m%d_%H%M%S)}"
 RUN_ID="$(basename "$OUTPUT_DIR")"
@@ -173,10 +197,18 @@ start_relay() {
   stop_relay
   port_taken_by_other && die "something else listens on UDP $PORT on the relay host"
   log "Starting the relay (congestion_control: $cc)..."
+  local cert=$RELAY_PROJECT/apps/relay/cert/cert.pem key=$RELAY_PROJECT/apps/relay/cert/key.pem
+  if $PLAYER; then
+    cert=$REMOTE_DIR/cert.pem; key=$REMOTE_DIR/key.pem
+    CERT_HASH=$(relay "mkdir -p $REMOTE_DIR && openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+      -days 13 -subj /CN=localhost -keyout $key -out $cert 2>/dev/null \
+      && openssl x509 -in $cert -outform der | openssl dgst -sha256 -hex | sed 's/.*= //'")
+    [ -n "$CERT_HASH" ] || die "no certificate for the relay"
+  fi
   relay "mkdir -p $REMOTE_DIR && cat > $REMOTE_DIR/relay-$cc.yaml" <<YAML
 bind: '[::]:$PORT'
-cert_file: $RELAY_PROJECT/apps/relay/cert/cert.pem
-key_file: $RELAY_PROJECT/apps/relay/cert/key.pem
+cert_file: $cert
+key_file: $key
 congestion_control: $cc
 # tc counts a segmentation-offload buffer as one packet, which would make the
 # emulated queue many times longer than set.
@@ -200,8 +232,14 @@ stop_relay() {
   sleep 1
 }
 
-# One publisher per track: `live`, or with --traces one per rung of the ladder.
+# One publisher per track: `live`, or with --traces one per rung of the ladder. For
+# the browser player, one headless Chrome that publishes every rung.
 start_publisher() {
+  if $PLAYER; then
+    start_video_publisher
+    return
+  fi
+
   local interval=$(( 1000 / FPS ))
   local tracks
   if [ -n "$TRACES" ]; then
@@ -228,7 +266,29 @@ start_publisher() {
 }
 
 stop_publisher() {
-  relay "for pid in $REMOTE_DIR/publisher-*.pid; do [ -f \$pid ] && kill \$(cat \$pid) 2>/dev/null; rm -f \$pid; done; true"
+  # Chrome writes its profile for a moment after it is told to stop
+  relay "for pid in $REMOTE_DIR/publisher-*.pid; do [ -f \$pid ] && kill \$(cat \$pid) 2>/dev/null; rm -f \$pid; done; \
+    sleep 1; rm -rf $REMOTE_DIR/chrome-publisher; true"
+}
+
+# The page server and Chrome both count as publishers, so either one down restarts both.
+start_video_publisher() {
+  local page="http://127.0.0.1:$PUBLISH_PAGE_PORT/publish.html?relay=https://127.0.0.1:$PORT&certHash=$CERT_HASH"
+  page+="&namespace=$VIDEO_NAMESPACE&ladder=$LADDER"
+  log "Starting the video publisher: $LADDER"
+  relay "cd $RELAY_PROJECT; rm -f $REMOTE_DIR/publish.jsonl; rm -rf $REMOTE_DIR/chrome-publisher; \
+    nohup python3 scripts/probing/player/serve.py $PUBLISH_PAGE_PORT $REMOTE_DIR/publish.jsonl $VIDEO \
+      > $REMOTE_DIR/publisher-serve.log 2>&1 < /dev/null & echo \$! > $REMOTE_DIR/publisher-serve.pid; sleep 1; \
+    nohup google-chrome --headless=new --user-data-dir=$REMOTE_DIR/chrome-publisher --no-first-run \
+      --autoplay-policy=no-user-gesture-required '$page' \
+      > $REMOTE_DIR/publisher-chrome.log 2>&1 < /dev/null & echo \$! > $REMOTE_DIR/publisher-chrome.pid"
+
+  local waited
+  for waited in $(seq 1 30); do
+    relay "grep -q '\"rates\"' $REMOTE_DIR/publish.jsonl 2>/dev/null" && return 0
+    sleep 1
+  done
+  die "the video publisher did not start: $(relay "tail -c 400 $REMOTE_DIR/publish.jsonl 2>/dev/null")"
 }
 
 ensure_running() {
@@ -238,6 +298,10 @@ ensure_running() {
     ls $REMOTE_DIR/publisher-*.pid >/dev/null 2>&1 || echo down; true")
   if ! grep -q relay <<<"$alive"; then
     log "The relay is down; restarting it"
+    start_relay "$CURRENT_CC"
+  elif grep -q down <<<"$alive" && $PLAYER; then
+    # The relay keeps a restarted browser publisher's tracks from flowing, so it restarts too
+    log "The video publisher is down; restarting it with the relay"
     start_relay "$CURRENT_CC"
   elif grep -q down <<<"$alive"; then
     log "A publisher is down; restarting them"
@@ -314,6 +378,9 @@ clear_link() {
 
 cleanup() {
   log "Cleaning up: link, relay, publisher, cross traffic, lock"
+  if [ -n "$PLAYER_PIDS" ]; then
+    kill $PLAYER_PIDS 2>/dev/null || true
+  fi
   relay "[ -f $REMOTE_DIR/trace.pid ] && kill \$(cat $REMOTE_DIR/trace.pid) 2>/dev/null; rm -f $REMOTE_DIR/trace.pid; true"
   teardown_cross
   clear_link
@@ -389,7 +456,44 @@ run_trace_cell() {
     --queue "$queue" --loss "$loss" --method "$method" --rep "$rep" --ladder "$LADDER" $last_try
 }
 
+run_player_cell() {
+  local cell=$1 cc=$2 trace=$3 delay=$4 queue=$5 loss=$6 method=$7 rep=$8 last_try=${9:-}
+  local out="$OUTPUT_DIR/$cell"
+  local seconds
+  seconds=$(trace_seconds "$trace")
+  set_link "$(trace_steps "$trace" | awk 'NR == 1 {print $2}')" "$delay" "$queue" "$loss"
+
+  local source="moqt://$RELAY_IP:$PORT%23msf:${VIDEO_NAMESPACE//\//-}--catalog"
+  rm -f "$out.player.jsonl"; rm -rf "$OUTPUT_DIR/.chrome"
+  python3 "$SCRIPT_DIR/player/serve.py" "$PLAY_PAGE_PORT" "$out.player.jsonl" > /dev/null 2>&1 &
+  local serve_pid=$!
+  sleep 1
+  play_trace "$trace" "$delay" "$queue" "$loss" > "$out.link.csv" &
+  local trace_pid=$!
+  google-chrome --headless=new --user-data-dir="$OUTPUT_DIR/.chrome" --no-first-run \
+    --autoplay-policy=no-user-gesture-required \
+    "http://127.0.0.1:$PLAY_PAGE_PORT/play.html?source=$source&certHash=$CERT_HASH&probe=$method" \
+    > "$out.chrome.log" 2>&1 < /dev/null &
+  local chrome_pid=$!
+  PLAYER_PIDS="$serve_pid $chrome_pid"
+
+  wait "$trace_pid" || log "the trace exited with $?"
+  # The page posts its log once a second
+  sleep 2
+  kill "$chrome_pid" "$serve_pid" 2>/dev/null || true
+  wait "$chrome_pid" "$serve_pid" 2>/dev/null || true
+  PLAYER_PIDS=""
+  rm -rf "$OUTPUT_DIR/.chrome"
+
+  python3 "$SCRIPT_DIR/player_result.py" "$out" --cc "$cc" --trace "$trace" --delay "$delay" \
+    --queue "$queue" --loss "$loss" --method "$method" --rep "$rep" --ladder "$LADDER" $last_try
+}
+
 run_cell() {
+  if $PLAYER; then
+    run_player_cell "$@"
+    return
+  fi
   if [ -n "$TRACES" ]; then
     run_trace_cell "$@"
     return
@@ -433,6 +537,7 @@ json.dump({
   "live_bps": $LIVE, "next_bps": $NEXT, "fps": $FPS, "warmup_s": $WARMUP, "cross": "$CROSS",
   "traces": "$TRACES".split(",") if "$TRACES" else [],
   "ladder": [int(b) for b in "$LADDER".split(",")], "probe_ms": $PROBE_MS,
+  "methods": "$METHODS".split(","), "video": "$VIDEO",
 }, open(sys.argv[1], "w"), indent=2)
 PYEOF
 }
@@ -490,7 +595,9 @@ for cc in "${CCS[@]}"; do
   done; done; done; done
 done
 
-if [ -n "$TRACES" ]; then
+if $PLAYER; then
+  python3 "$SCRIPT_DIR/player_result.py" --summarize "$OUTPUT_DIR" > "$OUTPUT_DIR/results.md"
+elif [ -n "$TRACES" ]; then
   python3 "$SCRIPT_DIR/trace_result.py" --summarize "$OUTPUT_DIR" > "$OUTPUT_DIR/results.md"
 else
   python3 "$SCRIPT_DIR/summarize.py" "$OUTPUT_DIR" > "$OUTPUT_DIR/results.md"

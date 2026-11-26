@@ -64,6 +64,25 @@ relay host runs a publisher per rung (track `r<bitrate>`), the link rate follows
 scripts/expctl/expctl start --name p3-bbr -- --cc bbr --reps 10 --traces A,B,C,D --methods none,paced
 ```
 
+With the methods `fetch` and `track`, a trace cell plays real video in the browser player
+instead, with `abr({ probe: 'fetch' | 'track' })`. Build the pages in `player/` before
+deploying, since `deploy.sh` copies the built `player/dist/`:
+
+```bash
+(cd libs/moqtail-ts && npm run build) && npx vite build --config scripts/probing/player/vite.config.ts
+scripts/expctl/expctl start --name p4-bbr -- --cc bbr --reps 10 --traces A,B,C,D --methods fetch,track \
+  --video /path/on/the/relay/host/video.mp4
+```
+
+The relay host runs headless Chrome with `player/publish.html`: it loops the video and
+publishes one CMAF rendition per rung of `--ladder`, namespace `probing/video`, from one
+WebCodecs encoder each. hp runs headless Chrome with `player/play.html`, which logs every ABR
+decision, rendition change and stall. `player/serve.py` serves the pages on each host's
+localhost. Each relay start makes a certificate valid for 13 days, which Chrome accepts by
+its hash. A browser publisher that restarts restarts the relay with it: after a publisher restart,
+the relay delivered no objects of its tracks, even to a new subscriber.
+`player_result.py` scores the cells.
+
 ## Files of a run
 
 In `results/<id>/` on hp:
@@ -80,6 +99,8 @@ In `results/<id>/` on hp:
 | `<cell>.client.log`         | The client's log                                                     |
 | `<cell>.link.csv`           | With `--traces`: each link rate step, by hp's clock                  |
 | `<cell>.csv.switches.jsonl` | With `--traces`: each switch the client made, and why                |
+| `<cell>.player.jsonl`       | With `fetch` or `track`: what the browser player logged              |
+| `<cell>.chrome.log`         | With `fetch` or `track`: headless Chrome's own output                |
 | `results.md`                | `summarize.py` output, written when the run ends                     |
 
 ## Sharing the relay host
