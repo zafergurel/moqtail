@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+mod abr;
 mod cli;
 mod connection;
 mod fetcher;
@@ -172,6 +173,28 @@ async fn run_command(moq_conn: Option<MoqConnection>, cli: Cli) -> Result<(), an
       publisher::run_namespace(connect().await?, config).await
     }
     Command::Subscribe => {
+      if let Some(&lowest) = cli.abr_ladder.first()
+        && cli.track_name != abr::track_name(lowest)
+      {
+        anyhow::bail!(
+          "--track-name must be {}, the lowest rung of --abr-ladder",
+          abr::track_name(lowest)
+        );
+      }
+      let abr = (!cli.abr_ladder.is_empty()).then(|| {
+        (
+          abr::AbrConfig {
+            ladder: cli.abr_ladder.clone(),
+            method: cli.abr_method,
+            probe_ms: cli.abr_probe_ms,
+            duration: cli.duration,
+            namespace: cli.namespace.clone(),
+            priority: cli.subscriber_priority,
+            group_order: cli.group_order.into(),
+          },
+          cli.probe_log.clone(),
+        )
+      });
       let config = subscriber::SubscribeConfig {
         namespace: cli.namespace,
         track_name: cli.track_name,
@@ -213,6 +236,7 @@ async fn run_command(moq_conn: Option<MoqConnection>, cli: Cli) -> Result<(), an
           count: cli.probe_count,
           log: cli.probe_log.clone(),
         }),
+        abr,
       };
       if cli.sessions > 1 || cli.report.is_some() {
         let load = perf::LoadConfig {

@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use crate::abr::AbrConfig;
 use crate::cli::{CliFilter, DeliveryMode};
 use crate::connection::MoqConnection;
 use crate::filter_spec::{check_limit, object_filter};
@@ -224,6 +225,9 @@ pub struct SubscribeConfig {
   pub perf: Option<Arc<crate::perf::PerfRecorder>>,
   /// Probe tracks to run beside the subscription; `None` runs none.
   pub probe: Option<ProbeConfig>,
+  /// Switches along a ladder of renditions, starting on the subscribed track;
+  /// `None` stays on it.
+  pub abr: Option<(AbrConfig, Option<String>)>,
 }
 
 pub async fn run(moq: MoqConnection, config: SubscribeConfig) -> Result<()> {
@@ -381,8 +385,18 @@ pub async fn run(moq: MoqConnection, config: SubscribeConfig) -> Result<()> {
     }));
   }
 
-  let (recorder, probes) = match &config.probe {
-    Some(probe) => {
+  let (recorder, probes) = match (&config.abr, &config.probe) {
+    (Some((abr, log)), _) => {
+      let recorder = Recorder::new(log.as_deref())?;
+      let abr = tokio::spawn(crate::abr::run(
+        connection.clone(),
+        router.clone(),
+        recorder.clone(),
+        abr.clone(),
+      ));
+      (Some(recorder), Some(abr))
+    }
+    (None, Some(probe)) => {
       let recorder = Recorder::new(probe.log.as_deref())?;
       let probes = tokio::spawn(crate::probe::run(
         connection.clone(),
@@ -392,7 +406,7 @@ pub async fn run(moq: MoqConnection, config: SubscribeConfig) -> Result<()> {
       ));
       (Some(recorder), Some(probes))
     }
-    None => (None, None),
+    (None, None) => (None, None),
   };
 
   if let Some((ref extra_name, extra_priority)) = config.extra_track {
@@ -493,7 +507,7 @@ async fn close_when_done(
 }
 
 /// Reads a subscription's request stream until PUBLISH_DONE or the stream closes.
-async fn watch_until_done(mut stream: ControlStreamHandler, label: String) {
+pub(crate) async fn watch_until_done(mut stream: ControlStreamHandler, label: String) {
   loop {
     match stream.next_message().await {
       Ok(ControlMessage::PublishDone(m)) => {

@@ -408,6 +408,22 @@ pub struct Cli {
   #[arg(long)]
   pub probe_log: Option<String>,
 
+  /// Bitrates of a ladder of renditions, lowest first, published as tracks named
+  /// r<bitrate>. The session starts on --track-name, which must be the lowest, and
+  /// switches up and down the ladder with SWITCH_FROM as the link changes, for
+  /// --duration seconds (subscribe only). --probe-log records it, and every switch
+  /// in <file>.switches.jsonl
+  #[arg(long, value_delimiter = ',')]
+  pub abr_ladder: Vec<u64>,
+
+  /// How --abr-ladder decides to go up: after a calm spell, or on a paced probe
+  #[arg(long, value_enum, default_value = "paced")]
+  pub abr_method: crate::abr::Method,
+
+  /// Duration of each --abr-method paced probe, ms
+  #[arg(long, default_value_t = 1000)]
+  pub abr_probe_ms: u64,
+
   /// How the switch stops the subscription it suspends
   #[arg(long, value_enum, default_value = "hard")]
   pub switch_mode: CliSwitchMode,

@@ -30,7 +30,7 @@ use moqtail_probe::measure::{Sample, measure};
 use moqtail_probe::name::{is_dynamic, parse};
 use moqtail_probe::shape::{Shape, resolve};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::sync::{Arc, Mutex};
@@ -48,6 +48,8 @@ const FIRST_REQUEST_ID: u64 = 100;
 const QUIET: Duration = Duration::from_secs(1);
 /// However slow the link, a probe is given up on this long after the relay ended it.
 const GIVE_UP: Duration = Duration::from_secs(10);
+/// Live arrivals older than this are dropped from the window `live_since` reads.
+const LIVE_WINDOW_US: u64 = 5_000_000;
 
 #[derive(Clone)]
 pub struct ProbeConfig {
@@ -69,7 +71,10 @@ pub struct Recorder {
   started: Instant,
   objects: Option<Mutex<BufWriter<File>>>,
   summaries: Option<Mutex<File>>,
+  switches: Option<Mutex<File>>,
   probes: Mutex<HashMap<u64, Arrivals>>,
+  /// The recent objects of every subscription that is not a probe.
+  live: Mutex<VecDeque<Sample>>,
 }
 
 #[derive(Default)]
@@ -80,7 +85,7 @@ struct Arrivals {
 
 impl Recorder {
   pub fn new(log: Option<&str>) -> Result<Arc<Self>> {
-    let (objects, summaries) = match log {
+    let (objects, summaries, switches) = match log {
       Some(path) => {
         let mut objects = BufWriter::new(File::create(path).with_context(|| path.to_string())?);
         writeln!(
@@ -89,16 +94,24 @@ impl Recorder {
         )?;
         let summaries = format!("{path}.probes.jsonl");
         let summaries = File::create(&summaries).with_context(|| summaries.clone())?;
-        (Some(Mutex::new(objects)), Some(Mutex::new(summaries)))
+        let switches = format!("{path}.switches.jsonl");
+        let switches = File::create(&switches).with_context(|| switches.clone())?;
+        (
+          Some(Mutex::new(objects)),
+          Some(Mutex::new(summaries)),
+          Some(Mutex::new(switches)),
+        )
       }
-      None => (None, None),
+      None => (None, None, None),
     };
 
     Ok(Arc::new(Self {
       started: Instant::now(),
       objects,
       summaries,
+      switches,
       probes: Mutex::default(),
+      live: Mutex::default(),
     }))
   }
 
@@ -115,15 +128,28 @@ impl Recorder {
   ) {
     let received = now_micros();
 
-    if let Some(sent) = sent
-      && let Some(arrivals) = self.probes.lock().unwrap().get_mut(&request_id)
-    {
-      arrivals.samples.push(Sample {
+    if let Some(sent) = sent {
+      let sample = Sample {
         sent,
         received,
         bytes: bytes as u64,
-      });
-      arrivals.last = Some(Instant::now());
+      };
+      match self.probes.lock().unwrap().get_mut(&request_id) {
+        Some(arrivals) => {
+          arrivals.samples.push(sample);
+          arrivals.last = Some(Instant::now());
+        }
+        None => {
+          let mut live = self.live.lock().unwrap();
+          live.push_back(sample);
+          while live
+            .front()
+            .is_some_and(|oldest| oldest.received + LIVE_WINDOW_US < received)
+          {
+            live.pop_front();
+          }
+        }
+      }
     }
 
     if let Some(objects) = &self.objects {
@@ -137,11 +163,28 @@ impl Recorder {
     }
   }
 
-  fn summary(&self, summary: &Value) {
+  pub(crate) fn summary(&self, summary: &Value) {
     info!("Probe: {summary}");
     if let Some(summaries) = &self.summaries {
       let _ = writeln!(summaries.lock().unwrap(), "{summary}");
     }
+  }
+
+  pub(crate) fn switch(&self, switch: &Value) {
+    info!("Switch: {switch}");
+    if let Some(switches) = &self.switches {
+      let _ = writeln!(switches.lock().unwrap(), "{switch}");
+    }
+  }
+
+  /// The live objects received since `since`, in microseconds of the system clock.
+  pub(crate) fn live_since(&self, since: u64) -> Vec<Sample> {
+    let live = self.live.lock().unwrap();
+    live
+      .iter()
+      .filter(|sample| sample.received >= since)
+      .copied()
+      .collect()
   }
 
   /// Bytes of the probe `request_id` that have arrived, and when the last ones did.
@@ -195,7 +238,7 @@ pub async fn run(
 }
 
 /// Runs one probe to its end and returns its summary.
-async fn probe(
+pub(crate) async fn probe(
   connection: &Arc<TransportConnection>,
   router: &Mutex<Router>,
   recorder: &Recorder,
