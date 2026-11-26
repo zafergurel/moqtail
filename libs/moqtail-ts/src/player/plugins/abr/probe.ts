@@ -381,7 +381,10 @@ export class Prober {
 
     const arrivals = inFlight.arrivals.filter(({ at }) => at <= deadline)
     const passed = nextBitrate !== undefined && trackProbePassed(arrivals, rate)
-    const bytesPerSecond = passed ? nextBitrate / 8 / UP_MARGIN : probeEstimate(arrivals, others, inFlight.requestedAt)
+    // Rounded up: the up rule multiplies by UP_MARGIN again, and exact division lands a hair under the bitrate
+    const bytesPerSecond = passed
+      ? Math.ceil(nextBitrate / 8 / UP_MARGIN)
+      : probeEstimate(arrivals, others, inFlight.requestedAt)
     this.#record(bytesPerSecond, passed, now)
 
     return bytesPerSecond
@@ -638,8 +641,13 @@ if (import.meta.vitest) {
         client.done.resolve(undefined)
         await Promise.resolve()
         expect(prober.settle(1.4, [], 2e6)).toBeUndefined() // not yet quiet
-        expect(prober.settle(1.6, [], 2e6)).toBeCloseTo(2e6 / 8 / UP_MARGIN)
-        expect(prober.observe(2)).toMatchObject({ evidence: expect.closeTo(2e6 / 8 / UP_MARGIN), probeFailures: 0 })
+        expect(prober.settle(1.6, [], 2e6)).toBeCloseTo(2e6 / 8 / UP_MARGIN, 0)
+
+        // The pass must clear the up rule, which takes UP_MARGIN of it, and not reach the rung above
+        const { evidence, probeFailures } = prober.observe(2)
+        expect(probeFailures).toBe(0)
+        expect(evidence! * 8 * UP_MARGIN).toBeGreaterThanOrEqual(2e6)
+        expect(evidence! * 8 * UP_MARGIN).toBeLessThan(2e6 + 100)
       })
 
       test('a refused probe fails and backs off', async () => {

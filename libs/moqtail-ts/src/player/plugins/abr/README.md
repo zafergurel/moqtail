@@ -70,8 +70,9 @@ With `probe: 'track'`, a probe instead subscribes to the relay's paced probe tra
 `.session/.probe/d1000-r<rate>`, at priority 255, where the rate is the next bitrate times 1.04
 (headers) minus the current one. It passes when its objects arrive at 0.95 of that rate or more,
 and ends 0.5 s after the relay's PUBLISH_DONE once nothing more arrives, or 3 s after it started. A
-pass is recorded as an estimate of exactly the next bitrate over the 0.9 up margin, and one is
-evidence, so a pass allows one rendition up. A fail, or a refusal, is recorded as what arrived and
+pass is recorded as an estimate of the next bitrate over the 0.9 up margin, rounded up, and one is
+evidence. On that tick the controller goes up one rendition itself, when the rules allow it: the
+model learned from FETCH estimates, which read far above the next bitrate, and doesn't act on a pass. A fail, or a refusal, is recorded as what arrived and
 backs off like a FETCH probe that found no room.
 
 Estimates age only while the controller is free to act, and stay evidence for 10 s. A stall or
