@@ -34,7 +34,7 @@ import {
   type Observation,
 } from './features'
 import type { Policy } from './policy'
-import { planProbe, probeBytes, Prober, type ProbeTarget } from './probe'
+import { planProbe, probeBytes, Prober, type ProbeBackend, type ProbeTarget } from './probe'
 import { Signals } from './signals'
 
 /** @public What the controller decided on a tick, for logging. */
@@ -86,14 +86,21 @@ interface Session {
 export class MlAbrController implements AbrController {
   readonly #tickMs: number
   readonly #onDecision: ((decision: Decision) => void) | undefined
+  readonly #probeBackend: ProbeBackend
   /** By rendition `src`. */
   readonly #targets = new Map<string, ProbeTarget>()
   #policy: Policy | undefined
   #session: Session | undefined
 
-  constructor(tickMs: number, policy: Promise<Policy>, onDecision?: (decision: Decision) => void) {
+  constructor(
+    tickMs: number,
+    policy: Promise<Policy>,
+    onDecision?: (decision: Decision) => void,
+    probeBackend: ProbeBackend = 'fetch',
+  ) {
     this.#tickMs = tickMs
     this.#onDecision = onDecision
+    this.#probeBackend = probeBackend
     policy.then(
       (loaded) => {
         this.#policy = loaded
@@ -105,7 +112,7 @@ export class MlAbrController implements AbrController {
   attach(player: MOQtailPlayer, sink: MediaSinkElement): void {
     this.detach()
     const signals = new Signals()
-    const prober = new Prober()
+    const prober = new Prober(this.#probeBackend)
     const onState = (state: PlayerState) => signals.playerState(state, seconds())
     const onAutoplayBlocked = () => signals.autoplayBlocked(player.state, seconds())
 
@@ -117,7 +124,7 @@ export class MlAbrController implements AbrController {
     signals.videoTracks = this.#videoTracks(player)
 
     const unfollow = followData(player, (event, track, header) => {
-      if (header.stream === 'subgroup') signals.received(event, track)
+      if (header.stream === 'subgroup' && !prober.carries(track)) signals.received(event, track)
       else if (event.kind === 'object')
         prober.received(track, header.requestId, { at: event.at / 1000, bytes: event.payloadLength })
     })
@@ -274,7 +281,8 @@ export class MlAbrController implements AbrController {
       ...prober.observe(now),
       sinceSwitch: now - session.switchedAt,
       groupInterval: signals.groupInterval(),
-      probeable: signals.knownGroups().length > 0,
+      // A track probe needs no cached objects
+      probeable: this.#probeBackend === 'track' || signals.knownGroups().length > 0,
       settling: session.settling !== undefined,
       sinceSettled: now - session.settledAt,
       sinceTrouble: now - session.troubleAt,
@@ -298,10 +306,17 @@ export class MlAbrController implements AbrController {
   }
 
   #probe({ player, signals, prober }: Session, { source, renditions }: Ladder, requested: number, now: number): void {
+    const client = player.client
+    if (!client) return
+
+    if (this.#probeBackend === 'track') {
+      prober.startTrack(client, renditions[requested]!.bitrate, renditions[requested + 1]!.bitrate, now)
+      return
+    }
+
     const groups = signals.knownGroups()
     const probed = source.getRenditions().find((r) => this.#target(r).name === groups[0]?.track)
-    const client = player.client
-    if (!client || !probed) return
+    if (!probed) return
 
     const bytes = probeBytes(renditions[requested]!.bitrate, renditions[requested + 1]!.bitrate)
     prober.start(client, this.#target(probed), planProbe(groups, bytes), now)

@@ -18,10 +18,12 @@ import { definePlugin } from '@/player/plugin'
 import { MlAbrController, TICK_MS, type Decision } from './controller'
 import { BUNDLED_MODEL } from './model'
 import { Policy, type ModelBlob } from './policy'
+import type { ProbeBackend } from './probe'
 
 export { MlAbrController, type Decision } from './controller'
 export { Action, type Observation } from './features'
 export type { ModelBlob } from './policy'
+export type { ProbeBackend } from './probe'
 
 /** @public */
 export interface MlAbrConfig {
@@ -31,6 +33,12 @@ export interface MlAbrConfig {
   model?: ModelBlob
   /** Called with every decision, for logging. */
   onDecision?: (decision: Decision) => void
+  /**
+   * How a probe measures room for the next rendition. `'fetch'`, the default, FETCHes cached
+   * objects and goes up on three agreeing estimates. `'track'` subscribes to a paced probe track,
+   * which needs a relay with probing enabled, and goes up on one probe that arrives intact.
+   */
+  probe?: ProbeBackend
 }
 
 /** Decoded once, then shared by every player. */
@@ -44,11 +52,12 @@ let bundled: Promise<Policy> | undefined
 export const abr = definePlugin({
   name: 'abr',
   priority: Infinity,
-  init: ({ tickMs = TICK_MS, model, onDecision }: MlAbrConfig = {}) => {
+  init: ({ tickMs = TICK_MS, model, onDecision, probe = 'fetch' }: MlAbrConfig = {}) => {
     if (!(tickMs > 0 && tickMs < Infinity)) throw new TypeError('tickMs must be a positive number')
+    if (probe !== 'fetch' && probe !== 'track') throw new TypeError("probe must be 'fetch' or 'track'")
 
     const policy = model ? Policy.load(model) : (bundled ??= Policy.load(BUNDLED_MODEL))
-    return new MlAbrController(tickMs, policy, onDecision)
+    return new MlAbrController(tickMs, policy, onDecision, probe)
   },
   features: (controller) => [{ type: 'abr-controller', item: controller }],
 })

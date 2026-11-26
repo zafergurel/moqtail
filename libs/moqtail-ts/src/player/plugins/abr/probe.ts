@@ -15,16 +15,21 @@
  */
 
 /**
- * Live delivery is paced by the publisher, so it never shows capacity above the current bitrate. A
- * probe FETCHes objects that already arrived, which the relay sends as fast as the link allows
- * below live priority, and measures everything that arrives meanwhile.
+ * Live delivery is paced by the publisher, so it never shows capacity above the current bitrate.
+ * A `'fetch'` probe FETCHes objects that already arrived, which the relay sends as fast as the link
+ * allows below live priority, and measures everything that arrives meanwhile. A `'track'` probe
+ * subscribes to a paced probe track the relay generates, at the rate the next rendition adds, and
+ * passes when nearly all of that rate arrives.
  */
 
 import type { MOQtailClient } from '@/client/client'
 import { GroupOrder, LocationFilterType } from '@/model/constants'
-import type { FullTrackName } from '@/model/data/full_track_name'
+import { FullTrackName } from '@/model/data/full_track_name'
 import { locationFilter } from '@/model/parameters'
-import { CONFIRMING, UP_EVIDENCE, type Observation } from './features'
+import { CONFIRMING, UP_EVIDENCE, UP_MARGIN, type Observation } from './features'
+
+/** @public How a probe asks for data: FETCHes of cached objects, or a probe track the relay paces. */
+export type ProbeBackend = 'fetch' | 'track'
 
 /** An object that arrived whole. */
 export interface KnownObject {
@@ -74,10 +79,42 @@ const PROBE_ALLOWANCE = 0.25
 const PROBE_BEHIND = 0.5
 /** Below live media's 128: the relay sends a probe only when live leaves the link idle. */
 const PROBE_PRIORITY = 200
+/** The relay's probe tracks, which it generates for the session that asks. */
+const PROBE_NAMESPACE = '.session/.probe'
+/** The lowest: a track probe takes only what live media leaves over. */
+const TRACK_PROBE_PRIORITY = 255
+/**
+ * Headers on top of a rendition's bitrate. Live media runs a few percent under its nominal
+ * bitrate, so a track probe of exactly the difference passes on a link equal to the next bitrate,
+ * where that rendition's headers then do not fit.
+ */
+const OVERHEAD = 1.04
+/** A track probe passes when this share of its rate arrives: WebRTC's rule for paced probes. */
+const UNSATURATED = 0.95
+/** A track probe the relay ended has delivered all it will once nothing arrived for this many seconds. */
+const PROBE_QUIET = 0.5
 
 /** Bytes a probe for `next` needs on top of live delivery at `current`, both in bits per second. */
 export function probeBytes(current: number, next: number): number {
   return Math.floor(((next - current) / 8) * PROBE_SECONDS)
+}
+
+/** The rate of a track probe for `next` and its headers on top of `current`, in bits per second. */
+export function trackProbeRate(current: number, next: number): number {
+  return Math.ceil(next * OVERHEAD) - current
+}
+
+/** Whether a track probe sent at `rate` bits per second arrived at nearly that rate. */
+export function trackProbePassed(probe: readonly Arrival[], rate: number): boolean {
+  if (probe.length < 2) return false
+
+  // The first object marks when receiving began, so its bytes arrived before the interval
+  const first = probe[0]!
+  const last = probe[probe.length - 1]!
+  const bytes = probe.reduce((sum, arrival) => sum + arrival.bytes, 0) - first.bytes
+  const seconds = last.at - first.at
+
+  return seconds > 0 && (bytes * 8) / seconds >= UNSATURATED * rate
 }
 
 /**
@@ -139,6 +176,12 @@ interface InFlight {
   arrivals: Arrival[]
   expectedObjects: number
   expectedBytes: number
+  /** A track probe's rate in bits per second; undefined for a FETCH probe. */
+  rate?: number
+  /** A track probe's SUBSCRIBE, once accepted, for unsubscribing. */
+  subscription?: bigint
+  /** The relay ended the track probe, or refused it. */
+  ended: boolean
 }
 
 interface Estimate {
@@ -147,14 +190,24 @@ interface Estimate {
   age: number
 }
 
-/** Runs one probe at a time and keeps what the last `CONFIRMING` probes found. */
+/**
+ * Runs one probe at a time and keeps what the last probes found: `CONFIRMING` FETCH probes, or one
+ * track probe, whose pass is evidence for the next bitrate.
+ */
 export class Prober {
+  readonly #confirming: number
   #inFlight: InFlight | undefined
+  /** The track the last track probe subscribed to, whose late objects are still the probe's. */
+  #probeTrack: string | undefined
   #estimates: Estimate[] = []
   /** When the last probe ended with an estimate; unlike `#endedAt`, forgotten with the estimates. */
   #estimatedAt: number | undefined
   #failures = 0
   #endedAt: number | undefined
+
+  constructor(backend: ProbeBackend) {
+    this.#confirming = backend === 'track' ? 1 : CONFIRMING
+  }
 
   get probing(): boolean {
     return this.#inFlight !== undefined
@@ -176,9 +229,38 @@ export class Prober {
       arrivals: [],
       expectedObjects: ranges.reduce((sum, range) => sum + range.objects, 0),
       expectedBytes: ranges.reduce((sum, range) => sum + range.bytes, 0),
+      ended: false,
     }
     this.#inFlight = inFlight
     for (const range of ranges) void this.#fetch(inFlight, target.fullTrackName, range)
+  }
+
+  /** Starts a track probe for room for `next` on top of `current`, both in bits per second. */
+  startTrack(client: MOQtailClient, current: number, next: number, now: number): void {
+    const rate = trackProbeRate(current, next)
+    const track = `d${PROBE_SECONDS * 1000}-r${rate}`
+    const inFlight: InFlight = {
+      client,
+      track,
+      requestedAt: now,
+      requestIds: new Set(),
+      // Its objects come on subgroup streams, which carry no request id: they are matched by track
+      fetches: 1,
+      abort: new AbortController(),
+      arrivals: [],
+      expectedObjects: Infinity,
+      expectedBytes: (rate / 8) * PROBE_SECONDS,
+      rate,
+      ended: false,
+    }
+    this.#inFlight = inFlight
+    this.#probeTrack = track
+    void this.#subscribe(inFlight)
+  }
+
+  /** Whether `track` is a track probe's, so its objects are not media. */
+  carries(track: string | undefined): boolean {
+    return track !== undefined && track === this.#probeTrack
   }
 
   /**
@@ -205,6 +287,9 @@ export class Prober {
     const inFlight = this.#inFlight
     if (!inFlight) return undefined
 
+    const { rate } = inFlight
+    if (rate !== undefined) return this.#settleTrack(inFlight, rate, now, others, nextBitrate)
+
     const deadline = inFlight.requestedAt + PROBE_TIMEOUT
     const arrivals = inFlight.arrivals.filter(({ at }) => at <= deadline)
     const complete = arrivals.length >= inFlight.expectedObjects
@@ -214,11 +299,7 @@ export class Prober {
 
     const bytesPerSecond = probeEstimate(arrivals, others, inFlight.requestedAt)
     const room = nextBitrate === undefined || bytesPerSecond * 8 >= nextBitrate
-
-    this.#failures = room ? 0 : this.#failures + 1
-    this.#estimates = [...this.#estimates, { bytesPerSecond, age: 0 }].slice(-CONFIRMING)
-    this.#estimatedAt = now
-    this.#endedAt = now
+    this.#record(bytesPerSecond, room, now)
 
     return bytesPerSecond
   }
@@ -246,8 +327,8 @@ export class Prober {
   }
 
   /**
-   * Cancels the probe in flight: the relay stops serving its FETCHes, and the client stops reading
-   * their streams, so data already on its way stops too.
+   * Cancels the probe in flight: the relay stops serving its FETCHes or its track, and the client
+   * stops reading their streams, so data already on its way stops too.
    */
   cancel(): void {
     const inFlight = this.#inFlight
@@ -256,9 +337,12 @@ export class Prober {
     this.#inFlight = undefined
     inFlight.abort.abort()
 
+    // The session may be gone, with the request
     for (const id of inFlight.requestIds) {
-      // The session may be gone, with the FETCH
       Promise.resolve(inFlight.client.fetchCancel(id)).catch(() => {})
+    }
+    if (inFlight.subscription !== undefined && !inFlight.ended) {
+      Promise.resolve(inFlight.client.unsubscribe(inFlight.subscription)).catch(() => {})
     }
   }
 
@@ -269,11 +353,45 @@ export class Prober {
     return {
       probeEstimate: this.estimate ?? null,
       probeAge: this.#estimatedAt === undefined ? null : now - this.#estimatedAt,
-      evidence: fresh.length === CONFIRMING ? median(fresh) : null,
+      evidence: fresh.length === this.#confirming ? median(fresh) : null,
       probing: this.probing,
       probeFailures: this.#failures,
       sinceProbe: this.#endedAt === undefined ? null : now - this.#endedAt,
     }
+  }
+
+  /**
+   * Ends a track probe once the relay ended it and its objects stopped, or it timed out. A pass
+   * is reported as just enough room for `nextBitrate`; a probe sized for that rendition says
+   * nothing about a higher one. A fail is reported as what arrived, like a FETCH probe.
+   */
+  #settleTrack(
+    inFlight: InFlight,
+    rate: number,
+    now: number,
+    others: readonly Arrival[],
+    nextBitrate: number | undefined,
+  ): number | undefined {
+    const deadline = inFlight.requestedAt + PROBE_SECONDS + PROBE_TIMEOUT
+    const lastAt = inFlight.arrivals.at(-1)?.at ?? inFlight.requestedAt
+    const over = inFlight.ended && now - lastAt >= PROBE_QUIET
+    if (!over && now < deadline) return undefined
+
+    this.cancel()
+
+    const arrivals = inFlight.arrivals.filter(({ at }) => at <= deadline)
+    const passed = nextBitrate !== undefined && trackProbePassed(arrivals, rate)
+    const bytesPerSecond = passed ? nextBitrate / 8 / UP_MARGIN : probeEstimate(arrivals, others, inFlight.requestedAt)
+    this.#record(bytesPerSecond, passed, now)
+
+    return bytesPerSecond
+  }
+
+  #record(bytesPerSecond: number, room: boolean, now: number): void {
+    this.#failures = room ? 0 : this.#failures + 1
+    this.#estimates = [...this.#estimates, { bytesPerSecond, age: 0 }].slice(-this.#confirming)
+    this.#estimatedAt = now
+    this.#endedAt = now
   }
 
   async #fetch(inFlight: InFlight, fullTrackName: FullTrackName, { start, end }: ProbeRange): Promise<void> {
@@ -301,6 +419,39 @@ export class Prober {
       await result.stream.pipeTo(new WritableStream(), { signal: inFlight.abort.signal })
     } catch {
       // A cancelled probe errors its stream
+    }
+  }
+
+  async #subscribe(inFlight: InFlight): Promise<void> {
+    try {
+      const result = await inFlight.client.subscribe({
+        fullTrackName: FullTrackName.tryNew(PROBE_NAMESPACE, inFlight.track),
+        priority: TRACK_PROBE_PRIORITY,
+        groupOrder: GroupOrder.Ascending,
+        forward: true,
+      })
+
+      // A refused probe counts as a failed one, so the next waits out the backoff
+      if (!('stream' in result)) {
+        inFlight.ended = true
+        return
+      }
+      if (this.#inFlight !== inFlight) {
+        // The probe ended before the SUBSCRIBE was accepted, so its cancel missed it
+        result.stream.cancel().catch(() => {})
+        Promise.resolve(inFlight.client.unsubscribe(result.requestId)).catch(() => {})
+        return
+      }
+
+      inFlight.subscription = result.requestId
+      void result.done.then(() => {
+        inFlight.ended = true
+      })
+      // Arrivals are counted from the client's data events, so the objects themselves are dropped
+      await result.stream.pipeTo(new WritableStream(), { signal: inFlight.abort.signal })
+    } catch {
+      // A cancelled probe errors its stream, and a closed session its SUBSCRIBE
+      inFlight.ended = true
     }
   }
 }
@@ -368,6 +519,21 @@ if (import.meta.vitest) {
     expect(probeEstimate([], live, 0)).toBe(0)
   })
 
+  test('trackProbeRate covers the next bitrate and its headers on top of the current one', () => {
+    expect(trackProbeRate(1_000_000, 2_000_000)).toBe(1_080_000)
+    expect(trackProbeRate(4_000_000, 8_000_000)).toBe(4_320_000)
+  })
+
+  test('trackProbePassed needs nearly the whole rate to arrive', () => {
+    // 10 objects of 1000 bytes, 0.1 s apart: 9000 bytes over 0.9 s after the first, 80 kbps
+    const paced = (gap: number) => Array.from({ length: 10 }, (_, i) => ({ at: i * gap, bytes: 1000 }))
+
+    expect(trackProbePassed(paced(0.1), 80_000)).toBe(true)
+    expect(trackProbePassed(paced(0.1), 84_000)).toBe(true) // 0.952 of it
+    expect(trackProbePassed(paced(0.11), 80_000)).toBe(false) // 0.91 of it
+    expect(trackProbePassed(paced(0.1).slice(0, 1), 80_000)).toBe(false)
+  })
+
   describe('Prober', () => {
     const fakeClient = () => {
       let requestId = 0n
@@ -382,7 +548,7 @@ if (import.meta.vitest) {
 
     test('settles once every planned object arrived, and counts probes that found no room', async () => {
       const client = fakeClient()
-      const prober = new Prober()
+      const prober = new Prober('fetch')
 
       prober.start(client as unknown as MOQtailClient, target, plan, 10)
       await vi.waitFor(() => expect(client.fetch).toHaveBeenCalledTimes(1))
@@ -404,7 +570,7 @@ if (import.meta.vitest) {
 
     test('ends early once it falls behind the pace that would show room, then cancels', async () => {
       const client = fakeClient()
-      const prober = new Prober()
+      const prober = new Prober('fetch')
       prober.start(client as unknown as MOQtailClient, target, plan, 0)
       await vi.waitFor(() => expect(client.fetch).toHaveBeenCalled())
       await Promise.resolve()
@@ -421,7 +587,7 @@ if (import.meta.vitest) {
     })
 
     test('confirms room only with three fresh estimates, by their median', async () => {
-      const prober = new Prober()
+      const prober = new Prober('fetch')
       const probeOnce = async (now: number, bytes: number) => {
         const client = fakeClient()
         prober.start(client as unknown as MOQtailClient, target, plan, now)
@@ -444,9 +610,53 @@ if (import.meta.vitest) {
       expect(prober.observe(3).evidence).toBeNull() // no longer fresh
     })
 
+    describe('track probe', () => {
+      const trackClient = (result: 'accept' | 'refuse') => {
+        const done = Promise.withResolvers<undefined>()
+        return {
+          done,
+          subscribe: vi.fn(async () =>
+            result === 'accept'
+              ? { requestId: 5n, stream: new ReadableStream(), done: done.promise }
+              : { errorCode: 1n, reasonPhrase: 'refused' },
+          ),
+          unsubscribe: vi.fn(async () => {}),
+        }
+      }
+
+      test('subscribes to the paced track, and one pass is evidence for exactly the next bitrate', async () => {
+        const client = trackClient('accept')
+        const prober = new Prober('track')
+        prober.startTrack(client as unknown as MOQtailClient, 1e6, 2e6, 0)
+        await vi.waitFor(() => expect(client.subscribe).toHaveBeenCalled())
+        expect(prober.carries('d1000-r1080000')).toBe(true)
+
+        // 1.08 Mbps: 13_500 bytes every 0.1 s
+        for (let i = 0; i <= 10; i++) prober.received('d1000-r1080000', undefined, { at: 0.1 + i * 0.1, bytes: 13_500 })
+        expect(prober.settle(1.2, [], 2e6)).toBeUndefined() // the relay has not ended it
+
+        client.done.resolve(undefined)
+        await Promise.resolve()
+        expect(prober.settle(1.4, [], 2e6)).toBeUndefined() // not yet quiet
+        expect(prober.settle(1.6, [], 2e6)).toBeCloseTo(2e6 / 8 / UP_MARGIN)
+        expect(prober.observe(2)).toMatchObject({ evidence: expect.closeTo(2e6 / 8 / UP_MARGIN), probeFailures: 0 })
+      })
+
+      test('a refused probe fails and backs off', async () => {
+        const client = trackClient('refuse')
+        const prober = new Prober('track')
+        prober.startTrack(client as unknown as MOQtailClient, 1e6, 2e6, 0)
+        await vi.waitFor(() => expect(client.subscribe).toHaveBeenCalled())
+        await Promise.resolve()
+
+        expect(prober.settle(0.6, [], 2e6)).toBe(0)
+        expect(prober.observe(1)).toMatchObject({ evidence: 0, probeFailures: 1, probing: false }) // no room
+      })
+    })
+
     test("counts the track's other FETCHes only until FETCH_OK named the probe's", async () => {
       const client = fakeClient()
-      const prober = new Prober()
+      const prober = new Prober('fetch')
       prober.start(client as unknown as MOQtailClient, target, plan, 0)
 
       prober.received('v', 7n, { at: 0.05, bytes: 1000 }) // before FETCH_OK: by track

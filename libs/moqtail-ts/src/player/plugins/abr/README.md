@@ -10,9 +10,10 @@ import { MOQtailPlayer, abr, liveBuffer } from 'moqtail/player'
 new MOQtailPlayer({ plugins: [liveBuffer(), abr({ onDecision: (d) => console.log(d.action, d.observation) })] })
 ```
 
-`abr({ tickMs, model, onDecision })`: `tickMs` is the decision interval, which the bundled model
+`abr({ tickMs, model, onDecision, probe })`: `tickMs` is the decision interval, which the bundled model
 was trained at 500 ms. `model` is a `ModelBlob` that replaces the bundled one. `onDecision` gets
-every `Decision`, with the observation, the features and the action.
+every `Decision`, with the observation, the features and the action. `probe` picks the probe backend, `'fetch'`
+(the default) or `'track'`.
 
 The player attaches the controller only when it has something to decide: a live stream whose video
 source doesn't switch by itself (an `ssts()` source does) and has no rendition picked manually. It
@@ -64,6 +65,14 @@ To measure headroom, a probe FETCHes objects of a recently received group again,
 probe asks for about one second of the bitrate gap to the next rendition. Its estimate counts every
 byte that arrived from the request until its last object, live bytes included. The probe ends when
 all of it has arrived, when it falls too far behind the pace that would show room, or after 2 s.
+
+With `probe: 'track'`, a probe instead subscribes to the relay's paced probe track
+`.session/.probe/d1000-r<rate>`, at priority 255, where the rate is the next bitrate times 1.04
+(headers) minus the current one. It passes when its objects arrive at 0.95 of that rate or more,
+and ends 0.5 s after the relay's PUBLISH_DONE once nothing more arrives, or 3 s after it started. A
+pass is recorded as an estimate of exactly the next bitrate over the 0.9 up margin, and one is
+evidence, so a pass allows one rendition up. A fail, or a refusal, is recorded as what arrived and
+backs off like a FETCH probe that found no room.
 
 Estimates age only while the controller is free to act, and stay evidence for 10 s. A stall or
 starvation while the estimate is above the playing bitrate contradicts it, and the estimates are

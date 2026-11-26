@@ -94,7 +94,7 @@ export const UP_EVIDENCE = 10
 /** Probes whose median must show room before a switch up: an odd count, so one outlier can't decide. */
 export const CONFIRMING = 3
 /** A switch up goes to the highest rendition within this share of the probe's estimate. */
-const UP_MARGIN = 0.9
+export const UP_MARGIN = 0.9
 /** A switch down goes to the highest rendition within this share of `throughput`. */
 const DOWN_MARGIN = 0.8
 /** Seconds of arrivals a switch down measures the link over: recent, yet dozens of objects. */
