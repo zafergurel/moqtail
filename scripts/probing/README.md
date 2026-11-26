@@ -55,21 +55,32 @@ With `--cross tcp` a run also starts an iperf3 server on the relay host (TCP por
 run it turns TSO and GSO off on the relay host's interface, so that the queue limit
 counts real packets, and turns them back to their earlier state when it ends.
 
+With `--traces` a cell is one session on a ladder of renditions instead of one probe. The
+relay host runs a publisher per rung (track `r<bitrate>`), the link rate follows the trace
+(see `trace_steps` in `experiment.sh`), and the client switches with `--abr-ladder` and
+`--abr-method none|paced`. `trace_result.py` scores the cells and writes `results.md`:
+
+```bash
+scripts/expctl/expctl start --name p3-bbr -- --cc bbr --reps 10 --traces A,B,C,D --methods none,paced
+```
+
 ## Files of a run
 
 In `results/<id>/` on hp:
 
-| File                       | Holds                                                                |
-| -------------------------- | -------------------------------------------------------------------- |
-| `experiment-metadata.json` | The source stamp, the subscriber's address and interface, the matrix |
-| `link.csv`                 | Every link change, with its time                                     |
-| `cross.log`                | The iperf3 cross-traffic flow, with `--cross tcp`                    |
-| `<cell>.json`              | The cell's measurements; its presence marks the cell done            |
-| `<cell>.csv`               | Every object received, live and probe                                |
-| `<cell>.csv.probes.jsonl`  | The client's summary of the probe                                    |
-| `<cell>.relay.jsonl`       | The relay's record of the probe                                      |
-| `<cell>.client.log`        | The client's log                                                     |
-| `results.md`               | `summarize.py` output, written when the run ends                     |
+| File                        | Holds                                                                |
+| --------------------------- | -------------------------------------------------------------------- |
+| `experiment-metadata.json`  | The source stamp, the subscriber's address and interface, the matrix |
+| `link.csv`                  | Every link change, with its time                                     |
+| `cross.log`                 | The iperf3 cross-traffic flow, with `--cross tcp`                    |
+| `<cell>.json`               | The cell's measurements; its presence marks the cell done            |
+| `<cell>.csv`                | Every object received, live and probe                                |
+| `<cell>.csv.probes.jsonl`   | The client's summary of the probe                                    |
+| `<cell>.relay.jsonl`        | The relay's record of the probe                                      |
+| `<cell>.client.log`         | The client's log                                                     |
+| `<cell>.link.csv`           | With `--traces`: each link rate step, by hp's clock                  |
+| `<cell>.csv.switches.jsonl` | With `--traces`: each switch the client made, and why                |
+| `results.md`                | `summarize.py` output, written when the run ends                     |
 
 ## Sharing the relay host
 

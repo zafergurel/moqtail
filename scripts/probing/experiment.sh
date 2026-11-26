@@ -16,6 +16,8 @@
 # Probe-track experiments. Runs on the subscriber machine (hp); starts the relay
 # and a live publisher on the relay host over SSH, shapes the link to this machine
 # with tc there, and runs one client session per cell: a live track, then one probe.
+# With --traces a cell is instead one session on a ladder of renditions while the
+# link rate follows a trace, and the client switches as it sees fit.
 #
 # A cell is one combination of congestion controller, link rate, delay, queue,
 # loss, probe name and repetition. Its results are written as <cell>.json once
@@ -36,6 +38,13 @@
 #   --warmup <s>        Seconds of live playback before the probe (default 5)
 #   --cross <kind>      Competing traffic through the same shaped link: none, or tcp
 #                       for one long Cubic flow from the relay host (default none)
+#   --traces <list>     Link traces A, B, C or D (see trace_steps); replaces --rates
+#                       and --probes
+#   --methods <list>    How the client goes up the ladder: none and/or paced (default
+#                       none,paced)
+#   --ladder <list>     Rendition bitrates, lowest first (default
+#                       500000,1000000,2000000,4000000,8000000)
+#   --probe-ms <ms>     Duration of the paced probes (default 1000)
 #   --build             Build the binaries on both hosts first
 #   --output <dir>      Results directory (default results/probing_<time>)
 #   --resume            Continue an existing --output directory
@@ -53,6 +62,7 @@ ROOT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 CC_LIST="bbr"; RATES="0"; DELAYS="100"; QUEUES="300"; LOSSES="0"; PROBES=""
 REPS=10; LIVE=1000000; NEXT=4000000; FPS=30; WARMUP=5; CROSS=none
 BUILD=false; RESUME=false; OUTPUT_DIR=""
+TRACES=""; METHODS="none,paced"; LADDER="500000,1000000,2000000,4000000,8000000"; PROBE_MS=1000
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -68,10 +78,14 @@ while [ $# -gt 0 ]; do
     --fps) FPS="$2"; shift 2 ;;
     --warmup) WARMUP="$2"; shift 2 ;;
     --cross) CROSS="$2"; shift 2 ;;
+    --traces) TRACES="$2"; shift 2 ;;
+    --methods) METHODS="$2"; shift 2 ;;
+    --ladder) LADDER="$2"; shift 2 ;;
+    --probe-ms) PROBE_MS="$2"; shift 2 ;;
     --build) BUILD=true; shift ;;
     --output) OUTPUT_DIR="$2"; shift 2 ;;
     --resume) RESUME=true; shift ;;
-    --help|-h) sed -n '16,46p' "$0"; exit 0 ;;
+    --help|-h) sed -n '16,56p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -79,6 +93,13 @@ done
 log() { echo "[$(date '+%H:%M:%S')] $*"; }
 die() { log "ERROR: $*"; exit 1; }
 
+if [ -n "$TRACES" ]; then
+  # One cell per method: the method takes the place of the probe, the trace that
+  # of the rate.
+  PROBES="$METHODS"; RATES="$TRACES"
+  [[ "$TRACES" =~ ^[ABCD](,[ABCD])*$ ]] || die "--traces are A, B, C or D"
+  [[ "$METHODS" =~ ^(none|paced)(,(none|paced))*$ ]] || die "--methods are none or paced"
+fi
 [ -n "$PROBES" ] || die "--probes is required"
 [[ "$CROSS" =~ ^(none|tcp)$ ]] || die "--cross is none or tcp"
 for name in ${PROBES//,/ }; do
@@ -179,32 +200,48 @@ stop_relay() {
   sleep 1
 }
 
+# One publisher per track: `live`, or with --traces one per rung of the ladder.
 start_publisher() {
-  # A constant bitrate: --interval ms between objects of payload bytes.
   local interval=$(( 1000 / FPS ))
-  local payload=$(( LIVE * interval / 8000 ))
-  log "Starting the live publisher: ${LIVE} bit/s, $payload bytes every ${interval} ms"
-  relay "cd $RELAY_PROJECT; nohup target/release/client --server moqt://127.0.0.1:$PORT \
-    --no-cert-validation --command publish --namespace $NAMESPACE --track-name live \
-    --payload-size $payload --interval $interval --objects-per-group $FPS \
-    --group-count 1000000 --timestamp > $REMOTE_DIR/publisher.log 2>&1 < /dev/null & \
-    echo \$! > $REMOTE_DIR/publisher.pid"
+  local tracks
+  if [ -n "$TRACES" ]; then
+    tracks=${LADDER//,/ }
+  else
+    tracks=live
+  fi
+
+  for track in $tracks; do
+    local bitrate=$LIVE name=live
+    if [ "$track" != live ]; then
+      bitrate=$track; name=r$track
+    fi
+    # A constant bitrate: --interval ms between objects of payload bytes.
+    local payload=$(( bitrate * interval / 8000 ))
+    log "Starting the publisher of $name: ${bitrate} bit/s, $payload bytes every ${interval} ms"
+    relay "cd $RELAY_PROJECT; nohup target/release/client --server moqt://127.0.0.1:$PORT \
+      --no-cert-validation --command publish --namespace $NAMESPACE --track-name $name \
+      --payload-size $payload --interval $interval --objects-per-group $FPS \
+      --group-count 1000000 --timestamp > $REMOTE_DIR/publisher-$name.log 2>&1 < /dev/null & \
+      echo \$! > $REMOTE_DIR/publisher-$name.pid"
+  done
   sleep 3
 }
 
 stop_publisher() {
-  relay "[ -f $REMOTE_DIR/publisher.pid ] && kill \$(cat $REMOTE_DIR/publisher.pid) 2>/dev/null; rm -f $REMOTE_DIR/publisher.pid; true"
+  relay "for pid in $REMOTE_DIR/publisher-*.pid; do [ -f \$pid ] && kill \$(cat \$pid) 2>/dev/null; rm -f \$pid; done; true"
 }
 
 ensure_running() {
   local alive
   alive=$(relay "kill -0 \$(cat $REMOTE_DIR/relay.pid 2>/dev/null) 2>/dev/null && echo relay; \
-    kill -0 \$(cat $REMOTE_DIR/publisher.pid 2>/dev/null) 2>/dev/null && echo publisher; true")
+    for pid in $REMOTE_DIR/publisher-*.pid; do kill -0 \$(cat \$pid 2>/dev/null) 2>/dev/null || echo down; done; \
+    ls $REMOTE_DIR/publisher-*.pid >/dev/null 2>&1 || echo down; true")
   if ! grep -q relay <<<"$alive"; then
     log "The relay is down; restarting it"
     start_relay "$CURRENT_CC"
-  elif ! grep -q publisher <<<"$alive"; then
-    log "The publisher is down; restarting it"
+  elif grep -q down <<<"$alive"; then
+    log "A publisher is down; restarting them"
+    stop_publisher
     start_publisher
   fi
 
@@ -277,6 +314,7 @@ clear_link() {
 
 cleanup() {
   log "Cleaning up: link, relay, publisher, cross traffic, lock"
+  relay "[ -f $REMOTE_DIR/trace.pid ] && kill \$(cat $REMOTE_DIR/trace.pid) 2>/dev/null; rm -f $REMOTE_DIR/trace.pid; true"
   teardown_cross
   clear_link
   stop_relay
@@ -294,7 +332,68 @@ probe_seconds() {
   echo $(( ${d:-5000} / 1000 + 1 ))
 }
 
+# The steps of a trace: one "<second> <bit/s>" line each, then "<second> end".
+trace_steps() {
+  case "$1" in
+    # RFC 8867 section 5.1 with a 2 Mbps reference.
+    A) printf '%s\n' "0 2000000" "40 5000000" "60 1200000" "80 2000000" "100 end" ;;
+    # RFC 8867 section 5.2's schedule with a 4 Mbps reference.
+    B) printf '%s\n' "0 8000000" "25 4000000" "50 7000000" "75 2000000" "100 4000000" "125 end" ;;
+    # Room for the 4 Mbps rung for 9 s, then 4 s without; 13 s is no multiple of
+    # the 5 s between probes, so the drops land at every point of a probe.
+    C) local t
+       for t in $(seq 0 13 117); do
+         printf '%s\n' "$t 4720000" "$(( t + 9 )) 2360000"
+       done
+       echo "130 end" ;;
+    # Just under the 4 Mbps rung.
+    D) printf '%s\n' "0 3800000" "120 end" ;;
+  esac
+}
+
+# Plays a trace on the relay host's tc. Prints one "<time>,<bit/s>" line per step,
+# timed by this host's clock as the step is applied, the clock the client logs by.
+play_trace() {
+  local trace=$1 delay=$2 queue=$3 loss=$4
+  relay "bash -s" <<<"$(
+    echo "echo \$\$ > $REMOTE_DIR/trace.pid"
+    echo 'start=$(date +%s%N)'
+    while read -r at rate; do
+      echo "while [ \$(( (\$(date +%s%N) - start) / 1000000 )) -lt $(( at * 1000 )) ]; do sleep 0.01; done"
+      [ "$rate" = end ] && break
+      echo "sudo bash $RELAY_PROJECT/scripts/tc/set_bandwidth.sh $rate $SUBSCRIBER_IP $TC_MARK $delay set $queue $loss >/dev/null && echo $rate"
+    done < <(trace_steps "$trace")
+  )" | while read -r rate; do echo "$(date +%s%6N),$rate"; done
+}
+
+trace_seconds() {
+  trace_steps "$1" | awk '$2 == "end" {print $1}'
+}
+
+run_trace_cell() {
+  local cell=$1 cc=$2 trace=$3 delay=$4 queue=$5 loss=$6 method=$7 rep=$8 last_try=${9:-}
+  local out="$OUTPUT_DIR/$cell"
+  local seconds
+  seconds=$(trace_seconds "$trace")
+  set_link "$(trace_steps "$trace" | awk 'NR == 1 {print $2}')" "$delay" "$queue" "$loss"
+
+  play_trace "$trace" "$delay" "$queue" "$loss" > "$out.link.csv" &
+  local trace_pid=$!
+  RUST_LOG=info timeout $(( seconds + 30 )) "$CLIENT" --server "moqt://$RELAY_IP:$PORT" --no-cert-validation \
+    --command subscribe --namespace "$NAMESPACE" --track-name "r${LADDER%%,*}" --duration "$seconds" \
+    --abr-ladder "$LADDER" --abr-method "$method" --abr-probe-ms "$PROBE_MS" --probe-log "$out.csv" \
+    > "$out.client.log" 2>&1 || log "client exited with $?"
+  wait "$trace_pid" || log "the trace exited with $?"
+
+  python3 "$SCRIPT_DIR/trace_result.py" "$out" --cc "$cc" --trace "$trace" --delay "$delay" \
+    --queue "$queue" --loss "$loss" --method "$method" --rep "$rep" --ladder "$LADDER" $last_try
+}
+
 run_cell() {
+  if [ -n "$TRACES" ]; then
+    run_trace_cell "$@"
+    return
+  fi
   local cell=$1 cc=$2 rate=$3 delay=$4 queue=$5 loss=$6 probe=$7 rep=$8 last_try=${9:-}
   local out="$OUTPUT_DIR/$cell"
   # The client ends the session once the probe is over; this only caps it. A paced
@@ -326,12 +425,14 @@ json.dump({
   "relay": "$RELAY_SSH",
   "subscriber_ip": "$SUBSCRIBER_IP",
   "subscriber_interface": "$SUBSCRIBER_IFACE",
-  "cc": "$CC_LIST".split(","), "rates": [int(r) for r in "$RATES".split(",")],
+  "cc": "$CC_LIST".split(","), "rates": [] if "$TRACES" else [int(r) for r in "$RATES".split(",")],
   "delays_ms": [int(d) for d in "$DELAYS".split(",")],
   "queues_ms": [int(q) for q in "$QUEUES".split(",")],
   "losses_pct": [float(l) for l in "$LOSSES".split(",")],
   "probes": "$PROBES".split(","), "reps": $REPS,
   "live_bps": $LIVE, "next_bps": $NEXT, "fps": $FPS, "warmup_s": $WARMUP, "cross": "$CROSS",
+  "traces": "$TRACES".split(",") if "$TRACES" else [],
+  "ladder": [int(b) for b in "$LADDER".split(",")], "probe_ms": $PROBE_MS,
 }, open(sys.argv[1], "w"), indent=2)
 PYEOF
 }
@@ -366,7 +467,11 @@ for cc in "${CCS[@]}"; do
   start_relay "$cc"
   for rate in "${RATE_LIST[@]}"; do for delay in "${DELAY_LIST[@]}"; do for queue in "${QUEUE_LIST[@]}"; do
   for loss in "${LOSS_LIST[@]}"; do
+    # A trace sets the link itself, cell by cell.
     link_set=false
+    if [ -n "$TRACES" ]; then
+      link_set=true
+    fi
     for probe in "${PROBE_LIST[@]}"; do for rep in $(seq 1 "$REPS"); do
       cell="${cc}_c${rate}_d${delay}_q${queue}_l${loss}_${probe}_rep${rep}"
       done_count=$(( done_count + 1 ))
@@ -385,5 +490,9 @@ for cc in "${CCS[@]}"; do
   done; done; done; done
 done
 
-python3 "$SCRIPT_DIR/summarize.py" "$OUTPUT_DIR" > "$OUTPUT_DIR/results.md"
+if [ -n "$TRACES" ]; then
+  python3 "$SCRIPT_DIR/trace_result.py" --summarize "$OUTPUT_DIR" > "$OUTPUT_DIR/results.md"
+else
+  python3 "$SCRIPT_DIR/summarize.py" "$OUTPUT_DIR" > "$OUTPUT_DIR/results.md"
+fi
 log "Done: $OUTPUT_DIR/results.md"

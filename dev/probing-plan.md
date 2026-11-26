@@ -649,6 +649,39 @@ Measured: mean bitrate, time below the highest rung that fits, wrong up-switches
 latency p95 and max, probe bytes as a share of media bytes, and probe requests refused by a
 limit. The last one tests the draft's default limits.
 
+As run (2026-11-26): runs `p3-bbr` and `p3-cubic`, 10 repetitions of each trace and method,
+100 ms round trip, 300 ms queue. Only two methods: the greedy probe was dropped in phase 1 and
+the FETCH probe waits for phase 4. The ladder is 0.5, 1, 2, 4 and 8 Mbps, one publisher per
+rung. The client's controller is `apps/client/src/abr.rs` (`--abr-ladder`), and it departs
+from the rule above where live media differs from Shaka's segments:
+
+- Up: a paced probe of 1 s at `r` = N − L that passes the WebRTC rule at 0.95 moves one rung
+  up. Shaka's N / 0.85 is not applied on top: the probe is sized for N, and phases 1 and 2
+  scored the 0.95 rule as the margin. A probe starts only while the live queue is under 50 ms,
+  at most every 5 s, and at least 8 s after the last switch.
+- Down: from the live objects, since their receive rate never exceeds their bitrate. A queue
+  over 150 ms (median one-way delay over 500 ms, above the lowest seen), or a receive rate
+  under 0.8 of the rung over 2 s, moves to the highest rung within 0.85 of the receive rate.
+  It waits 2 s after a switch, not 8: a live player has no buffer to ride the queue out on.
+  While a probe runs, up to its duration plus 2 s, and for 1 s after it, both signals are
+  the probe's own and are ignored. After going down the queue signal waits until the old
+  rung's queue has drained.
+- No probe: up one rung after 10 s without either signal.
+
+The traces on the relay host's tc, timed by hp's clock: A and B as above; C alternates 9 s at
+4.72 Mbps with 4 s at 2.36 Mbps for 130 s, so the drops fall at every point of the 5 s probe
+cycle; D is 3.8 Mbps for 120 s, under the 4 Mbps rung. `scripts/probing/trace_result.py`
+scores a rung as fitting when its bitrate times 1.04 (the header overhead measured with
+iperf3) is at most the link rate, so a rung equal to the link does not fit.
+
+Five one-repetition smoke runs (`p3-smoke` to `p3-smoke5`) shaped the controller. Each fixed
+one failure: down-switches held for 8 s let the queue reach 4 to 15 s; the old rung's queue
+triggered further down-switches; a probe stuck on a collapsed link blocked the loop for up to
+10 s; a probe's own queue read as congestion; probing a link that already queued hid the
+queue. Two misses remain in the last smoke run and are left to the full runs to measure: a
+probe passes on a link equal to N (trace B's wrong up-switches), and a probe for 8 Mbps from
+4 Mbps on a 5 Mbps link builds a queue of over 1 s.
+
 **Phase 4: the player.** After implementation step 9. Headless Chrome on hp with real video
 from the publisher, `abr({ probe: 'fetch' })` against `abr({ probe: 'track' })`, on the
 phase 3 traces. Measured from the player's telemetry: stalls, rebuffer ratio, mean bitrate,
