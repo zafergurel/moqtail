@@ -481,6 +481,22 @@ when its probe is over, since a paced probe on a slow link drains for several ti
   bottleneck queue that the live track shares. Priority 255 only orders the relay's own send
   queue.
 
+**Phase 0 results, rerun (2026-11-25).** Runs `20261125_105108_p0b-*` with segmentation
+offload off: 80 cells, none failed; relay and client byte counts matched in all 80. Scored with
+`summarize.py`. The first attempt's conclusions hold; its delay and latency figures do not.
+
+- On a 4 Mbps link with 1 Mbps live, a 1 Mbps probe arrived at 1.0 Mbps with no delay rise and
+  raised live p95 by 4 ms (BBR) and 14 ms (Cubic). A 6 Mbps probe arrived at 2.72 (BBR) and
+  2.93 Mbps (Cubic), raised its own delay by about 1.1 s, and raised live p95 by 571 and 811 ms,
+  with 18 and 14 live gaps over 5 probes. The WebRTC and Completion rules judged all 20 probes
+  right; SLoPS called 4 of the 10 fitting probes "no fit".
+- There is still no slow ramp. A greedy probe on a 20 Mbps link reached 16 Mbps in 200 ms at a
+  2 ms round trip. At 100 ms it took 600 ms (BBR after 2 s of playback), 400 ms (BBR after 30 s)
+  and 600 ms (Cubic, both). At 300 ms it took 1,120 and 600 ms (BBR, 2 s and 30 s) and 1,400 ms
+  (Cubic, both). BBR is faster after the longer playback, as before.
+- A greedy probe with room to spare raised live p95 by 227 to 630 ms, with up to 36 live gaps
+  over 5 probes (BBR at 100 ms after 2 s of playback).
+
 Consequences for phase 1: a paced probe's duration is not bound by the ramp, so the 250 and
 500 ms cells stay. The stepwise candidate P-step loses its reason and is dropped. Greedy
 candidates stay as challengers, but their live cost is now the number to beat. The FETCH
