@@ -28,7 +28,7 @@ use std::time::Duration;
 use tracing::{error, info, warn};
 use validator::Validate;
 use wtransport::Identity;
-use wtransport::quinn::congestion::{BbrConfig, CubicConfig};
+use wtransport::quinn::congestion::{Bbr3Config, BbrConfig, CubicConfig};
 use wtransport::quinn::{self, TransportConfig};
 use wtransport::tls::WEBTRANSPORT_ALPN;
 use wtransport::tls::rustls;
@@ -61,6 +61,7 @@ pub enum TrackAliasMode {
 #[serde(rename_all = "kebab-case")]
 pub enum CongestionControl {
   Bbr,
+  Bbr3,
   Cubic,
 }
 
@@ -182,7 +183,7 @@ pub struct AppConfig {
   /// Track Alias given to subscribers: one per subscription, or one per track.
   #[default(TrackAliasMode::PerSubscription)]
   pub track_alias_mode: TrackAliasMode,
-  /// Congestion controller of the connections the relay accepts: bbr or cubic.
+  /// Congestion controller of the connections the relay accepts: bbr, bbr3 or cubic.
   #[default(CongestionControl::Bbr)]
   pub congestion_control: CongestionControl,
   /// Hand the kernel several datagrams in one buffer (UDP GSO). Turn it off when tc
@@ -353,6 +354,9 @@ impl AppConfig {
     match self.congestion_control {
       CongestionControl::Bbr => {
         transport_config.congestion_controller_factory(Arc::new(BbrConfig::default()))
+      }
+      CongestionControl::Bbr3 => {
+        transport_config.congestion_controller_factory(Arc::new(Bbr3Config::default()))
       }
       CongestionControl::Cubic => {
         transport_config.congestion_controller_factory(Arc::new(CubicConfig::default()))
@@ -568,6 +572,9 @@ mod tests {
     );
     let config = from_yaml("congestion_control: cubic").unwrap();
     assert_eq!(config.congestion_control, CongestionControl::Cubic);
+    assert!(config.transport_config().is_ok());
+    let config = from_yaml("congestion_control: bbr3").unwrap();
+    assert_eq!(config.congestion_control, CongestionControl::Bbr3);
     assert!(config.transport_config().is_ok());
     assert!(from_yaml("congestion_control: reno").is_err());
   }

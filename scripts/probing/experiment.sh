@@ -27,7 +27,7 @@
 #
 # Usage: bash scripts/probing/experiment.sh [options]
 #
-#   --cc <list>         Congestion controllers, bbr and/or cubic (default bbr)
+#   --cc <list>         Congestion controllers: bbr, bbr3 and/or cubic (default bbr)
 #   --rates <list>      Link rates in bit/s; 0 leaves the rate unshaped (default 0)
 #   --delays <list>     Round-trip delay added on the downlink, ms (default 100)
 #   --queues <list>     Drop-tail queue, ms of drain time at the link rate (default 300)

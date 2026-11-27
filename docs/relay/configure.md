@@ -122,7 +122,7 @@ When you compare how the relay behaves under different congestion controllers, s
 congestion_control: cubic
 ```
 
-The default is `bbr`. The setting applies to every connection the relay accepts, so restart the relay to change it.
+The values are `bbr` (BBR version 1), `bbr3` (BBR version 3) and `cubic`. The default is `bbr`. The setting applies to every connection the relay accepts, so restart the relay to change it.
 
 When you emulate a link with `tc` on the relay's machine, also turn off segmentation offload:
 

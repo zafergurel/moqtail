@@ -52,7 +52,7 @@ delivery_timeout: 0s
 max_subscriber_queue_bytes: 16777216
 # PUBLISH streams per SUBSCRIBE_TRACKS before PUBLISH_SKIPPED.
 max_publish_streams: 0
-# Congestion controller of the connections the relay accepts: bbr or cubic.
+# Congestion controller of the connections the relay accepts: bbr, bbr3 or cubic.
 congestion_control: bbr
 # Send several datagrams per kernel call (UDP GSO). Turn off under tc link emulation.
 segmentation_offload: true
