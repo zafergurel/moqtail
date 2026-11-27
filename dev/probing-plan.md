@@ -787,6 +787,44 @@ they land, not when they are asked for.
 - Midway through the BBR run the publisher's WebTransport session closed with its Chrome still
   running, and 15 cells failed. The harness now counts a publisher that posts no rates line for
   15 s as down and restarts it with the relay; the failed cells were rerun.
+- The publisher's death, and the 107 s stall above, came from the CMAF muxer keeping every
+  sample: the publisher page grew about 200 MB a minute and died 67 to 69 min after each start.
+
+Rerun, `20261127_142447_p4m-cubic` and `p4m-bbr`, same settings, both methods. Two changes:
+the publisher releases each sample once its segment is out, and `track` follows the same up
+rule as `fetch`. A track probe carries the next bitrate over the up margin, a passing probe
+counts as one estimate, three fresh estimates are evidence, and the model decides. Each run
+kept one publisher start for its whole length (about 3 h), and no cell failed. These rows
+replace the table above.
+
+| CC    | Trace | Probe   | Mean / best Mbps | Below best s | Above best s | Switches | Wrong ups | Stalls | Stalled s | Rebuffer % | Probes |
+| ----- | ----- | ------- | ---------------- | ------------ | ------------ | -------- | --------- | ------ | --------- | ---------- | ------ |
+| BBR   | A     | `fetch` | 0.90 / 1.61      | 57.3         | 7.2          | 3.4      | 0.0       | 4.0    | 3.3       | 3.4        | 11.3   |
+| BBR   | A     | `track` | 0.65 / 1.60      | 82.9         | 2.8          | 2.2      | 0.0       | 3.2    | 2.0       | 2.0        | 13.8   |
+| BBR   | B     | `fetch` | 1.56 / 2.58      | 84.0         | 8.5          | 2.7      | 0.2       | 1.8    | 2.3       | 1.8        | 11.0   |
+| BBR   | B     | `track` | 1.48 / 2.57      | 85.1         | 10.3         | 1.4      | 0.0       | 2.1    | 2.2       | 1.7        | 8.8    |
+| BBR   | C     | `fetch` | 1.25 / 3.36      | 114.4        | 0.0          | 3.3      | 0.0       | 2.3    | 2.1       | 1.6        | 13.1   |
+| BBR   | C     | `track` | 1.36 / 3.36      | 110.5        | 0.0          | 1.2      | 0.0       | 3.1    | 2.3       | 1.8        | 10.0   |
+| BBR   | D     | `fetch` | 1.81 / 2.00      | 20.9         | 0.0          | 1.0      | 0.0       | 1.2    | 1.2       | 1.0        | 6.0    |
+| BBR   | D     | `track` | 1.74 / 2.00      | 24.4         | 0.0          | 0.5      | 0.0       | 0.3    | 0.3       | 0.3        | 5.4    |
+| Cubic | A     | `fetch` | 1.12 / 1.60      | 42.6         | 16.5         | 2.7      | 0.1       | 3.2    | 1.6       | 1.6        | 9.4    |
+| Cubic | A     | `track` | 1.15 / 1.60      | 51.2         | 25.4         | 1.4      | 0.0       | 2.0    | 1.5       | 1.5        | 10.0   |
+| Cubic | B     | `fetch` | 1.67 / 2.58      | 76.0         | 12.3         | 2.0      | 0.3       | 1.4    | 1.1       | 0.9        | 9.2    |
+| Cubic | B     | `track` | 1.56 / 2.58      | 75.5         | 16.5         | 1.1      | 0.0       | 1.1    | 0.5       | 0.4        | 8.7    |
+| Cubic | C     | `fetch` | 1.46 / 3.37      | 109.0        | 0.0          | 1.9      | 0.0       | 1.6    | 1.3       | 1.0        | 9.4    |
+| Cubic | C     | `track` | 1.76 / 3.37      | 98.3         | 0.0          | 0.7      | 0.0       | 1.5    | 0.6       | 0.5        | 6.5    |
+| Cubic | D     | `fetch` | 1.64 / 2.00      | 34.3         | 0.0          | 1.5      | 0.0       | 1.7    | 1.1       | 1.0        | 7.5    |
+| Cubic | D     | `track` | 1.54 / 2.00      | 45.4         | 0.0          | 0.8      | 0.0       | 0.5    | 0.3       | 0.3        | 6.3    |
+
+- `track` makes no wrong up-switch on any trace, where `fetch` makes 0.1 to 0.3 on A and B, and
+  switches about half as often. Under the same rule the second criterion of 4.8 now holds.
+- Mean bitrate is within 0.11 Mbps of `fetch` on six of eight rows. `track` is 0.30 Mbps ahead
+  on Cubic C and 0.25 behind on BBR A, where it spends 83 s below best against 57; not yet
+  looked into. Means over 10 repetitions, with no test of significance.
+- `track` stalls for as long as or less than `fetch` on every row but BBR C (2.3 s against
+  2.1). No cell stalls for more than a few seconds; the long stalls on D are gone.
+- Against the first run, the shared rule costs `track` 0.1 to 0.6 Mbps and takes its wrong
+  up-switches from 0.4 to 2.0 to none.
 
 ### 4.6 Running the tests: on hp, with expctl
 
