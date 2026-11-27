@@ -112,7 +112,7 @@ export class MlAbrController implements AbrController {
   attach(player: MOQtailPlayer, sink: MediaSinkElement): void {
     this.detach()
     const signals = new Signals()
-    const prober = new Prober(this.#probeBackend)
+    const prober = new Prober()
     const onState = (state: PlayerState) => signals.playerState(state, seconds())
     const onAutoplayBlocked = () => signals.autoplayBlocked(player.state, seconds())
 
@@ -208,11 +208,7 @@ export class MlAbrController implements AbrController {
       return
     }
 
-    const legal = legalActions(observation)
-    // A track probe's pass is itself the decision to go up one rendition: the model learned from
-    // FETCH estimates, which read far above the next bitrate, and doesn't act on a pass
-    const passed = this.#probeBackend === 'track' && probeResult !== undefined && legal[Action.Up]
-    const action = passed ? Action.Up : policy.choose(inputs, legal)
+    const action = policy.choose(inputs, legalActions(observation))
     const switchedTo =
       action === Action.Up ? climbTarget(observation) : action === Action.Down ? downTarget(observation) : undefined
     if (switchedTo !== undefined) this.#switch(session, ladder, requested, switchedTo, now)
