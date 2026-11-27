@@ -78,6 +78,10 @@ async function main(): Promise<void> {
 
   const client = new MOQtailClient({ url: relay, transportOptions: certificateOptions(certHash) })
   await client.init()
+  client.webTransport.closed.then(
+    (info) => report({ event: 'session_closed', code: info.closeCode, reason: info.reason }),
+    (error: unknown) => report({ event: 'session_closed', message: String(error) }),
+  )
   await client.publishNamespace(Tuple.fromUtf8Path(namespace))
 
   const catalog = await track(client, 'catalog', 0)

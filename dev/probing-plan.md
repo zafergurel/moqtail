@@ -747,6 +747,47 @@ phase 3 traces. Measured from the player's telemetry: stalls, rebuffer ratio, me
 switch count, live latency. This checks that the phase 3 result survives a real buffer and a
 real decoder.
 
+As run, `20261126_235205_p4-bbr` and `p4-cubic`: 100 ms RTT, 300 ms queue, no loss, 10
+repetitions. The publisher is headless Chrome on ubuntu encoding Big Buck Bunny to the ladder
+0.5, 1, 2, 4 and 8 Mbps. The scorer is `scripts/probing/player_result.py`. Live latency and
+probe bytes are not measured; the mean forward buffer stands in for latency. Switches count when
+they land, not when they are asked for.
+
+| CC    | Trace | Probe   | Mean / best Mbps | Below best s | Above best s | Wrong ups | Stalls | Rebuffer % | Probes |
+| ----- | ----- | ------- | ---------------- | ------------ | ------------ | --------- | ------ | ---------- | ------ |
+| BBR   | A     | `fetch` | 0.92 / 1.60      | 55.3         | 6.0          | 0.5       | 3.7    | 4.6        | 12.9   |
+| BBR   | A     | `track` | 1.26 / 1.60      | 39.8         | 19.8         | 1.3       | 7.2    | 10.3       | 7.5    |
+| BBR   | B     | `fetch` | 1.43 / 2.58      | 93.0         | 4.5          | 0.2       | 2.5    | 1.9        | 13.6   |
+| BBR   | B     | `track` | 2.02 / 2.58      | 59.2         | 13.6         | 2.0       | 6.4    | 11.1       | 9.2    |
+| BBR   | C     | `fetch` | 1.49 / 3.37      | 108.6        | 0.0          | 0.0       | 1.7    | 1.1        | 8.8    |
+| BBR   | C     | `track` | 1.73 / 3.37      | 98.1         | 9.1          | 1.0       | 11.4   | 6.9        | 12.9   |
+| BBR   | D     | `fetch` | 1.48 / 2.00      | 50.7         | 0.0          | 0.0       | 2.8    | 2.1        | 11.9   |
+| BBR   | D     | `track` | 1.91 / 2.00      | 16.1         | 4.3          | 0.4       | 2.3    | 2.4        | 5.6    |
+| Cubic | A     | `fetch` | 1.03 / 1.61      | 51.1         | 13.9         | 0.5       | 3.3    | 1.9        | 12.2   |
+| Cubic | A     | `track` | 1.23 / 1.60      | 34.3         | 18.8         | 1.2       | 3.8    | 2.6        | 6.6    |
+| Cubic | B     | `fetch` | 1.55 / 2.57      | 83.0         | 11.7         | 0.4       | 2.5    | 1.3        | 13.0   |
+| Cubic | B     | `track` | 2.21 / 2.58      | 54.8         | 20.2         | 1.7       | 4.6    | 9.7        | 9.0    |
+| Cubic | C     | `fetch` | 1.60 / 3.37      | 101.9        | 0.0          | 0.0       | 2.2    | 0.8        | 9.7    |
+| Cubic | C     | `track` | 1.96 / 3.37      | 87.5         | 9.1          | 0.4       | 6.5    | 2.7        | 11.1   |
+| Cubic | D     | `fetch` | 1.48 / 2.00      | 45.7         | 0.0          | 0.0       | 1.7    | 9.7        | 10.1   |
+| Cubic | D     | `track` | 2.14 / 2.00      | 10.0         | 14.8         | 0.6       | 0.8    | 0.7        | 5.1    |
+
+- `track` plays 0.2 to 0.7 Mbps more than `fetch` on every trace, and spends 10 to 40 s less
+  below the best rung, with fewer probes on A, B and D.
+- `track` makes more wrong up-switches than `fetch` on every trace, so the second criterion of
+  4.8 fails for the player. On B it stalls 2 to 3 times as often and rebuffers 10 % of the
+  time. The player goes up on one passing probe, where `fetch` needs three estimates and the
+  phase 3 client held 8 s after a switch.
+- The player also probes on a congested link: unlike the phase 3 client, it does not wait for
+  the queue to clear first. On C under BBR that gives 11 stalls a session.
+- On D, a 3.8 Mbps link, `track` spends 10 to 16 s below the 2 Mbps rung where `fetch`
+  spends 46 to 51, and then goes up onto 4 Mbps now and then (above best 4 to 15 s).
+- The Cubic D `fetch` rebuffer of 9.7 % is one repetition that stalled for 107 s; the other
+  nine stalled for 0 to 4 s.
+- Midway through the BBR run the publisher's WebTransport session closed with its Chrome still
+  running, and 15 cells failed. The harness now counts a publisher that posts no rates line for
+  15 s as down and restarts it with the relay; the failed cells were rerun.
+
 ### 4.6 Running the tests: on hp, with expctl
 
 The tests run on hp and do not need the Mac. The Mac only deploys, queues runs and reads

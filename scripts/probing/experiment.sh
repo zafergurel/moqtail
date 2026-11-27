@@ -142,6 +142,8 @@ VIDEO_NAMESPACE=probing/video
 CERT_HASH=""
 # The page server and Chrome of the player cell in progress, for cleanup.
 PLAYER_PIDS=""
+# Seconds without a rates line (posted every 5 s) after which the video publisher counts as down
+PUBLISHER_STALE_S=15
 
 OUTPUT_DIR="${OUTPUT_DIR:-$ROOT_DIR/results/probing_$(date +%Y%m%d_%H%M%S)}"
 RUN_ID="$(basename "$OUTPUT_DIR")"
@@ -292,10 +294,14 @@ start_video_publisher() {
 }
 
 ensure_running() {
-  local alive
+  local alive stale=""
+  # A browser publisher whose session died keeps its Chrome running but stops posting its rates
+  if $PLAYER; then
+    stale="[ \$((\$(date +%s) - \$(stat -c %Y $REMOTE_DIR/publish.jsonl 2>/dev/null || echo 0))) -lt $PUBLISHER_STALE_S ] || echo down;"
+  fi
   alive=$(relay "kill -0 \$(cat $REMOTE_DIR/relay.pid 2>/dev/null) 2>/dev/null && echo relay; \
     for pid in $REMOTE_DIR/publisher-*.pid; do kill -0 \$(cat \$pid 2>/dev/null) 2>/dev/null || echo down; done; \
-    ls $REMOTE_DIR/publisher-*.pid >/dev/null 2>&1 || echo down; true")
+    ls $REMOTE_DIR/publisher-*.pid >/dev/null 2>&1 || echo down; $stale true")
   if ! grep -q relay <<<"$alive"; then
     log "The relay is down; restarting it"
     start_relay "$CURRENT_CC"
