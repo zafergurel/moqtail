@@ -497,6 +497,23 @@ offload off: 80 cells, none failed; relay and client byte counts matched in all 
 - A greedy probe with room to spare raised live p95 by 227 to 630 ms, with up to 36 live gaps
   over 5 probes (BBR at 100 ms after 2 s of playback).
 
+**Phase 0 results, BBR version 3 (2026-11-28).** Runs `20261128_075728_p0v3-*` on branch
+`feat/relay-bbr3`, which adds `congestion_control: bbr3` on a backport of quinn's BBRv3
+(quinn-rs/quinn#2481) to quinn-proto 0.11, kept on the `bbr3-0.11` branch of a fork. Same
+cells as the rerun: 40 cells, none failed. Scored with `summarize.py`.
+
+- On a 4 Mbps link with 1 Mbps live, a 1 Mbps probe arrived at 1.01 Mbps, raised its own delay
+  by 43 ms and live p95 by 9 ms. A 6 Mbps probe arrived at 2.84 Mbps, raised its own delay by
+  933 ms and live p95 by 144 ms, with no live gaps (BBR 571 ms and 18 gaps, Cubic 811 ms and
+  14). The WebRTC and Completion rules judged all 10 probes right.
+- The ramp is slower than BBR's and does not improve with playback. To 16 Mbps at 100 ms it took
+  600 ms after 2 s of playback and 720 ms after 30 s (BBR 600 and 400); at 300 ms, 1,560 and
+  1,520 ms (BBR 1,120 and 600, Cubic 1,400). BBRv3 does not keep its start-up estimate through
+  the application-limited period. It peaked at 18.6 Mbps, against BBR's bursts of up to 53.
+- A greedy probe with room to spare raised live p95 by 5 to 215 ms with no live gaps, against
+  227 to 630 ms and up to 36 gaps under BBR and Cubic. One greedy probe at 300 ms hit its 5 s
+  limit with 93 % of its bytes delivered, so its byte counts differ.
+
 Consequences for phase 1: a paced probe's duration is not bound by the ramp, so the 250 and
 500 ms cells stay. The stepwise candidate P-step loses its reason and is dropped. Greedy
 candidates stay as challengers, but their live cost is now the number to beat. The FETCH
@@ -842,6 +859,76 @@ replace the table above.
 - Against the first run, the shared rule costs `track` 0.1 to 0.6 Mbps and takes its wrong
   up-switches from 0.4 to 2.0 to none.
 
+BBR version 3, `20261128_090309_p4m-bbr3`, same settings and both methods, on branch
+`feat/relay-bbr3`: 80 cells, none failed.
+
+| CC    | Trace | Probe   | Mean / best Mbps | Below best s | Above best s | Switches | Wrong ups | Stalls | Stalled s | Rebuffer % | Probes |
+| ----- | ----- | ------- | ---------------- | ------------ | ------------ | -------- | --------- | ------ | --------- | ---------- | ------ |
+| BBRv3 | A     | `fetch` | 0.98 / 1.60      | 44.9         | 10.4         | 3.3      | 0.2       | 2.6    | 1.8       | 1.8        | 10.5   |
+| BBRv3 | A     | `track` | 1.02 / 1.60      | 48.6         | 19.9         | 1.6      | 0.0       | 1.2    | 0.6       | 0.6        | 8.8    |
+| BBRv3 | B     | `fetch` | 1.62 / 2.57      | 80.7         | 6.1          | 2.5      | 0.3       | 1.8    | 1.8       | 1.5        | 10.6   |
+| BBRv3 | B     | `track` | 1.61 / 2.57      | 81.1         | 11.6         | 1.2      | 0.0       | 2.0    | 1.8       | 1.5        | 7.5    |
+| BBRv3 | C     | `fetch` | 1.53 / 3.37      | 103.2        | 0.0          | 2.4      | 0.0       | 2.6    | 1.3       | 1.0        | 10.6   |
+| BBRv3 | C     | `track` | 1.47 / 3.36      | 105.4        | 0.0          | 0.9      | 0.0       | 1.1    | 0.5       | 0.4        | 9.1    |
+| BBRv3 | D     | `fetch` | 1.72 / 2.00      | 25.8         | 0.0          | 1.6      | 0.0       | 1.4    | 0.7       | 0.6        | 7.4    |
+| BBRv3 | D     | `track` | 1.58 / 2.00      | 39.6         | 0.0          | 0.6      | 0.0       | 0.7    | 0.4       | 0.3        | 6.6    |
+
+- `track` on BBR A, 0.65 Mbps, gets 1.02 under BBRv3, level with `fetch`, with 1.2 stalls
+  against 3.2. Its delay cost to the live track in phase 0 is the likely reason; the session
+  logs were not checked.
+- Both methods gain 0.05 to 0.28 Mbps over BBR on B and C, and lose about 0.1 on D, where
+  `track` spends 40 s below best against 26 for `fetch`: it moves up late, which fits the
+  slower ramp.
+- `track` again makes no wrong up-switch and switches about half as often as `fetch`, and
+  stalls less than `fetch` on A, C and D.
+- One run of 10 repetitions per row, no loss and no competing flow. BBRv3's fairness against
+  Cubic flows is not tested.
+
+Scores over the three runs (2026-11-29). Each session is scored twice. Linear QoE (Yin et al.,
+SIGCOMM 2015, as used by MPC and Pensieve): per 4 s segment, bitrate − |bitrate change| − 4.3 ×
+stall seconds, in Mbps. ITU-T P.1203 mode 0 with the reference code `itu-p1203`, video only,
+PC display, no amendments, giving a MOS from 1 to 5. Its inputs are the rendition timeline in
+media time, each rung's bitrate and resolution (640×360 at 0.5 Mbps, 854×480 at 1, 1280×720 at
+2 to 8; H.264, 24 fps) and each stall's media time and length. Start-up time is not counted.
+P.1203 was fitted to on-demand sessions, so the MOS is read as a ranking.
+
+| Trace | CC    | Linear QoE, `fetch` / `track` | P.1203 MOS, `fetch` / `track` |
+| ----- | ----- | ----------------------------- | ----------------------------- |
+| A     | BBR   | 0.22 / 0.22                   | 2.60 / 2.53                   |
+| A     | Cubic | 0.75 / 0.82                   | 2.91 / 2.98                   |
+| A     | BBRv3 | 0.55 / 0.85                   | 2.93 / 3.18                   |
+| B     | BBR   | 1.16 / 1.13                   | 3.40 / 3.16                   |
+| B     | Cubic | 1.45 / 1.46                   | 3.69 / 3.80                   |
+| B     | BBRv3 | 1.27 / 1.31                   | 3.39 / 3.32                   |
+| C     | BBR   | 0.86 / 1.01                   | 3.32 / 3.18                   |
+| C     | Cubic | 1.23 / 1.65                   | 3.58 / 3.87                   |
+| C     | BBRv3 | 1.27 / 1.37                   | 3.44 / 3.65                   |
+| D     | BBR   | 1.60 / 1.68                   | 4.07 / 4.26                   |
+| D     | Cubic | 1.41 / 1.47                   | 3.72 / 4.09                   |
+| D     | BBRv3 | 1.56 / 1.51                   | 3.83 / 4.10                   |
+
+- Both scores rank the controllers the same way. Mean MOS over the four traces, `fetch` /
+  `track`: Cubic 3.48 / 3.69, BBRv3 3.40 / 3.56, BBR 3.35 / 3.28. BBRv3 beats BBR on A and C
+  under both scores, and BBR leads on D. Session-to-session spread is 0.2 to 0.9, so gaps under
+  about 0.3 may be noise.
+- `track` against `fetch` over all 240 sessions, with p from a permutation test that shuffles
+  the method labels within each trace and controller pair:
+
+| Measure            | `fetch` | `track` | p       |
+| ------------------ | ------- | ------- | ------- |
+| Wrong up-switches  | 11      | 0       | < 0.001 |
+| Up / down switches | 122/161 | 38/98   | < 0.001 |
+| Stalls             | 256     | 188     | 0.001   |
+| Stalled seconds    | 195.6   | 130.7   | < 0.001 |
+| Mean bitrate, Mbps | 1.44    | 1.41    | 0.52    |
+| P.1203 MOS, mean   | 3.41    | 3.51    | 0.16    |
+
+- `track` never switches up wrongly, switches half as often and stalls a third less, at the
+  same bitrate. Its MOS is higher under Cubic (+0.21) and BBRv3 (+0.17) and lower under BBR
+  (−0.06), which is not significant over 10 repetitions per row.
+- Most of `track`'s switches are down: it moved up 38 times in 120 sessions. It is safe partly
+  because it rarely climbs, which fits its longer time below best on D.
+
 ### 4.6 Running the tests: on hp, with expctl
 
 The tests run on hp and do not need the Mac. The Mac only deploys, queues runs and reads
@@ -916,5 +1003,6 @@ starts.
 - The verdict on the client sees object arrivals, not packets, so cluster-style probes of a
   few milliseconds, as WebRTC sends, cannot be judged. 250 ms is the shortest cell for that
   reason.
-- BBR version 3 is not available in the relay's QUIC library, so its behaviour is not
+- BBR version 3 is tested on a backport that upstream has not merged
+  (`feat/relay-bbr3`). Its fairness against competing flows, and runs with loss, are not
   tested.
