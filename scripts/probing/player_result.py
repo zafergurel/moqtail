@@ -22,6 +22,11 @@ A cell reads <cell>.player.jsonl (what play.html logged) and <cell>.link.csv. Th
 rendition playing is the one the player last reported, from the first `playing`
 state on; a rung fits as in trace_result.py. A stall runs from a `stalled` state
 to the next state.
+
+With cross traffic, a rung fits within half the link, the fair share against one
+greedy flow, and <cell>.flows.csv (received bytes of the relay's flow and the cross
+flow, sampled on the subscriber) gives each flow's rate and Jain's fairness index,
+over the session and over the half-second decisions taken while probing.
 """
 
 import argparse
@@ -34,9 +39,11 @@ from trace_result import OVERHEAD, jsonl, steps, value_at
 
 # A session that played for less than this failed.
 MIN_PLAYED_US = 5_000_000
+# play.html logs an ABR decision every half second.
+DECISION_US = 500_000
 
 
-def score(log, link, ladder):
+def score(log, link, ladder, share=1.0):
     started = next((e["at_us"] for e in log if e["event"] == "state" and e["state"] == "playing"), None)
     end = log[-1]["at_us"]
     first = next(e["playing"] for e in log if e["event"] == "decision" and e["at_us"] >= started)
@@ -48,7 +55,7 @@ def score(log, link, ladder):
     link_values = [r for _, r in link]
 
     def fit_at(at):
-        rate = value_at(link_times, link_values, at)
+        rate = value_at(link_times, link_values, at) * share
         return max([b for b in ladder if b * OVERHEAD <= rate], default=ladder[0])
 
     cuts = sorted({started, end, *(t for t in rung_times + link_times if started < t < end)})
@@ -86,6 +93,54 @@ def score(log, link, ladder):
     }
 
 
+def jain(rates):
+    """Jain's fairness index: 1 when every flow gets the same, 1/n when one gets all."""
+    if not any(rates):
+        return None
+    return sum(rates) ** 2 / (len(rates) * sum(r * r for r in rates))
+
+
+def flows(log, samples):
+    """Each flow's rate and Jain's index, over the session and while probing."""
+    started = next(e["at_us"] for e in log if e["event"] == "state" and e["state"] == "playing")
+    end = log[-1]["at_us"]
+    probing = [(e["at_us"], e["at_us"] + DECISION_US) for e in log
+               if e["event"] == "decision" and e.get("probing") and e["at_us"] >= started]
+
+    session = [0.0, 0.0]
+    probe = [0.0, 0.0]
+    session_us = probe_us = 0
+    for (t, *a), (u, *b) in zip(samples, samples[1:]):
+        if not started <= t < end:
+            continue
+        delta = [y - x for x, y in zip(a, b)]
+        session = [s + d for s, d in zip(session, delta)]
+        session_us += u - t
+        if any(p <= t < q for p, q in probing):
+            probe = [s + d for s, d in zip(probe, delta)]
+            probe_us += u - t
+
+    def mbps(total, us):
+        return [8 * x / us for x in total] if us else [None, None]
+
+    relay, cross = mbps(session, session_us)
+    relay_probe, cross_probe = mbps(probe, probe_us)
+    return {
+        "relay_mbps": relay, "cross_mbps": cross, "jain": jain(session),
+        "relay_probe_mbps": relay_probe, "cross_probe_mbps": cross_probe,
+        "jain_probe": jain(probe) if probe_us else None,
+    }
+
+
+def read_flows(path):
+    samples = []
+    for line in path.read_text().splitlines():
+        parts = line.split(",")
+        if len(parts) == 3 and all(x.isdigit() for x in parts):
+            samples.append(tuple(int(x) for x in parts))
+    return samples
+
+
 def cell_main(argv):
     ap = argparse.ArgumentParser()
     ap.add_argument("cell")
@@ -94,6 +149,7 @@ def cell_main(argv):
     for name in ("delay", "queue", "rep"):
         ap.add_argument(f"--{name}", type=int, required=True)
     ap.add_argument("--loss", type=float, required=True)
+    ap.add_argument("--cross", default="none")
     ap.add_argument("--last-try", action="store_true")
     a = ap.parse_args(argv)
 
@@ -101,7 +157,7 @@ def cell_main(argv):
     ladder = [int(b) for b in a.ladder.split(",")]
     result = {
         "cell": cell.name, "cc": a.cc, "trace": a.trace, "delay_ms": a.delay,
-        "queue_ms": a.queue, "loss_pct": a.loss, "method": a.method, "rep": a.rep,
+        "queue_ms": a.queue, "loss_pct": a.loss, "method": a.method, "rep": a.rep, "cross": a.cross,
     }
 
     log = sorted(jsonl(Path(f"{cell}.player.jsonl")), key=lambda e: e["at_us"])
@@ -119,13 +175,17 @@ def cell_main(argv):
         problem = "ABR made no decision"
     elif not link:
         problem = "the trace left no link steps"
+    elif a.cross != "none" and len(read_flows(Path(f"{cell}.flows.csv"))) < 2:
+        problem = "no flow samples"
     if problem:
         if not a.last_try:
             print(f"{cell.name}: {problem}", file=sys.stderr)
             return 1
         result["failed"] = problem
     else:
-        result.update(score(log, link, ladder))
+        result.update(score(log, link, ladder, share=0.5 if a.cross != "none" else 1.0))
+        if a.cross != "none":
+            result.update(flows(log, read_flows(Path(f"{cell}.flows.csv"))))
 
     Path(f"{cell}.json").write_text(json.dumps(result, indent=2) + "\n")
     return 0
@@ -135,22 +195,30 @@ def summarize(results):
     cells = [json.loads(p.read_text()) for p in sorted(results.glob("*_rep*.json"))]
     groups = defaultdict(list)
     for c in cells:
-        key = (c["cc"], c["trace"], c["delay_ms"], c["queue_ms"], c["loss_pct"], c["method"])
+        key = (c["cc"], c.get("cross", "none"), c["trace"], c["delay_ms"], c["queue_ms"], c["loss_pct"], c["method"])
         groups[key].append(c)
 
     failed = sum(1 for c in cells if "failed" in c)
     print(f"# Player run {results.name}\n")
     print(f"{len(cells)} cells measured, {failed} failed.\n")
     print("Means over the repetitions. Best: the mean bitrate of always playing the highest")
-    print("rung that fits. Below / above: seconds on a lower / higher rung than that.\n")
+    print("rung that fits. Below / above: seconds on a lower / higher rung than that.")
+    print("With cross traffic a rung fits within half the link; Jain: fairness of the relay's")
+    print("flow and the cross flow, over the session and while probing.\n")
     columns = ["mean_bps", "best_bps", "below_s", "above_s", "switches", "wrong_up_switches",
-               "stalls", "stalled_s", "rebuffer_ratio", "probes", "mean_buffer_s"]
-    print("| cc | trace | RTT ms | queue ms | loss % | method | n | mean Mbps | best Mbps | below s | above s "
-          "| switches | wrong ups | stalls | stalled s | rebuffer % | probes | buffer s |")
-    print("|" + "---|" * 18)
+               "stalls", "stalled_s", "rebuffer_ratio", "probes", "mean_buffer_s",
+               "relay_mbps", "cross_mbps", "jain", "cross_probe_mbps", "jain_probe"]
+    print("| cc | cross | trace | RTT ms | queue ms | loss % | method | n | mean Mbps | best Mbps | below s "
+          "| above s | switches | wrong ups | stalls | stalled s | rebuffer % | probes | buffer s "
+          "| relay Mbps | cross Mbps | Jain | cross Mbps probing | Jain probing |")
+    print("|" + "---|" * 24)
     for key, group in sorted(groups.items()):
         ok = [c for c in group if "failed" not in c]
-        means = {col: (sum(c[col] for c in ok if c[col] is not None) / len(ok) if ok else None) for col in columns}
+        def mean(col):
+            values = [c[col] for c in ok if c.get(col) is not None]
+            return sum(values) / len(values) if values else None
+
+        means = {col: mean(col) for col in columns}
 
         def show(col, scale=1.0, digits=1):
             value = means[col]
@@ -159,7 +227,9 @@ def summarize(results):
         print(f"| {' | '.join(str(k) for k in key)} | {len(ok)} | {show('mean_bps', 1e-6, 2)} "
               f"| {show('best_bps', 1e-6, 2)} | {show('below_s')} | {show('above_s')} | {show('switches')} "
               f"| {show('wrong_up_switches')} | {show('stalls')} | {show('stalled_s')} "
-              f"| {show('rebuffer_ratio', 100)} | {show('probes')} | {show('mean_buffer_s', 1, 2)} |")
+              f"| {show('rebuffer_ratio', 100)} | {show('probes')} | {show('mean_buffer_s', 1, 2)} "
+              f"| {show('relay_mbps', 1, 2)} | {show('cross_mbps', 1, 2)} | {show('jain', 1, 2)} "
+              f"| {show('cross_probe_mbps', 1, 2)} | {show('jain_probe', 1, 2)} |")
 
 
 def self_test():
@@ -181,6 +251,20 @@ def self_test():
     assert s["up_switches"] == 2 and s["wrong_up_switches"] == 1, s
     assert s["stalls"] == 1 and s["stalled_s"] == 1 and s["rebuffer_ratio"] == 0.1, s
     assert s["probes"] == 1 and s["mean_buffer_s"] == 0.5, s
+    assert score(log, [(0, 4.2), (6_000_000, 6)], ladder, share=0.5)["below_s"] == 2
+
+    assert jain([2, 2]) == 1 and jain([4, 0]) == 0.5 and jain([0, 0]) is None
+    probe_log = log[:2] + [
+        {"at_us": 2_000_000, "event": "decision", "probing": True},
+        {"at_us": 3_000_000, "event": "decision", "probing": False},
+        {"at_us": 4_000_000, "event": "state", "state": "playing"},
+    ]
+    # One sample a second: 1 MB/s relay and 1 MB/s cross, but all cross while probing.
+    samples = [(t * 1_000_000, t * 125_000, t * 125_000) for t in range(5)]
+    samples[3] = (3_000_000, 250_000, 500_000)
+    f = flows(probe_log, samples)
+    assert f["relay_mbps"] == 1 and f["cross_mbps"] == 1 and f["jain"] == 1, f
+    assert f["relay_probe_mbps"] == 0 and f["cross_probe_mbps"] == 2 and f["jain_probe"] == 0.5, f
 
 
 if __name__ == "__main__":
