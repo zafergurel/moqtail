@@ -38,8 +38,9 @@
 #   --next <bps>        Bitrate the probe decides about, for scoring (default 4000000)
 #   --fps <n>           Objects per second of the live track (default 30)
 #   --warmup <s>        Seconds of live playback before the probe (default 5)
-#   --cross <kind>      Competing traffic through the same shaped link: none, or tcp
-#                       for one long Cubic flow from the relay host (default none)
+#   --cross <kind>      Competing traffic through the same shaped link, one long flow
+#                       from the relay host: none, tcp (Cubic, iperf3) or quic-bbr3
+#                       (BBRv3, quinn's perf tool from PERF) (default none)
 #   --traces <list>     Link traces A, B, C or D (see trace_steps); replaces --rates
 #                       and --probes
 #   --methods <list>    How the client goes up the ladder: none and/or paced for the
@@ -57,6 +58,9 @@
 # Lists are comma-separated. Configuration is read from scripts/.env:
 #   RELAY_SSH       user@ip of the relay host; the IP is also where tc points from
 #   RELAY_PROJECT   the probing checkout on the relay host
+#   PERF            quinn's perf tool, at the same path on both hosts, for
+#                   --cross quic-bbr3
+#                   (default ~/projects/quinn-bbr3/target/release/quinn-perf)
 
 set -euo pipefail
 
@@ -92,7 +96,7 @@ while [ $# -gt 0 ]; do
     --build) BUILD=true; shift ;;
     --output) OUTPUT_DIR="$2"; shift 2 ;;
     --resume) RESUME=true; shift ;;
-    --help|-h) sed -n '16,62p' "$0"; exit 0 ;;
+    --help|-h) sed -n '16,65p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -116,7 +120,7 @@ if [[ ",$METHODS," =~ ,(fetch|track), ]]; then
   PLAYER=true
 fi
 [ -n "$PROBES" ] || die "--probes is required"
-[[ "$CROSS" =~ ^(none|tcp)$ ]] || die "--cross is none or tcp"
+[[ "$CROSS" =~ ^(none|tcp|quic-bbr3)$ ]] || die "--cross is none, tcp or quic-bbr3"
 for name in ${PROBES//,/ }; do
   [[ "$name" =~ ^[a-z0-9-]+$ ]] || die "probe name '$name' is not a track name this script handles"
 done
@@ -131,8 +135,10 @@ TC_MARK=42
 NAMESPACE=probing
 REMOTE_DIR=/tmp/moqtail-probing
 LOCK="$REMOTE_DIR.lock"
-# The iperf3 server on the relay host sends the cross-traffic flow from this port.
+# The cross-traffic flow comes from this port on the relay host: iperf3's over TCP,
+# perf's over UDP.
 CROSS_PORT=5299
+PERF="${PERF:-$HOME/projects/quinn-bbr3/target/release/quinn-perf}"
 # The harness pages' servers, each on its own host's localhost.
 PUBLISH_PAGE_PORT=8090
 PLAY_PAGE_PORT=8091
@@ -315,7 +321,7 @@ ensure_running() {
     start_publisher
   fi
 
-  if [ "$CROSS" = tcp ] && { [ -z "$CROSS_PID" ] || ! kill -0 "$CROSS_PID" 2>/dev/null; }; then
+  if [ "$CROSS" != none ] && { [ -z "$CROSS_PID" ] || ! kill -0 "$CROSS_PID" 2>/dev/null; }; then
     start_cross
   fi
 }
@@ -325,21 +331,33 @@ ensure_running() {
 CROSS_PID=""
 OFFLOAD_SAVED=""
 
-# One long TCP flow from the relay host to this machine (iperf3 in reverse), marked
-# into the same tc class as the relay's traffic so both share the queue.
+# One long flow from the relay host to this machine, marked into the same tc class as
+# the relay's traffic so both share the queue: Cubic over TCP (iperf3 in reverse) or
+# BBRv3 over QUIC (perf, which downloads from its server).
 setup_cross() {
-  local iface
+  local iface proto
   iface=$(relay "ip route get $SUBSCRIBER_IP" | awk '{for(i=1;i<=NF;i++) if ($i=="dev") {print $(i+1); exit}}')
   # TCP hands tc 64 kB segmentation buffers, which the queue limit in packets cannot
-  # bound; off for the run, restored by cleanup.
+  # bound; off for the run, restored by cleanup. perf turns off its own UDP offload.
   OFFLOAD_SAVED="$iface $(relay "ethtool -k $iface" | awk '/^tcp-segmentation-offload:/{t=$2} /^generic-segmentation-offload:/{g=$2} END{print t, g}')"
-  log "Cross traffic: one TCP flow on port $CROSS_PORT; tso and gso off on $iface (were: ${OFFLOAD_SAVED#* })"
+  log "Cross traffic: one $CROSS flow from port $CROSS_PORT; tso and gso off on $iface (were: ${OFFLOAD_SAVED#* })"
   relay "sudo ethtool -K $iface tso off gso off" || die "ethtool failed on the relay host"
-  relay "sudo iptables -t mangle -C OUTPUT -p tcp --sport $CROSS_PORT -d $SUBSCRIBER_IP -j MARK --set-mark $TC_MARK 2>/dev/null \
-    || sudo iptables -t mangle -A OUTPUT -p tcp --sport $CROSS_PORT -d $SUBSCRIBER_IP -j MARK --set-mark $TC_MARK" \
+  proto=tcp
+  if [ "$CROSS" = quic-bbr3 ]; then
+    proto=udp
+  fi
+  relay "sudo iptables -t mangle -C OUTPUT -p $proto --sport $CROSS_PORT -d $SUBSCRIBER_IP -j MARK --set-mark $TC_MARK 2>/dev/null \
+    || sudo iptables -t mangle -A OUTPUT -p $proto --sport $CROSS_PORT -d $SUBSCRIBER_IP -j MARK --set-mark $TC_MARK" \
     || die "iptables failed on the relay host"
-  relay "mkdir -p $REMOTE_DIR; iperf3 -s -p $CROSS_PORT -D -I $REMOTE_DIR/iperf.pid --logfile $REMOTE_DIR/iperf.log" \
-    || die "iperf3 server did not start on the relay host"
+  relay "mkdir -p $REMOTE_DIR"
+  if [ "$CROSS" = tcp ]; then
+    relay "iperf3 -s -p $CROSS_PORT -D -I $REMOTE_DIR/iperf.pid --logfile $REMOTE_DIR/iperf.log" \
+      || die "iperf3 server did not start on the relay host"
+  else
+    relay "nohup $PERF server --listen 0.0.0.0:$CROSS_PORT --congestion bbr3 --no-gso > $REMOTE_DIR/perf.log 2>&1 < /dev/null & echo \$! > $REMOTE_DIR/perf.pid" \
+      || die "perf server did not start on the relay host"
+  fi
+  setup_flow_counters "$proto"
   sleep 1
 }
 
@@ -347,10 +365,43 @@ start_cross() {
   if [ -n "$CROSS_PID" ]; then
     log "The cross-traffic flow is down; restarting it"
   fi
-  iperf3 -c "$RELAY_IP" -p "$CROSS_PORT" -B "$SUBSCRIBER_IP" -R -C cubic -t 86400 -i 10 \
-    > "$OUTPUT_DIR/cross.log" 2>&1 &
+  if [ "$CROSS" = tcp ]; then
+    iperf3 -c "$RELAY_IP" -p "$CROSS_PORT" -B "$SUBSCRIBER_IP" -R -C cubic -t 86400 -i 10 \
+      > "$OUTPUT_DIR/cross.log" 2>&1 &
+  else
+    "$PERF" client "$RELAY_IP:$CROSS_PORT" --local-addr "$SUBSCRIBER_IP:0" \
+      --download-size 1G --upload-size 0 --duration 86400 --interval 10 \
+      > "$OUTPUT_DIR/cross.log" 2>&1 &
+  fi
   CROSS_PID=$!
   sleep 5
+}
+
+# Byte counters on this host for the relay's flow and the cross-traffic flow, in a
+# chain of their own, read by sample_flows.
+setup_flow_counters() {
+  local proto=$1
+  sudo -n iptables -t mangle -N PROBING_FLOWS 2>/dev/null || sudo -n iptables -t mangle -F PROBING_FLOWS \
+    || die "iptables needs passwordless sudo on this host"
+  sudo -n iptables -t mangle -A PROBING_FLOWS -p udp --sport "$PORT"
+  sudo -n iptables -t mangle -A PROBING_FLOWS -p "$proto" --sport "$CROSS_PORT"
+  sudo -n iptables -t mangle -C PREROUTING -s "$RELAY_IP" -j PROBING_FLOWS 2>/dev/null \
+    || sudo -n iptables -t mangle -A PREROUTING -s "$RELAY_IP" -j PROBING_FLOWS
+}
+
+teardown_flow_counters() {
+  sudo -n iptables -t mangle -D PREROUTING -s "$RELAY_IP" -j PROBING_FLOWS 2>/dev/null || true
+  sudo -n iptables -t mangle -F PROBING_FLOWS 2>/dev/null || true
+  sudo -n iptables -t mangle -X PROBING_FLOWS 2>/dev/null || true
+}
+
+# Prints "<time>,<relay bytes>,<cross bytes>" every 200 ms: the bytes received so far
+# from each flow, by this host's clock.
+sample_flows() {
+  while true; do
+    echo "$(date +%s%6N),$(sudo -n iptables -t mangle -L PROBING_FLOWS -v -x -n | awk 'NR > 2 {printf "%s%s", sep, $2; sep = ","}')"
+    sleep 0.2
+  done
 }
 
 teardown_cross() {
@@ -358,8 +409,9 @@ teardown_cross() {
     kill "$CROSS_PID" 2>/dev/null || true
   fi
   CROSS_PID=""
-  relay "[ -f $REMOTE_DIR/iperf.pid ] && kill \$(cat $REMOTE_DIR/iperf.pid) 2>/dev/null; rm -f $REMOTE_DIR/iperf.pid; \
-    sudo iptables -t mangle -D OUTPUT -p tcp --sport $CROSS_PORT -d $SUBSCRIBER_IP -j MARK --set-mark $TC_MARK 2>/dev/null; true"
+  relay "for f in $REMOTE_DIR/iperf.pid $REMOTE_DIR/perf.pid; do [ -f \$f ] && kill \$(cat \$f) 2>/dev/null; rm -f \$f; done; \
+    for proto in tcp udp; do sudo iptables -t mangle -D OUTPUT -p \$proto --sport $CROSS_PORT -d $SUBSCRIBER_IP -j MARK --set-mark $TC_MARK 2>/dev/null; done; true"
+  teardown_flow_counters
   if [ -n "$OFFLOAD_SAVED" ]; then
     read -r iface tso gso <<<"$OFFLOAD_SAVED"
     relay "sudo ethtool -K $iface tso $tso gso $gso" || log "could not restore tso/gso on $iface: set tso $tso gso $gso"
@@ -476,23 +528,28 @@ run_player_cell() {
   sleep 1
   play_trace "$trace" "$delay" "$queue" "$loss" > "$out.link.csv" &
   local trace_pid=$!
+  local flows_pid=""
+  if [ "$CROSS" != none ]; then
+    sample_flows > "$out.flows.csv" &
+    flows_pid=$!
+  fi
   google-chrome --headless=new --user-data-dir="$OUTPUT_DIR/.chrome" --no-first-run \
     --autoplay-policy=no-user-gesture-required \
     "http://127.0.0.1:$PLAY_PAGE_PORT/play.html?source=$source&certHash=$CERT_HASH&probe=$method" \
     > "$out.chrome.log" 2>&1 < /dev/null &
   local chrome_pid=$!
-  PLAYER_PIDS="$serve_pid $chrome_pid"
+  PLAYER_PIDS="$serve_pid $chrome_pid $flows_pid"
 
   wait "$trace_pid" || log "the trace exited with $?"
   # The page posts its log once a second
   sleep 2
-  kill "$chrome_pid" "$serve_pid" 2>/dev/null || true
-  wait "$chrome_pid" "$serve_pid" 2>/dev/null || true
+  kill "$chrome_pid" "$serve_pid" $flows_pid 2>/dev/null || true
+  wait "$chrome_pid" "$serve_pid" $flows_pid 2>/dev/null || true
   PLAYER_PIDS=""
   rm -rf "$OUTPUT_DIR/.chrome"
 
   python3 "$SCRIPT_DIR/player_result.py" "$out" --cc "$cc" --trace "$trace" --delay "$delay" \
-    --queue "$queue" --loss "$loss" --method "$method" --rep "$rep" --ladder "$LADDER" $last_try
+    --queue "$queue" --loss "$loss" --method "$method" --rep "$rep" --ladder "$LADDER" --cross "$CROSS" $last_try
 }
 
 run_cell() {
@@ -559,7 +616,7 @@ TOTAL=$(( ${#CCS[@]} * ${#RATE_LIST[@]} * ${#DELAY_LIST[@]} * ${#QUEUE_LIST[@]} 
 log "Run $RUN_ID: subscriber $SUBSCRIBER_IP on $SUBSCRIBER_IFACE, relay $RELAY_IP"
 log "Total runs: $TOTAL"
 write_metadata
-if [ "$CROSS" = tcp ]; then
+if [ "$CROSS" != none ]; then
   setup_cross
 fi
 
