@@ -929,6 +929,73 @@ P.1203 was fitted to on-demand sessions, so the MOS is read as a ranking.
 - Most of `track`'s switches are down: it moved up 38 times in 120 sessions. It is safe partly
   because it rarely climbs, which fits its longer time below best on D.
 
+The controllers against each other, by the same permutation test with the controller labels
+shuffled within each trace and method (80 sessions per controller). Each figure is the second
+controller minus the first, per session.
+
+| Comparison    | MOS             | Mean bitrate, Mbps | Stalled s         | Switches       |
+| ------------- | --------------- | ------------------ | ----------------- | -------------- |
+| Cubic − BBR   | +0.27 (p 0.003) | +0.14 (p 0.01)     | −0.93 (p < 0.001) | −0.45 (p 0.02) |
+| BBRv3 − BBR   | +0.17 (p 0.06)  | +0.10 (p 0.05)     | −0.83 (p < 0.001) | −0.20 (p 0.33) |
+| Cubic − BBRv3 | +0.10 (p 0.29)  | +0.05 (p 0.42)     | −0.11 (p 0.44)    | −0.25 (p 0.18) |
+
+- Cubic beats BBR on every measure but wrong up-switches, where neither leads. BBR's bursts
+  (up to 53 Mbps on a 20 Mbps link in phase 0) fill the queue; the player reads the delay as
+  congestion, switches down and stalls.
+- BBRv3 removes most of BBR's stall time and is level with Cubic in the player. The two differ
+  in what a probe costs the live track: a 6 Mbps probe on a 4 Mbps link raised live p95 by
+  811 ms under Cubic and 144 ms under BBRv3 (phase 0).
+- The relay's example config sets `congestion_control: bbr`, the worst of the three here. Every
+  run had one flow on the link and no loss, Cubic's best case: a run with loss and a competing
+  flow comes before changing the default.
+
+**Phase 5: competing flows.** The phase 4 player on traces A–D, 100 ms round trip, 300 ms
+queue, no loss, with a bulk download from the relay host to hp sharing the shaped link for the
+whole session. `experiment.sh --cross tcp|quic-bbr3` picks the competitor: iperf3 with Cubic
+(`-R -C cubic`), or `quinn-perf` from the BBRv3 backport with `--congestion bbr3` and the
+`--no-gso` flag added on a local branch (`perf-no-gso`). An iptables mangle chain on hp counts
+the relay's and the competitor's bytes, sampled every 0.2 s into `<cell>.flows.csv`. With a
+competitor, a rung counts as fitting when it fits half the link. The relay runs Cubic or
+BBRv3, 10 repetitions per trace, controller and method: 160 sessions per competitor, 11.1 h
+in all (2026-11-30). The phase 4 Cubic and BBRv3 runs are the no-competitor baseline.
+
+Means per session over both relay controllers, 80 sessions per row; wrong up-switches summed.
+
+| Competitor  | Method  | MOS  | Mbps | Stalled s | Switches | Wrong ups |
+| ----------- | ------- | ---- | ---- | --------- | -------- | --------- |
+| None        | `fetch` | 3.44 | 1.47 | 1.3       | 2.2      | 9         |
+| None        | `track` | 3.62 | 1.46 | 0.8       | 1.0      | 0         |
+| QUIC, BBRv3 | `fetch` | 2.10 | 0.62 | 5.1       | 2.2      | 10        |
+| QUIC, BBRv3 | `track` | 2.09 | 0.59 | 4.0       | 1.1      | 0         |
+| TCP, Cubic  | `fetch` | 1.65 | 0.57 | 14.6      | 1.4      | 2         |
+| TCP, Cubic  | `track` | 1.67 | 0.57 | 13.6      | 1.0      | 0         |
+
+`track` − `fetch` per session, p from the permutation test with the method labels shuffled
+within each trace and relay controller. Jain's index is (Σx)² / (n·Σx²) over the relay's and
+the competitor's rates, measured over the decisions that ran a probe.
+
+| Measure                        | Against QUIC, BBRv3 | Against TCP, Cubic |
+| ------------------------------ | ------------------- | ------------------ |
+| Switches                       | −1.04 (p < 0.001)   | −0.41 (p < 0.001)  |
+| Wrong up-switches              | −0.12 (p < 0.001)   | −0.03 (p 0.51)     |
+| Stalled s                      | −1.10 (p < 0.001)   | −1.06 (p 0.16)     |
+| Mean bitrate, Mbps             | −0.03 (p 0.09)      | 0.00 (p 0.95)      |
+| P.1203 MOS                     | 0.00 (p 0.96)       | +0.02 (p 0.50)     |
+| Competitor while probing, Mbps | −0.49 (p < 0.001)   | −0.87 (p < 0.001)  |
+| Jain while probing             | +0.05 (p < 0.001)   | +0.03 (p 0.008)    |
+
+- A competitor costs the player 1.3 to 2.0 MOS points with either method. The player plays
+  about 0.6 Mbps, near the lowest rung, where half the link would carry 0.8 to 1.7 Mbps. The
+  competitor takes about 3 Mbps; Jain over the session is 0.70 to 0.76.
+- The relay sends only what the player plays, so its share is the player's choice, not what
+  its controller could win. A Cubic and a BBRv3 relay get the same share against both
+  competitors (0.62 to 0.76 Mbps). Whether the probe or the switching rule keeps the player
+  down, under the standing queue the competitor builds, is not checked.
+- `track` keeps its lead in switches and wrong up-switches, and against QUIC BBRv3 in stalls.
+  The MOS is level: the competitor sets the score.
+- While a `track` probe runs, the competitor's rate is lower and Jain is higher than during a
+  `fetch` probe. Why the competitor gains more during a `fetch` probe is not checked.
+
 ### 4.6 Running the tests: on hp, with expctl
 
 The tests run on hp and do not need the Mac. The Mac only deploys, queues runs and reads
@@ -1004,5 +1071,6 @@ starts.
   few milliseconds, as WebRTC sends, cannot be judged. 250 ms is the shortest cell for that
   reason.
 - BBR version 3 is tested on a backport that upstream has not merged
-  (`feat/relay-bbr3`). Its fairness against competing flows, and runs with loss, are not
-  tested.
+  (`feat/relay-bbr3`). Runs with loss are not tested.
+- Against a competing flow the player stays near the lowest rung with either probe method
+  (phase 5); whether the probe verdict or the switching rule holds it down is not checked.
