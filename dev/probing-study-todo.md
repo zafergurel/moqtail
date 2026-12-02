@@ -42,7 +42,7 @@ when done. Plans: `dev/probing-plan.md` (part 1), `dev/probing-study-2-plan.md` 
 
 ## Pilot code: commit
 
-- [ ] Commit the pilot code on `feat/probe-tracks` (push to `zafergurel`): the `spread` field on
+- [x] Commit the pilot code on `feat/probe-tracks` (push to `zafergurel`): the `spread` field on
       `DataObjectEvent` (`data_stream.ts`, `data_event.ts`), `swma.ts`, `swma.check.ts`,
       `play.ts`, `experiment.sh` (`swma`, `swma-probe`, `--trace-reference`).
 - [ ] `spread` is public API: run `npm run docs:build` and check the generated reference.
