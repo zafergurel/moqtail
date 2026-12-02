@@ -521,7 +521,10 @@ baseline F needs a FETCH probe in the Rust client, which does not exist yet; pha
 without it and F moves to phase 4, where the player provides it.
 
 **Phase 1: the 1 → 4 Mbps decision.** The client plays 1 Mbps and probes. No switch happens;
-only the verdict is scored.
+only the verdict is scored. A player usually steps up one rung (1 → 2). Phase 1 starts with the
+two-rung jump as the stress case: the probe is three times the playing rate, which shows the
+sender's ramp and the gap between greedy and paced probes most clearly. A second run repeats it
+for 1 → 2.
 
 Candidates:
 
@@ -589,6 +592,32 @@ failed; 100 ms round trip, 300 ms queue, no loss.
   absorb a 0.4 Mbps overload.
 
 All of it holds for one path with no competing traffic.
+
+**Phase 1 at the one-rung step: 1 → 2 Mbps (runs `p1c-bbr` and `p1c-cubic`, 2026-12-01).** The
+same matrix scaled to a 1 Mbps gap: P-gap `r1000000`, P-0.9 `r1220000`, P-0.85 `r1350000`, P-video
+`f30-g30-k5-r1000000` at 250, 500, 1000 and 2000 ms; greedy `b31250-d250`, `b62500-d500`,
+`b125000-d1000`, `b250000-d2000`, `b500000-d4000` (at 1 → 2 the gap and the segment sizes mostly
+coincide); links 1.4, 1.8, 2.0, 2.36, 3.0 and 6.0 Mbps in the same roles as phase 1's. 1,260 cells
+each, none failed.
+
+| P-gap, ratio 0.95: wrong of 60 | 1 → 2 `bbr` | 1 → 2 `cubic` | 1 → 4 `bbr` | 1 → 4 `cubic` |
+| ------------------------------ | ----------- | ------------- | ----------- | ------------- |
+| 250 ms                         | 3           | 3             | 0           | 21            |
+| 500 ms                         | 3           | 0             | 0           | 8             |
+| 1000 ms                        | 0           | 0             | 0           | 7             |
+
+- P-gap at 1 s with ratio 0.95 is right on every 1 → 2 probe under both controllers, the exact
+  2.0 Mbps link included. At 1 → 4 under `cubic` it misses 7 of 10 on the exact link, saying "no
+  fit" where N only just fits. **The winner holds for both steps: P-gap at 1 s, ratio 0.95.**
+- The 500 ms probe under `bbr` says "fits" on 3 of 10 probes at 1.8 Mbps, as phase 2 found.
+- The ratio is confirmed independently. At WebRTC's 0.9, P-gap says "fits" on the 1.8 Mbps link
+  on 9, 10 and 10 of 10 probes at 250, 500 and 1000 ms under `bbr`, and 4, 9 and 6 under `cubic`.
+  At 1 → 4 the 1 s probe made no such error at 0.9.
+- The 1 s probe costs less at 1 → 2: a live p95 rise of 90 ms (`bbr`) and 95 ms (`cubic`) on
+  1.8 Mbps, against 134 and 167 ms on 3.6 Mbps at 1 → 4.
+- The other candidates behave as at 1 → 4. Margins say "no fit" on all 10 probes on the exact
+  link and cost up to 5 times more. P-video is wrong on most probes at 250 and 500 ms. Greedy
+  probes of 250 and 500 ms say "fits" on 1.8 Mbps on 49 of 50 probes: they measure the cwnd.
 
 **Phase 2: does it generalize.** The top two candidates and F only.
 
