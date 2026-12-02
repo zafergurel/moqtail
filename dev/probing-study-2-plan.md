@@ -1,0 +1,269 @@
+# Probe tracks study, part 2
+
+Part 1 (`dev/probing-plan.md`, tag `probing-study-1` on `zafergurel/moqtail`) showed that track
+probes judge a switch correctly and that, in the browser player, they do as well as FETCH probes
+on quality and better on switches. Part 2 asks what they cost the relay, and whether gating
+up-switches on a probe improves established ABR rules, and under which conditions.
+
+Part 2 uses track probes only. FETCH probes are not run again; part 1's numbers stand for them.
+
+To avoid confusion with part 1's phases 0 to 5, part 2's experiments are named A and B.
+
+## Questions
+
+| ID  | Question                                                                                                                                                                                                                   |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A   | What do probes cost the relay in CPU, memory and NIC load? How does the cost grow when many viewers probe at once?                                                                                                         |
+| B   | For the dash.js default, LoL+ and SWMA, how do switches and MOS change when every up-switch needs a passing track probe? Under which conditions do probes help, and where don't they (low ladder, loss, a competing flow)? |
+
+## What part 2 starts from
+
+Checked against the source on 2026-12-02.
+
+**Relay probe limits** (`apps/relay/relay.example.yaml`, `probe:`):
+
+| Scope       | Keys and defaults                                                                                            |
+| ----------- | ------------------------------------------------------------------------------------------------------------ |
+| One probe   | `max_duration` 5 s, `max_bytes` 10 MB, `max_rate` 50 Mbps, `max_object_size` 1 MiB, `max_object_rate` 1000/s |
+| One session | `session_concurrent` 1, `session_min_gap` 1 s, `session_bytes_per_minute` 50 MB                              |
+| The relay   | `relay_concurrent` 64, `relay_total_rate` 500 Mbps                                                           |
+
+**The player's ABR** (`libs/moqtail-ts/src/player/plugins/abr`). `abr()` is a small neural network
+that picks Down, Stay, Up or Probe every 500 ms; hand-written rules decide which actions are
+legal. With `probe: 'track'` a probe subscribes to `.session/.probe/d1000-r<rate>` at priority
+255, where the rate fills the link up to the next bitrate over a 0.9 margin, and passes at 0.95 of
+that rate. The live buffer (`liveBuffer()`) holds a 1 s target latency by default.
+
+Any plugin can supply its own controller: `definePlugin` and the `AbrController` interface
+(`attach`, `detach`) are public, and the player takes the first `abr-controller` feature. So new
+ABR rules can live in the harness player (`scripts/probing/player`) without changing the
+library's API.
+
+**SWMA**, as implemented in the moq-vs-dash demo
+(`~/development/moq-vs-dash/repos/demo/src/lib`):
+
+- A sample is the throughput of one object as it arrives (`TPEstimator`), smoothed by a sliding
+  window of the last 2 samples with outliers beyond 2 standard deviations dropped (`SWMA`).
+- Up: the estimate exceeds 2.3 times the current bitrate on 3 events within 5 s. It goes to the
+  highest rendition whose bitrate times 2.3 is within the estimate.
+- Down: the estimate is under 1.5 times the current bitrate on 3 events within 5 s. It goes to
+  the highest rendition whose bitrate times 1.5 is within the estimate.
+- Congestion: 5 skipped groups within 5 s on the current track send it to the lowest rendition
+  and reset the estimate.
+- 15 s cool-off after a switch or a congestion event; ABR starts 5 s after the first estimate.
+
+**dash.js** v5.3.0 (`src/core/Settings.js`, `src/streaming/controllers/AbrController.js`):
+
+- Active by default: ThroughputRule, BolaRule, InsufficientBufferRule (safety 0.7),
+  SwitchHistoryRule and AbandonRequestsRule. DroppedFramesRule, L2A and LoL+ are off.
+- Throughput: EWMA with a fast half-life of 3 s and a slow one of 8 s, the lower of the two,
+  times a safety factor of 0.9.
+- The default strategy is dynamic: it uses BOLA once the buffer reaches `hybridSwitchBufferTime`
+  (12 s) and goes back to throughput below half of it (6 s). With a live buffer of 1 to 4 s it
+  never reaches BOLA, so the dash.js default is, in effect, the throughput rule with the buffer
+  and switch-history rules. BOLA is not tested.
+
+**Hosts.**
+
+| Host                         | CPU                           | Memory | NIC   |
+| ---------------------------- | ----------------------------- | ------ | ----- |
+| Relay and publisher (ubuntu) | i7-8750H, 6 cores, 12 threads | 32 GB  | 1 GbE |
+| Client (hp)                  | i5-1035G1, 4 cores, 8 threads | 8 GB   | 1 GbE |
+
+The relay host has `pidstat`, `mpstat`, `sar` and `perf`. The client host has `perf`. The user's
+desktop Chrome runs on the relay host and adds CPU noise.
+
+## A: relay cost
+
+### A1: cost of one probe
+
+One session plays one rendition and probes on a schedule. Compare the relay's CPU per second of
+probe with its CPU per second of serving the same bytes as media to a second subscriber.
+
+| Factor      | Values                                                            |
+| ----------- | ----------------------------------------------------------------- |
+| Probe rate  | 1, 3, 8, 20 Mbps (`d1000-r<rate>`)                                |
+| Object rate | 30 and 120 objects per second (`f30`, `f120`), at the 3 Mbps rate |
+| Link        | Unshaped                                                          |
+| Repetitions | 30 probes per cell                                                |
+
+Output: CPU microseconds per probe byte and per probe object, against the same for media. This
+separates the probe track's own cost (generation and pacing) from the cost of sending bytes.
+
+### A2: many viewers probing
+
+N sessions from the client host, each playing a 1 Mbps rendition through the Rust client's
+`--sessions` load mode and probing for 2 Mbps (`d1000-r1000000`). Five control sessions in every
+cell play without probing, to show what other viewers feel.
+
+| Factor         | Values                                                                     |
+| -------------- | -------------------------------------------------------------------------- |
+| Viewers N      | 1, 10, 25, 50, 100, 200                                                    |
+| Probe schedule | None (baseline); every 10 s, staggered; every 10 s, all at once; every 2 s |
+| Relay limits   | Defaults; `relay_concurrent` 8; limits off (`relay_concurrent` 10000)      |
+| Link           | Unshaped                                                                   |
+| Duration       | 120 s per cell, the first 20 s discarded                                   |
+
+At 200 viewers the media alone is 200 Mbps and probes add up to 200 Mbps more, within the 1 GbE
+NIC. "All at once" is the flash crowd: every viewer probes in the same second, as after a shared
+congestion event.
+
+Measured every second:
+
+- Relay process: CPU split into user, system and softirq (`pidstat -u -t`, `mpstat`); RSS and
+  threads (`pidstat -r`).
+- NIC: transmit Mbps and packets per second, drops and errors (`sar -n DEV,EDEV`, `ethtool -S`).
+- Relay: object processing time (relay-api `latency_report`, `slowlog`) and probe refusals by
+  limit.
+- Control viewers: end-to-end live latency p50, p95 and p99, and gaps.
+- Client host: CPU, so a saturated load generator is not mistaken for a saturated relay.
+
+Output: relay CPU, memory and NIC load against N for each schedule, the point where the control
+viewers' latency rises, and whether the relay limits keep it below that point.
+
+### A3: viewers sharing one bottleneck
+
+K browser players behind one shaped link (tc on the relay's egress to the client host's address),
+all on the part 1 ladder with `abr({ probe: 'track' })`. With K players probing on one link, each
+probe also sees the others' media and probes.
+
+| Factor      | Values                              |
+| ----------- | ----------------------------------- |
+| Players K   | 1, 2, 4                             |
+| Link        | Part 1's traces A to D, scaled by K |
+| Congestion  | BBR, Cubic                          |
+| Repetitions | 5                                   |
+
+Output: wrong up-switches, stalls and Jain's index across the K players, against K = 1. The
+client host runs at most four headless Chrome players; check its CPU before trusting K = 4.
+
+## B: when probes help an ABR rule
+
+B asks where a passive ABR rule goes wrong on up-switches, which probe trigger fixes each
+failure, and what the fix costs in switches, MOS, bytes and live latency.
+
+### Controllers
+
+| ID         | Rule                                                                                                                                                                                                                                               |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Throughput | dash.js's default in practice: EWMA throughput (3 s and 8 s half-lives, the lower) times 0.9, with the insufficient-buffer and switch-history rules                                                                                                |
+| LoL+       | dash.js's LoLpRule for low-latency live: a self-organizing map picks the rendition from throughput, latency, rebuffering and switch history. Its playback-rate control is left off; the player's live buffer keeps latency, as for the other rules |
+| SWMA       | The moq-vs-dash demo's rule, as above                                                                                                                                                                                                              |
+| ML         | The player's `abr()`, as in part 1. Reference only: it already probes for every up                                                                                                                                                                 |
+
+**The throughput sample.** Live media arrives at its own bitrate, so a sample over a group or a
+second only measures the bitrate, never the link: a rule fed that way never goes up (part 1
+phase 3's "no probe" method needed a timer to go up at all). The only capacity signal a passive
+rule gets is the burst rate of one object: its bytes over the time from its first byte to its
+last, idle time between objects excluded. That is SWMA's sample, and the idea behind dash.js's
+low-latency throughput modes; all three rules use it here. Check it against dash.js's
+`ThroughputController` before porting.
+
+An object's burst rate shows the link only if the object spans several packets and the relay
+sends it at once. A keyframe of a 4 Mbps rendition does; a 0.1 Mbps rendition's frame of about
+400 bytes is one packet, and its burst rate is noise. This is why SWMA does poorly on
+low-bitrate tracks, and it is the gap probes can fill.
+
+### Where a passive rule goes wrong, and the trigger for each
+
+| Failure                                                                                                                             | Where it shows                                            | Trigger                                                                                                                                                                                                                                       |
+| ----------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Stuck low.** The estimate can't see capacity above the current rate, so the rule stays below a rung the link carries              | Low ladder; after trace A's rise at 40 s; trace B's rises | **Stuck timer (S).** No up for T s, below the top, live buffer at its target, no down in the last T s: probe the next rung. On a pass, go up. On a fail, back off as part 1 (5, 10, 20, up to 40 s); a switch resets it. T is 10 s by default |
+| **Slow recovery.** After a down, the rule waits out its cool-off (SWMA 15 s) or its slow EWMA (8 s half-life) before it climbs back | Trace A at 80 s; trace B at 50 s and 100 s                | **Recovery (R).** After a down, once the live latency is back at its target for 2 s, probe the rung it left                                                                                                                                   |
+| **Slow start.** The rule starts low and climbs one rung per cool-off (SWMA also waits 5 s for its first estimate)                   | Every session's first seconds; trace B starts at 8 Mbps   | **Startup (U).** Probe the next rung as soon as the first rung plays                                                                                                                                                                          |
+| **Climbing one rung at a time.** After a rise, each rung costs a cool-off                                                           | Trace A at 40 s (2 to 5 Mbps); trace B's rises            | **Chain (C).** After an up that S, R or U caused, probe the next rung at once, until one fails                                                                                                                                                |
+| **Wrong up.** A burst after a queue drains, or a short spike, reads as capacity                                                     | Loss; the competing flow; trace B's drops                 | **Gate (G).** An up the rule wants waits for a passing probe for its target. A fail vetoes it and starts the backoff                                                                                                                          |
+
+Every probe is `d1000-r<rate>` with `r = N / 0.9 - L`, and passes at 0.95, as part 1. A probe
+starts only while the live latency is at its target, and never at the top rung.
+
+The full probe mode is G + S + R + U + C. The player logs the trigger behind every probe and
+every up, and every vetoed up.
+
+### Where probes should not help
+
+These are predictions to check, not assumptions:
+
+- **At the top rung, or with a rule that already sees the link.** A high-ladder rendition with
+  large keyframes gives the passive rule a usable burst rate; S then finds nothing to do.
+- **Capacity just under the next rung** (trace D). Every probe fails. Probes are pure cost, and
+  the backoff bounds it.
+- **A competing flow.** The share a probe measures moves with the competitor's window. A probe
+  can pass by taking bandwidth for 1 s that the competitor then takes back: G and S may add
+  wrong ups.
+- **Loss.** Part 1 phase 2: loss makes probes fail on links that fit. Probes then veto right
+  ups and cost bytes.
+
+### Conditions
+
+Each condition changes one thing from the baseline (part 1's ladder 0.5 to 8 Mbps, BBR, 1 s live
+buffer, no loss, no competing flow). Traces A, B and D: A and B have the rises, drops and
+recoveries the triggers target, D is the case where probes can only cost. Trace C tested a step
+during a probe, which part 1 settled.
+
+| Condition      | Change                                                           | Targets                          |
+| -------------- | ---------------------------------------------------------------- | -------------------------------- |
+| Baseline       | None                                                             | Part 1's setup                   |
+| Low ladder     | Ladder 0.1, 0.2, 0.35, 0.5, 0.75, 1 Mbps; traces scaled to it    | Stuck low: single-packet objects |
+| Loss           | 1 % random loss on the shaped link                               | Wrong ups, and false probe fails |
+| Competing flow | One TCP Cubic flow on the shaped link (part 1 phase 5's harness) | Wrong ups from a moving share    |
+
+### Stages
+
+B runs in stages, each deciding the next.
+
+| Stage | Runs                                                                                                                                                   | Sessions | Hours |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- | ----- |
+| B1    | No probes: Throughput, LoL+, SWMA × 4 conditions × 3 traces × 5 reps; ML the same, for reference                                                       | 180 + 60 | 19    |
+| B2    | Full probe mode: the three rules × 4 conditions × 3 traces × 5 reps                                                                                    | 180      | 14    |
+| B3    | Leave one trigger out of the full mode (no G, no S, no R + U + C), the three rules, the two conditions where B2 differs most from B1, 3 traces, 3 reps | 162      | 13    |
+| B4    | Stuck timer T at 5 and 20 s against B2's 10 s: Throughput and SWMA, low ladder, 3 traces, 3 reps                                                       | 36       | 3     |
+
+About 618 sessions and 49 hours. B1 alone answers where each rule fails, from its logs, before
+any probe runs: if a rule never gets stuck, S has nothing to fix for it, and B3 can drop it.
+
+### Scoring
+
+Per session, as part 1: P.1203 mode 0 MOS, linear QoE, stalled seconds, mean bitrate and live
+latency.
+
+Per failure, from the trace's ground truth (the highest rung the link carries at each moment):
+
+| Metric                                                                                 | Failure                        |
+| -------------------------------------------------------------------------------------- | ------------------------------ |
+| Time below fit: share of the session below the highest rung that fits (part 1 phase 3) | Stuck low                      |
+| Up-switch delay: from the capacity first fitting a higher rung to the up               | Stuck low                      |
+| Recovery time: from the capacity returning after a drop to the rung that fits          | Recovery                       |
+| Startup time: from the first frame to the highest rung that fits                       | Startup                        |
+| Wrong ups: ups to a rung that doesn't fit, and ups followed by a down within 10 s      | Wrong up                       |
+| Down reaction time: from the capacity dropping below the current rung to the down      | (unchanged by probes; a check) |
+
+Cost of probes: probe count and bytes as a share of media bytes, failed probes, vetoed ups that
+were right (the link fit), and the live latency p95 during probes against outside them.
+
+Each trigger's effect is the full mode against the mode without it (B3), tested per rule and
+condition with the permutation test stratified by trace, as part 1. Output: for each rule and
+condition, which failures the rule has without probes, which triggers fix them, and what they
+cost. The boundary between "probes help" and "probes only cost" is the finding.
+
+## Work
+
+| #   | Work                                                                                                                                                                                 | Done when                                                              |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| 1   | Rust client: probes in `--sessions` load mode (`--probe-every`, staggered or aligned), control sessions, a probe log per session                                                     | 200 sessions probing from hp, with per-session logs                    |
+| 2   | Harness: sample relay CPU, memory and NIC at 1 s (`pidstat`, `mpstat`, `sar`, `ethtool -S`) and snapshot the relay-api report                                                        | A smoke cell writes `<cell>.relay-stats.csv`                           |
+| 3   | Harness: `experiment.sh --load` for A1 and A2, with relay limit overrides                                                                                                            | One A2 cell end to end                                                 |
+| 4   | Harness player: Throughput, LoL+ and SWMA controllers as plugins in `scripts/probing/player`, with the probe triggers (G, S, R, U, C) as switches; log each probe's and up's trigger | Each controller's rules have in-source tests; a smoke session per mode |
+| 5   | Reuse the track prober from `plugins/abr/probe.ts` in those controllers                                                                                                              | A probe-mode session logs probe verdicts                               |
+| 6   | Harness: `--controllers`, `--abr-mode none,full,no-g,no-s,no-ruc`, `--stuck-after`, `--loss`; K players for A3                                                                       | A B cell and an A3 cell run end to end                                 |
+| 7   | Publisher: the low ladder from `bbb.mp4`; traces scaled to it                                                                                                                        | A low-ladder session plays every rung                                  |
+| 8   | Scoring: extend `player_result.py` and the part 1 scoring scripts with controller, mode, switch metrics and relay stats                                                              | Part 1's phase 4 numbers come out unchanged                            |
+
+Order: 1 to 3, then run A1 and A2 while 4 to 8 are built; then A3 and B.
+
+## Open decisions
+
+- B's run budget: about 49 hours over four stages; B3 and B4 can shrink after B1 and B2.
+- The low ladder's bitrates.
+- The relay host's desktop Chrome during A: close it, or record an idle baseline and subtract.
+- A second client host if hp saturates before the relay does in A2.
