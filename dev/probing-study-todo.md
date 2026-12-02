@@ -5,15 +5,31 @@ when done. Plans: `dev/probing-plan.md` (part 1), `dev/probing-study-2-plan.md` 
 
 ## Part 1 follow-ups
 
-- [ ] Re-judge every probe of phases 4 and 5 offline with the pilot's judge (probe and live bytes
-      together, and most of the probe's bytes arrived). Report how many of the `track` wrong
-      up-switches on trace D (0.4 to 0.6 a session) it removes. No new runs needed.
+- [ ] Re-judge the passing probes of phases 4 and 5 offline, approximately: the logs have no
+      per-object times, only objects per second per track (`media` events, the probe track's
+      included) and the live receive rate every 0.5 s (`throughput_bps` in decisions). Byte check:
+      the probe's object count against its track's. Live check: probe rate plus the live rate at
+      the probe against the target. Count the up-switches the new judge would have blocked,
+      wrong and right, against the link trace. It can't replay what a session would have done
+      after a block.
 - [ ] If the re-judge changes the picture, note it in `dev/probing-plan.md` phase 4, the paper and
       the deck.
 - [ ] Update the technical report artifact with the 1 → 2 Mbps phase 1 results.
-- [ ] Push and tag quinn-perf's `perf-no-gso` branch (`~/projects/quinn-bbr3` on the hosts; not on
+- [x] Push and tag quinn-perf's `perf-no-gso` branch (`~/projects/quinn-bbr3` on the hosts; not on
       GitHub). Only when asked.
 - [ ] Tag the paper and the draft at the part 1 state. Only when asked.
+
+## Keeping part 1 reproducible
+
+- [x] Move part 1's analysis scripts out of the session scratchpad into the repo
+      (`p1c_compare.py`, `p1203_run.py`, `p4_report.py`, `p5_extract.py`, `p5_fill.py`,
+      `p5_score.py`, `p5_score_lib.py`), with how to install `itu-p1203` (non-commercial licence),
+      and tag them with part 1. The scratchpad is temporary.
+- [x] Back up part 1's raw results (`~/projects/moqtail-probing/results` on hp) somewhere outside
+      the hosts.
+- [x] Write the steps to go back to part 1's setup: check out `probing-study-1`, build the
+      library and the player pages (`player/dist` is not in git), deploy, and use the
+      `probing-study-1-relay-bbr3` relay for BBRv3 runs.
 
 ## Probe judge (from the pilot)
 
