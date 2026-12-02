@@ -18,17 +18,20 @@
  * Plays the publisher's ladder with `abr({ probe })` and posts what the player did to `/log`,
  * one JSON line per decision, rendition change and state change, timed by this host's clock.
  * Runs in headless Chrome on the subscriber host: `play.html?source=<MSF URL>&certHash=<hex>&probe=fetch|track`.
+ * `&abr=swma` or `&abr=swma-probe` plays with the SWMA controller instead (`swma.ts`).
  */
 
-import { Action, abr, followData, liveBuffer, MOQtailPlayer } from 'moqtail/player'
+import { Action, abr, eachClient, followData, liveBuffer, MOQtailPlayer } from 'moqtail/player'
 import { LogLevel, setLogLevel } from 'moqtail'
 import { certificateOptions } from './certificate'
+import { swma } from './swma'
 
 const FLUSH_MS = 1000
 
 const params = new URLSearchParams(location.search)
 const source = params.get('source')!
 const probe = params.get('probe') === 'track' ? 'track' : 'fetch'
+const controller = params.get('abr') ?? 'ml'
 const actions = Object.fromEntries(Object.entries(Action).map(([name, value]) => [value, name]))
 
 let lines: string[] = []
@@ -57,32 +60,64 @@ const video = document.querySelector('video')!
 const player = new MOQtailPlayer({
   // Without a hash, the relay's certificate must be trusted
   ...(params.has('certHash') && { client: { transportOptions: certificateOptions(params.get('certHash')!) } }),
-  plugins: [
-    liveBuffer(),
-    abr({
-      probe,
-      onDecision: ({ action, observation: o, probeResult, switchedTo, warmingUp }) =>
-        log({
-          event: 'decision',
-          action: actions[action],
-          requested: o.ladder[o.requested],
-          playing: o.activeBitrate,
-          switched_to: switchedTo === undefined ? null : o.ladder[switchedTo],
-          probe_result_bps: probeResult === undefined ? null : probeResult * 8,
-          probing: o.probing,
-          probe_failures: o.probeFailures,
-          forward_buffer: o.forwardBuffer,
-          stalled_time: o.stalledTime,
-          throughput_bps: o.throughput * 8,
-          warming_up: warmingUp ?? false,
-        }),
-    }),
-  ],
+  plugins: [liveBuffer(), controller === 'ml' ? mlAbr() : swmaAbr(controller === 'swma-probe' ? 'probe' : 'none')],
 })
   .source(source)
   .sink(video)
 
+function mlAbr() {
+  return abr({
+    probe,
+    onDecision: ({ action, observation: o, probeResult, switchedTo, warmingUp }) =>
+      log({
+        event: 'decision',
+        action: actions[action],
+        requested: o.ladder[o.requested],
+        playing: o.activeBitrate,
+        switched_to: switchedTo === undefined ? null : o.ladder[switchedTo],
+        probe_result_bps: probeResult === undefined ? null : probeResult * 8,
+        probing: o.probing,
+        probe_failures: o.probeFailures,
+        forward_buffer: o.forwardBuffer,
+        stalled_time: o.stalledTime,
+        throughput_bps: o.throughput * 8,
+        warming_up: warmingUp ?? false,
+      }),
+  })
+}
+
+function swmaAbr(mode: 'none' | 'probe') {
+  return swma({
+    mode,
+    onDecision: (d) =>
+      log({
+        event: 'decision',
+        action: d.action,
+        cause: d.cause ?? null,
+        playing: d.playing,
+        switched_to: d.switchedTo ?? null,
+        probe_result_bps: d.probeResultBps ?? null,
+        probe_rate_bps: d.probeRateBps ?? null,
+        probing: d.probing,
+        probe_failures: d.probeFailures,
+        forward_buffer: d.forwardBuffer,
+        estimate_bps: Number.isNaN(d.estimateBps) ? null : d.estimateBps,
+      }),
+  })
+}
+
 player.on('statechange', (state) => log({ event: 'state', state }))
+eachClient(player, (client) => {
+  const onGap = (requestId: bigint, from: { group: bigint; object: bigint }, to: { group: bigint; object: bigint }) =>
+    log({
+      event: 'gap',
+      request: Number(requestId),
+      from: `${from.group}.${from.object}`,
+      to: `${to.group}.${to.object}`,
+    })
+  client.on('orderinggap', onGap)
+  return () => client.off('orderinggap', onGap)
+})
 player.on('renditionchange', (_source, rendition) => log({ event: 'rendition', bitrate: rendition.bitrate }))
 player.on('error', (error) => log({ event: 'error', message: String(error) }))
 player.on('warning', (warning) => log({ event: 'warning', message: String(warning) }))
@@ -101,6 +136,10 @@ followData(player, (event, track) => {
     })
   }
   if (event.kind === 'end') log({ event: 'stream_end', track, reason: event.reason })
+  // A group's first object, on a 1 s grid at the publisher: its lateness is the live delay
+  if (event.kind === 'object' && event.objectId === 0n && track?.startsWith('r')) {
+    log({ event: 'group', track, group: Number(event.groupId), arrived_ms: performance.timeOrigin + event.at })
+  }
 })
 setInterval(() => {
   const { buffered, currentTime } = video

@@ -1,0 +1,529 @@
+/**
+ * Copyright 2026 The MOQtail Authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/**
+ * SWMA, the ABR rule of the moq-vs-dash demo (`src/lib/internal/aggregator/moq.ts` and
+ * `TPEstimator` in `src/lib/moq/common/utils.ts`), as an `abr-controller` plugin.
+ *
+ * A sample is the first object of each group, the keyframe, when it arrived over more than one
+ * read: its bytes after the first read over the time they took. Samples go through a sliding window
+ * of 2 with a 2-sigma outlier filter. Each estimate is one event for the up and down rules.
+ *
+ * Sessions start at the lowest rung: on the first tick with a ladder the controller switches there,
+ * outside SWMA's rules, so no cool-off follows.
+ *
+ * With `mode: 'probe'` two triggers add track probes: a gate (an up SWMA wants waits for a passing
+ * probe for its target) and a stuck timer (no up for `STUCK_AFTER` s: probe the next rung).
+ */
+
+import { FullTrackName, GroupOrder } from 'moqtail'
+import {
+  definePlugin,
+  eachClient,
+  followData,
+  rangeAt,
+  type AbrController,
+  type MediaSinkElement,
+  type MediaSourceElement,
+  type MOQtailPlayer,
+  type PlayerState,
+  type Rendition,
+} from 'moqtail/player'
+
+export type SwmaMode = 'none' | 'probe'
+
+/** What the controller did on a tick, for the harness log. */
+export interface SwmaDecision {
+  action: 'Stay' | 'Up' | 'Down' | 'Probe'
+  /** Why an up, a down or a probe happened. */
+  cause?: 'start' | 'swma' | 'congestion' | 'gate' | 'stuck' | 'veto'
+  playing: number
+  switchedTo?: number
+  estimateBps: number
+  probing: boolean
+  probeFailures: number
+  probeResultBps?: number
+  /** Set when a probe starts: the rate it asked for. */
+  probeRateBps?: number
+  forwardBuffer: number
+}
+
+export interface SwmaConfig {
+  mode?: SwmaMode
+  onDecision?: (decision: SwmaDecision) => void
+}
+
+// The demo's values
+const WINDOW = 2
+const UP = 2.3
+const DOWN = 1.5
+const SIGNALS = 3
+const SIGNAL_WINDOW = 5
+const COOL_OFF = 15
+const STARTUP = 5
+const SKIPS = 5
+const CONGESTION_WINDOW = 5
+const MIN_SAMPLE_SECONDS = 0.001
+
+// The probe triggers, from part 1
+const TICK_MS = 500
+const STUCK_AFTER = 10
+const BACKOFF = [5, 10, 20, 40]
+const UP_MARGIN = 0.9
+const UNSATURATED = 0.95
+const PROBE_SECONDS = 1
+// As the library's prober: judged once the relay ended it and nothing arrived for `PROBE_QUIET` s
+const PROBE_TIMEOUT = 2.5
+const PROBE_QUIET = 0.5
+/** Seconds of live media whose received rate sizes a probe. */
+const LIVE_WINDOW = 2
+const PROBE_NAMESPACE = '.session/.probe'
+const PROBE_PRIORITY = 255
+
+/** The demo's `SWMA`: the mean of the last `size` values within 2 sample deviations of their mean. */
+export class SlidingAverage {
+  readonly #size: number
+  #values: number[] = []
+  #last = NaN
+
+  constructor(size: number) {
+    this.#size = size
+  }
+
+  next(value: number): number {
+    this.#values.push(value)
+    if (this.#values.length > this.#size) this.#values.shift()
+
+    const mean = this.#values.reduce((a, b) => a + b, 0) / this.#values.length
+    const deviation = Math.sqrt(
+      this.#values.map((x) => (x - mean) ** 2).reduce((a, b) => a + b, 0) / (this.#values.length - 1),
+    )
+    const kept = this.#values.filter((x) => Math.abs(x - mean) < 2 * deviation && x > 0)
+    // One value has no deviation: the demo's average is then NaN, which no rule acts on
+    this.#last = kept.reduce((a, b) => a + b, 0) / kept.length
+    return this.#last
+  }
+
+  reset(): void {
+    this.#values = []
+    this.#last = NaN
+  }
+}
+
+/** The highest bitrate `multiplier` times below `estimate` that passes `keep`, if any. */
+export function highestWithin(
+  ladder: readonly number[],
+  estimate: number,
+  multiplier: number,
+  keep: (b: number) => boolean,
+): number | undefined {
+  return ladder.filter((b) => keep(b) && b * multiplier <= estimate).sort((a, b) => b - a)[0]
+}
+
+/** A track probe's rate for `next` on top of `current`, both in bits per second, as part 1. */
+export function probeRate(current: number, next: number): number {
+  return Math.ceil(next / UP_MARGIN) - current
+}
+
+/**
+ * What the link carried while a probe arrived, in bits per second: the probe's bytes and the live
+ * bytes between its first and last object (`at` in seconds), over that time. Live media that ran
+ * under its bitrate during the probe left room the probe alone would have counted as the link's.
+ */
+export function linkRate(probe: readonly Arrival[], live: readonly Arrival[]): number | undefined {
+  if (probe.length < 2) return undefined
+
+  const first = probe[0]!
+  const last = probe[probe.length - 1]!
+  const seconds = last.at - first.at
+  if (!(seconds > 0)) return undefined
+
+  // The first object marks when receiving began, so its bytes arrived before the interval
+  const probeBytes = probe.reduce((sum, a) => sum + a.bytes, 0) - first.bytes
+  const liveBytes = live.filter((a) => a.at > first.at && a.at <= last.at).reduce((sum, a) => sum + a.bytes, 0)
+  return ((probeBytes + liveBytes) * 8) / seconds
+}
+
+/** Whether the link carried `target` with the up margin, at the WebRTC rule's share. */
+export function linkFits(rate: number | undefined, target: number): boolean {
+  return rate !== undefined && rate >= (UNSATURATED * target) / UP_MARGIN
+}
+
+type Arrival = { at: number; bytes: number }
+
+interface Probe {
+  track: string
+  target: number
+  rate: number
+  cause: 'gate' | 'stuck'
+  startedAt: number
+  arrivals: Arrival[]
+  live: Arrival[]
+  ended: boolean
+  cancel: () => void
+}
+
+export class SwmaController implements AbrController {
+  readonly #mode: SwmaMode
+  readonly #onDecision: ((decision: SwmaDecision) => void) | undefined
+  readonly #average = new SlidingAverage(WINDOW)
+  #player: MOQtailPlayer | undefined
+  #sink: MediaSinkElement | undefined
+  #stop: (() => void) | undefined
+  #attachedAt = NaN
+  #started = false
+  #estimate = NaN
+  #startedAt = NaN
+  #signals: { at: number; kind: 'high' | 'low' | 'skip' }[] = []
+  #switchedAt = -Infinity
+  #congestionAt = -Infinity
+  #upAt = -Infinity
+  #downAt = -Infinity
+  #stallAt = -Infinity
+  #probe: Probe | undefined
+  #probeFailures = 0
+  #probeEndedAt = -Infinity
+  #pending: Partial<SwmaDecision> | undefined
+  #live: { at: number; bytes: number }[] = []
+
+  constructor(mode: SwmaMode, onDecision?: (decision: SwmaDecision) => void) {
+    this.#mode = mode
+    this.#onDecision = onDecision
+  }
+
+  attach(player: MOQtailPlayer, sink: MediaSinkElement): void {
+    this.detach()
+    this.#player = player
+    this.#sink = sink
+    this.#attachedAt = seconds()
+
+    const firstSeen = new Set<number>()
+    const unfollow = followData(player, (event, track) => {
+      if (event.kind !== 'object' || track === undefined) return
+
+      const probe = this.#probe
+      if (probe && track === probe.track) {
+        probe.arrivals.push({ at: event.at / 1000, bytes: event.payloadLength })
+        return
+      }
+
+      const arrival = { at: event.at / 1000, bytes: event.payloadLength }
+      this.#live.push(arrival)
+      probe?.live.push(arrival)
+
+      // The first object of each group's stream is the keyframe the demo measures
+      if (firstSeen.has(event.streamId)) return
+      firstSeen.add(event.streamId)
+
+      const spread = event.spread
+      const seconds = spread ? (event.at - spread.firstReadAt) / 1000 : 0
+      if (spread && seconds > MIN_SAMPLE_SECONDS) this.#sample((spread.laterBytes * 8) / seconds)
+    })
+
+    const onState = (state: PlayerState) => {
+      if (state === 'stalled') this.#stallAt = seconds()
+    }
+    player.on('statechange', onState)
+
+    // The demo's skipped group: a media request stopped waiting for a group's objects. Several
+    // gaps in one group count once.
+    const gapped = new Set<string>()
+    const onGap = (requestId: bigint, from: { group: bigint }) => {
+      const key = `${requestId}:${from.group}`
+      if (gapped.has(key)) return
+
+      gapped.add(key)
+      this.#skipped()
+    }
+    const unclient = eachClient(player, (client) => {
+      client.on('orderinggap', onGap)
+      return () => client.off('orderinggap', onGap)
+    })
+
+    const timer = setInterval(() => this.#tick(), TICK_MS)
+    this.#stop = () => {
+      clearInterval(timer)
+      unfollow()
+      unclient()
+      player.off('statechange', onState)
+    }
+  }
+
+  detach(): void {
+    this.#stop?.()
+    this.#stop = undefined
+    this.#probe?.cancel()
+    this.#probe = undefined
+    this.#player = undefined
+  }
+
+  /** One estimate: the demo's `measuredBandwidth` event. */
+  #sample(bps: number): void {
+    const now = seconds()
+    this.#estimate = this.#average.next(bps)
+    if (Number.isNaN(this.#startedAt)) this.#startedAt = now
+    if (!this.#ready(now)) return
+
+    const ladder = this.#ladder()
+    if (!ladder) return
+
+    const current = ladder.playing.bitrate
+    const bitrates = ladder.renditions.map((r) => r.bitrate)
+
+    if (this.#estimate > current * UP) {
+      if (this.#signal(now, 'high') < SIGNALS) return
+
+      const target = highestWithin(bitrates, this.#estimate, UP, (b) => b > current)
+      if (target !== undefined) this.#up(ladder, target, 'swma', now)
+      return
+    }
+
+    if (this.#estimate < current * DOWN) {
+      if (this.#signal(now, 'low') < SIGNALS) return
+
+      const target = highestWithin(bitrates, this.#estimate, DOWN, (b) => b < current)
+      if (target !== undefined) this.#switch(ladder, target, 'Down', 'swma', now)
+    }
+  }
+
+  /** `SKIPS` skipped groups within `CONGESTION_WINDOW` s: congestion, so the lowest rung. */
+  #skipped(): void {
+    const now = seconds()
+    if (!this.#ready(now)) return
+    if (this.#signal(now, 'skip') < SKIPS) return
+
+    const ladder = this.#ladder()
+    if (!ladder) return
+
+    this.#congestionAt = now
+    this.#average.reset()
+    this.#estimate = NaN
+    this.#switch(ladder, ladder.renditions[0]!.bitrate, 'Down', 'congestion', now)
+  }
+
+  /** An up SWMA wants: straight away, or behind a probe in probe mode. */
+  #up(ladder: Ladder, target: number, cause: 'swma' | 'stuck', now: number): void {
+    if (this.#mode === 'none') {
+      this.#switch(ladder, target, 'Up', cause, now)
+      return
+    }
+    if (this.#probe || !this.#probeAllowed(now)) return
+
+    this.#startProbe(ladder.playing.bitrate, target, 'gate', now)
+  }
+
+  #tick(): void {
+    const ladder = this.#ladder()
+    if (!ladder) return
+
+    const now = seconds()
+    if (!this.#started) this.#startLowest(ladder)
+    this.#settleProbe(ladder, now)
+
+    if (this.#mode === 'probe' && !this.#probe && this.#stuck(ladder, now)) {
+      const next = ladder.renditions[ladder.renditions.indexOf(ladder.playing) + 1]!
+      this.#startProbe(ladder.playing.bitrate, next.bitrate, 'stuck', now)
+    }
+
+    const pending = this.#pending
+    this.#pending = undefined
+    this.#onDecision?.({
+      action: 'Stay',
+      ...pending,
+      playing: ladder.playing.bitrate,
+      estimateBps: this.#estimate,
+      probing: this.#probe !== undefined,
+      probeFailures: this.#probeFailures,
+      forwardBuffer: this.#forwardBuffer(),
+    })
+  }
+
+  #startLowest(ladder: Ladder): void {
+    this.#started = true
+
+    const lowest = ladder.renditions[0]!
+    if (ladder.playing === lowest) return
+
+    this.#pending = { action: 'Down', cause: 'start', switchedTo: lowest.bitrate }
+    ladder.source.switch(lowest.id).catch(() => {})
+  }
+
+  /** Below the top, no up, down or stall for `STUCK_AFTER` s, and the backoff over. */
+  #stuck(ladder: Ladder, now: number): boolean {
+    const top = ladder.renditions[ladder.renditions.length - 1]!
+    // From attach, not the first estimate: with keyframes that arrive in one read there is none
+    const calmSince = Math.max(this.#upAt, this.#downAt, this.#stallAt, this.#attachedAt)
+    return ladder.playing !== top && now - calmSince >= STUCK_AFTER && this.#probeAllowed(now)
+  }
+
+  #probeAllowed(now: number): boolean {
+    const wait = this.#probeFailures === 0 ? 0 : BACKOFF[Math.min(this.#probeFailures, BACKOFF.length) - 1]!
+    return now - this.#probeEndedAt >= wait
+  }
+
+  #startProbe(current: number, target: number, cause: 'gate' | 'stuck', now: number): void {
+    const client = this.#player?.client
+    if (!client) return
+
+    // An encoder can run under its nominal bitrate: a probe sized from the nominal one asks for
+    // less than the link must carry, and passes where the target doesn't fit
+    const rate = probeRate(Math.min(current, this.#liveRate(now)), target)
+    const track = `d${PROBE_SECONDS * 1000}-r${rate}`
+    const abort = new AbortController()
+    const probe: Probe = {
+      track,
+      target,
+      rate,
+      cause,
+      startedAt: now,
+      arrivals: [],
+      live: [],
+      ended: false,
+      cancel: () => abort.abort(),
+    }
+    this.#probe = probe
+    this.#pending = { action: 'Probe', cause, probeRateBps: rate }
+
+    void (async () => {
+      try {
+        const result = await client.subscribe({
+          fullTrackName: FullTrackName.tryNew(PROBE_NAMESPACE, track),
+          priority: PROBE_PRIORITY,
+          groupOrder: GroupOrder.Ascending,
+          forward: true,
+        })
+        if (!('stream' in result)) {
+          probe.ended = true
+          return
+        }
+
+        void result.done.then(() => {
+          probe.ended = true
+        })
+        abort.signal.addEventListener('abort', () => {
+          void Promise.resolve(client.unsubscribe(result.requestId)).catch(() => {})
+        })
+        await result.stream.pipeTo(new WritableStream(), { signal: abort.signal })
+      } catch {
+        // A cancelled probe errors its stream, and a closed session its SUBSCRIBE
+        probe.ended = true
+      }
+    })()
+  }
+
+  /** Judges the probe once the relay ended it and its last objects came in, or it timed out. */
+  #settleProbe(ladder: Ladder, now: number): void {
+    const probe = this.#probe
+    if (!probe) return
+
+    // Judged early, a probe sees only the objects that came before the queue filled
+    const lastAt = probe.arrivals.at(-1)?.at ?? probe.startedAt
+    const over = probe.ended && now - lastAt >= PROBE_QUIET
+    if (!over && now - probe.startedAt < PROBE_SECONDS + PROBE_TIMEOUT) return
+
+    probe.cancel()
+    this.#probe = undefined
+    this.#probeEndedAt = now
+
+    const resultBps = linkRate(probe.arrivals, probe.live)
+    if (!linkFits(resultBps, probe.target)) {
+      this.#probeFailures++
+      this.#pending = { action: 'Stay', cause: 'veto', probeResultBps: resultBps }
+      return
+    }
+
+    this.#switch(ladder, probe.target, 'Up', probe.cause, now)
+    this.#pending = { ...this.#pending, probeResultBps: resultBps }
+  }
+
+  #switch(ladder: Ladder, bitrate: number, action: 'Up' | 'Down', cause: SwmaDecision['cause'], now: number): void {
+    const target = ladder.renditions.find((r) => r.bitrate === bitrate)
+    if (!target || target === ladder.playing) return
+
+    this.#switchedAt = now
+    if (action === 'Up') {
+      this.#upAt = now
+      this.#probeFailures = 0
+    } else {
+      this.#downAt = now
+    }
+
+    this.#pending = { action, cause, switchedTo: bitrate }
+    // The latest switch wins: a superseded one rejects
+    ladder.source.switch(target.id).catch(() => {})
+  }
+
+  /** Records a signal and returns how many of its kind fell within the window. */
+  #signal(now: number, kind: 'high' | 'low' | 'skip'): number {
+    const window = kind === 'skip' ? CONGESTION_WINDOW : SIGNAL_WINDOW
+    this.#signals = this.#signals.filter((s) => now - s.at < window)
+    this.#signals.push({ at: now, kind })
+    return this.#signals.filter((s) => s.kind === kind).length
+  }
+
+  /** ABR runs `STARTUP` s after the first estimate, outside the cool-off. */
+  #ready(now: number): boolean {
+    if (now - this.#startedAt < STARTUP) return false
+
+    const coolOff = this.#switchedAt > this.#congestionAt ? this.#switchedAt : this.#congestionAt
+    return now - coolOff >= COOL_OFF
+  }
+
+  #ladder(): Ladder | undefined {
+    const source = this.#player ? videoSource(this.#player) : undefined
+    const renditions = (source?.getRenditions() ?? []).filter((r) => r.selected).sort((a, b) => a.bitrate - b.bitrate)
+    const playing = renditions.find((r) => r.active)
+    if (!source || !playing || renditions.length < 2) return undefined
+
+    return { source, renditions, playing }
+  }
+
+  /** Live media received over the last `LIVE_WINDOW` s, in bits per second. */
+  #liveRate(now: number): number {
+    this.#live = this.#live.filter((a) => now - a.at < LIVE_WINDOW)
+    return (this.#live.reduce((sum, a) => sum + a.bytes, 0) * 8) / LIVE_WINDOW
+  }
+
+  #forwardBuffer(): number {
+    const sink = this.#sink
+    if (!sink) return 0
+
+    const range = rangeAt(sink.currentTime, sink.buffered)
+    return range === -1 ? 0 : sink.buffered.end(range) - sink.currentTime
+  }
+}
+
+/** SWMA as a plugin; the player takes it over `abr()` when both are given. */
+export const swma = definePlugin({
+  name: 'swma',
+  priority: 0,
+  init: ({ mode = 'none', onDecision }: SwmaConfig = {}) => new SwmaController(mode, onDecision),
+  features: (controller) => [{ type: 'abr-controller', item: controller }],
+})
+
+interface Ladder {
+  source: MediaSourceElement
+  renditions: Rendition[]
+  playing: Rendition
+}
+
+function videoSource(player: MOQtailPlayer): MediaSourceElement | undefined {
+  return player.mediaSources.find((s) => s.getRenditions().some((r) => r.height !== undefined))
+}
+
+function seconds(): number {
+  return performance.now() / 1000
+}

@@ -44,10 +44,13 @@
 #   --traces <list>     Link traces A, B, C or D (see trace_steps); replaces --rates
 #                       and --probes
 #   --methods <list>    How the client goes up the ladder: none and/or paced for the
-#                       test client, or fetch and/or track for the browser player's
-#                       abr({ probe }) (default none,paced)
-#   --video <file>      With fetch or track: the video file on the relay host that the
-#                       publisher loops
+#                       test client; fetch and/or track for the browser player's
+#                       abr({ probe }); swma and/or swma-probe for the browser player's
+#                       SWMA controller without or with track probes (default none,paced)
+#   --video <file>      With a browser player method: the video file on the relay host
+#                       that the publisher loops
+#   --trace-reference <bps>  Scales each trace so its reference capacity (2 Mbps for
+#                       A, 4 Mbps for the others) becomes this (default: unscaled)
 #   --ladder <list>     Rendition bitrates, lowest first (default
 #                       500000,1000000,2000000,4000000,8000000)
 #   --probe-ms <ms>     Duration of the paced probes (default 1000)
@@ -71,7 +74,7 @@ ROOT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 CC_LIST="bbr"; RATES="0"; DELAYS="100"; QUEUES="300"; LOSSES="0"; PROBES=""
 REPS=10; LIVE=1000000; NEXT=4000000; FPS=30; WARMUP=5; CROSS=none
 BUILD=false; RESUME=false; OUTPUT_DIR=""
-TRACES=""; METHODS="none,paced"; LADDER="500000,1000000,2000000,4000000,8000000"; PROBE_MS=1000
+TRACES=""; TRACE_REFERENCE=""; METHODS="none,paced"; LADDER="500000,1000000,2000000,4000000,8000000"; PROBE_MS=1000
 VIDEO=""
 
 while [ $# -gt 0 ]; do
@@ -90,6 +93,7 @@ while [ $# -gt 0 ]; do
     --cross) CROSS="$2"; shift 2 ;;
     --traces) TRACES="$2"; shift 2 ;;
     --methods) METHODS="$2"; shift 2 ;;
+    --trace-reference) TRACE_REFERENCE="$2"; shift 2 ;;
     --ladder) LADDER="$2"; shift 2 ;;
     --probe-ms) PROBE_MS="$2"; shift 2 ;;
     --video) VIDEO="$2"; shift 2 ;;
@@ -109,14 +113,15 @@ if [ -n "$TRACES" ]; then
   # of the rate.
   PROBES="$METHODS"; RATES="$TRACES"
   [[ "$TRACES" =~ ^[ABCD](,[ABCD])*$ ]] || die "--traces are A, B, C or D"
-  [[ "$METHODS" =~ ^(none|paced|fetch|track)(,(none|paced|fetch|track))*$ ]] \
-    || die "--methods are none, paced, fetch or track"
+  [[ "$METHODS" =~ ^(none|paced|fetch|track|swma|swma-probe)(,(none|paced|fetch|track|swma|swma-probe))*$ ]] \
+    || die "--methods are none, paced, fetch, track, swma or swma-probe"
 fi
 # The browser player's methods need the video publisher, the test client's the synthetic ones.
 PLAYER=false
-if [[ ",$METHODS," =~ ,(fetch|track), ]]; then
-  [[ "$METHODS" =~ ^(fetch|track)(,(fetch|track))*$ ]] || die "fetch and track don't mix with none and paced"
-  [ -n "$VIDEO" ] || die "--video is required with fetch or track"
+if [[ ",$METHODS," =~ ,(fetch|track|swma|swma-probe), ]]; then
+  [[ "$METHODS" =~ ^(fetch|track|swma|swma-probe)(,(fetch|track|swma|swma-probe))*$ ]] \
+    || die "the browser player's methods don't mix with none and paced"
+  [ -n "$VIDEO" ] || die "--video is required with a browser player method"
   PLAYER=true
 fi
 [ -n "$PROBES" ] || die "--probes is required"
@@ -458,7 +463,15 @@ probe_seconds() {
 }
 
 # The steps of a trace: one "<second> <bit/s>" line each, then "<second> end".
+# With --trace-reference every rate is scaled to that reference capacity.
 trace_steps() {
+  local reference=4000000
+  [ "$1" = A ] && reference=2000000
+  native_trace_steps "$1" | awk -v to="${TRACE_REFERENCE:-$reference}" -v from="$reference" \
+    '$2 == "end" {print; next} {printf "%d %d\n", $1, $2 * to / from}'
+}
+
+native_trace_steps() {
   case "$1" in
     # RFC 8867 section 5.1 with a 2 Mbps reference.
     A) printf '%s\n' "0 2000000" "40 5000000" "60 1200000" "80 2000000" "100 end" ;;
@@ -473,6 +486,14 @@ trace_steps() {
        echo "130 end" ;;
     # Just under the 4 Mbps rung.
     D) printf '%s\n' "0 3800000" "120 end" ;;
+  esac
+}
+
+# The play page's query for a browser player method.
+player_query() {
+  case "$1" in
+    swma|swma-probe) echo "abr=$1" ;;
+    *) echo "probe=$1" ;;
   esac
 }
 
@@ -535,7 +556,7 @@ run_player_cell() {
   fi
   google-chrome --headless=new --user-data-dir="$OUTPUT_DIR/.chrome" --no-first-run \
     --autoplay-policy=no-user-gesture-required \
-    "http://127.0.0.1:$PLAY_PAGE_PORT/play.html?source=$source&certHash=$CERT_HASH&probe=$method" \
+    "http://127.0.0.1:$PLAY_PAGE_PORT/play.html?source=$source&certHash=$CERT_HASH&$(player_query "$method")" \
     > "$out.chrome.log" 2>&1 < /dev/null &
   local chrome_pid=$!
   PLAYER_PIDS="$serve_pid $chrome_pid $flows_pid"
@@ -601,6 +622,7 @@ json.dump({
   "traces": "$TRACES".split(",") if "$TRACES" else [],
   "ladder": [int(b) for b in "$LADDER".split(",")], "probe_ms": $PROBE_MS,
   "methods": "$METHODS".split(","), "video": "$VIDEO",
+  "trace_reference_bps": int("$TRACE_REFERENCE") if "$TRACE_REFERENCE" else None,
 }, open(sys.argv[1], "w"), indent=2)
 PYEOF
 }
