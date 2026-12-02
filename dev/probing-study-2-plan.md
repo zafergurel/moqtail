@@ -11,10 +11,10 @@ To avoid confusion with part 1's phases 0 to 5, part 2's experiments are named A
 
 ## Questions
 
-| ID  | Question                                                                                                                                                                                                                   |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A   | What do probes cost the relay in CPU, memory and NIC load? How does the cost grow when many viewers probe at once?                                                                                                         |
-| B   | For the dash.js default, LoL+ and SWMA, how do switches and MOS change when every up-switch needs a passing track probe? Under which conditions do probes help, and where don't they (low ladder, loss, a competing flow)? |
+| ID  | Question                                                                                                                                                                                                                     |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A   | What do probes cost the relay in CPU, memory and NIC load? How does the cost grow when many viewers probe at once?                                                                                                           |
+| B   | For the dash.js default, LoL+ and SWMA, how do switches and MOS change when every up-switch needs a passing track probe? Under which conditions do probes help, and where don't they (low capacity, loss, a competing flow)? |
 
 ## What part 2 starts from
 
@@ -160,19 +160,20 @@ low-latency throughput modes; all three rules use it here. Check it against dash
 `ThroughputController` before porting.
 
 An object's burst rate shows the link only if the object spans several packets and the relay
-sends it at once. A keyframe of a 4 Mbps rendition does; a 0.1 Mbps rendition's frame of about
-400 bytes is one packet, and its burst rate is noise. This is why SWMA does poorly on
-low-bitrate tracks, and it is the gap probes can fill.
+sends it at once. On part 1's ladder a frame of the 8 Mbps rung is about 30 packets; one of the
+0.5 Mbps rung is about 2, and its burst rate is mostly noise. This is why SWMA does poorly on
+low-bitrate tracks, and it is the gap probes can fill. Part 1's traces never take the link
+below 1.2 Mbps, so its runs barely played the low rungs.
 
 ### Where a passive rule goes wrong, and the trigger for each
 
-| Failure                                                                                                                             | Where it shows                                            | Trigger                                                                                                                                                                                                                                       |
-| ----------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Stuck low.** The estimate can't see capacity above the current rate, so the rule stays below a rung the link carries              | Low ladder; after trace A's rise at 40 s; trace B's rises | **Stuck timer (S).** No up for T s, below the top, live buffer at its target, no down in the last T s: probe the next rung. On a pass, go up. On a fail, back off as part 1 (5, 10, 20, up to 40 s); a switch resets it. T is 10 s by default |
-| **Slow recovery.** After a down, the rule waits out its cool-off (SWMA 15 s) or its slow EWMA (8 s half-life) before it climbs back | Trace A at 80 s; trace B at 50 s and 100 s                | **Recovery (R).** After a down, once the live latency is back at its target for 2 s, probe the rung it left                                                                                                                                   |
-| **Slow start.** The rule starts low and climbs one rung per cool-off (SWMA also waits 5 s for its first estimate)                   | Every session's first seconds; trace B starts at 8 Mbps   | **Startup (U).** Probe the next rung as soon as the first rung plays                                                                                                                                                                          |
-| **Climbing one rung at a time.** After a rise, each rung costs a cool-off                                                           | Trace A at 40 s (2 to 5 Mbps); trace B's rises            | **Chain (C).** After an up that S, R or U caused, probe the next rung at once, until one fails                                                                                                                                                |
-| **Wrong up.** A burst after a queue drains, or a short spike, reads as capacity                                                     | Loss; the competing flow; trace B's drops                 | **Gate (G).** An up the rule wants waits for a passing probe for its target. A fail vetoes it and starts the backoff                                                                                                                          |
+| Failure                                                                                                                             | Where it shows                                              | Trigger                                                                                                                                                                                                                                       |
+| ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Stuck low.** The estimate can't see capacity above the current rate, so the rule stays below a rung the link carries              | Low capacity; after trace A's rise at 40 s; trace B's rises | **Stuck timer (S).** No up for T s, below the top, live buffer at its target, no down in the last T s: probe the next rung. On a pass, go up. On a fail, back off as part 1 (5, 10, 20, up to 40 s); a switch resets it. T is 10 s by default |
+| **Slow recovery.** After a down, the rule waits out its cool-off (SWMA 15 s) or its slow EWMA (8 s half-life) before it climbs back | Trace A at 80 s; trace B at 50 s and 100 s                  | **Recovery (R).** After a down, once the live latency is back at its target for 2 s, probe the rung it left                                                                                                                                   |
+| **Slow start.** The rule starts low and climbs one rung per cool-off (SWMA also waits 5 s for its first estimate)                   | Every session's first seconds; trace B starts at 8 Mbps     | **Startup (U).** Probe the next rung as soon as the first rung plays                                                                                                                                                                          |
+| **Climbing one rung at a time.** After a rise, each rung costs a cool-off                                                           | Trace A at 40 s (2 to 5 Mbps); trace B's rises              | **Chain (C).** After an up that S, R or U caused, probe the next rung at once, until one fails                                                                                                                                                |
+| **Wrong up.** A burst after a queue drains, or a short spike, reads as capacity                                                     | Loss; the competing flow; trace B's drops                   | **Gate (G).** An up the rule wants waits for a passing probe for its target. A fail vetoes it and starts the backoff                                                                                                                          |
 
 Every probe is `d1000-r<rate>` with `r = N / 0.9 - L`, and passes at 0.95, as part 1. A probe
 starts only while the live latency is at its target, and never at the top rung.
@@ -184,8 +185,8 @@ every up, and every vetoed up.
 
 These are predictions to check, not assumptions:
 
-- **At the top rung, or with a rule that already sees the link.** A high-ladder rendition with
-  large keyframes gives the passive rule a usable burst rate; S then finds nothing to do.
+- **At the top rung, or with a rule that already sees the link.** A high rung (4 or 8 Mbps)
+  with large frames gives the passive rule a usable burst rate; S then finds nothing to do.
 - **Capacity just under the next rung** (trace D). Every probe fails. Probes are pure cost, and
   the backoff bounds it.
 - **A competing flow.** The share a probe measures moves with the competitor's window. A probe
@@ -196,28 +197,48 @@ These are predictions to check, not assumptions:
 
 ### Conditions
 
-Each condition changes one thing from the baseline (part 1's ladder 0.5 to 8 Mbps, BBR, 1 s live
-buffer, no loss, no competing flow). Traces A, B and D: A and B have the rises, drops and
+Every condition uses part 1's ladder (0.5, 1, 2, 4, 8 Mbps). No ladder is made for part 2: a
+ladder chosen to make probes look good would prove nothing. Each condition changes one thing from
+the baseline (BBR, 1 s live buffer, no loss, no competing flow). Traces A, B and D: A and B have the rises, drops and
 recoveries the triggers target, D is the case where probes can only cost. Trace C tested a step
 during a probe, which part 1 settled.
 
-| Condition      | Change                                                           | Targets                          |
-| -------------- | ---------------------------------------------------------------- | -------------------------------- |
-| Baseline       | None                                                             | Part 1's setup                   |
-| Low ladder     | Ladder 0.1, 0.2, 0.35, 0.5, 0.75, 1 Mbps; traces scaled to it    | Stuck low: single-packet objects |
-| Loss           | 1 % random loss on the shaped link                               | Wrong ups, and false probe fails |
-| Competing flow | One TCP Cubic flow on the shaped link (part 1 phase 5's harness) | Wrong ups from a moving share    |
+| Condition      | Change                                                                                                                                                                               | Targets                                                                                |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| Baseline       | None                                                                                                                                                                                 | Part 1's setup                                                                         |
+| Low capacity   | Traces with a 1 Mbps reference instead of 2 or 4 Mbps (RFC 8867 leaves the reference open): A runs 1, 2.5, 0.6, 1 Mbps; B 2, 1, 1.75, 0.5, 1 Mbps; D sits just under the 1 Mbps rung | Stuck low: the player lives on the 0.5 to 2 Mbps rungs, whose frames are a few packets |
+| Loss           | 1 % random loss on the shaped link                                                                                                                                                   | Wrong ups, and false probe fails                                                       |
+| Competing flow | One TCP Cubic flow on the shaped link (part 1 phase 5's harness)                                                                                                                     | Wrong ups from a moving share                                                          |
+
+### Pilot
+
+Before building three rules and five triggers, one small run checks that the approach works.
+
+- **Build:** SWMA only, in the harness player, with two triggers: the stuck timer (S) and the
+  gate (G). The track prober from part 1. A trace reference option in `experiment.sh` for the
+  low-capacity traces (`player_result.py` already scores time below fit and wrong ups).
+- **Run:** SWMA without probes and with S + G, on traces A and D, at the baseline and at low
+  capacity, all on part 1's ladder, 3 repetitions: 24 sessions, about 2 hours.
+- **Go, if all three hold:**
+  1. Without probes, SWMA spends at least 20 % of the session below the rung that fits at low
+     capacity. If not, SWMA isn't stuck in this setup, and B's premise needs rethinking.
+  2. With S + G, that time halves or better and MOS rises, with no more wrong ups.
+  3. On trace D, where every probe fails, probes cost at most 10 % of the media bytes and at
+     most 100 ms of live p95 latency.
+
+The criteria are set before the run. A failed criterion says what to change before B1: the
+conditions (1), the triggers (2) or the backoff (3).
 
 ### Stages
 
-B runs in stages, each deciding the next.
+B runs in stages after the pilot, each deciding the next.
 
 | Stage | Runs                                                                                                                                                   | Sessions | Hours |
 | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- | ----- |
 | B1    | No probes: Throughput, LoL+, SWMA × 4 conditions × 3 traces × 5 reps; ML the same, for reference                                                       | 180 + 60 | 19    |
 | B2    | Full probe mode: the three rules × 4 conditions × 3 traces × 5 reps                                                                                    | 180      | 14    |
 | B3    | Leave one trigger out of the full mode (no G, no S, no R + U + C), the three rules, the two conditions where B2 differs most from B1, 3 traces, 3 reps | 162      | 13    |
-| B4    | Stuck timer T at 5 and 20 s against B2's 10 s: Throughput and SWMA, low ladder, 3 traces, 3 reps                                                       | 36       | 3     |
+| B4    | Stuck timer T at 5 and 20 s against B2's 10 s: Throughput and SWMA, low capacity, 3 traces, 3 reps                                                     | 36       | 3     |
 
 About 618 sessions and 49 hours. B1 alone answers where each rule fails, from its logs, before
 any probe runs: if a rule never gets stuck, S has nothing to fix for it, and B3 can drop it.
@@ -256,7 +277,7 @@ cost. The boundary between "probes help" and "probes only cost" is the finding.
 | 4   | Harness player: Throughput, LoL+ and SWMA controllers as plugins in `scripts/probing/player`, with the probe triggers (G, S, R, U, C) as switches; log each probe's and up's trigger | Each controller's rules have in-source tests; a smoke session per mode |
 | 5   | Reuse the track prober from `plugins/abr/probe.ts` in those controllers                                                                                                              | A probe-mode session logs probe verdicts                               |
 | 6   | Harness: `--controllers`, `--abr-mode none,full,no-g,no-s,no-ruc`, `--stuck-after`, `--loss`; K players for A3                                                                       | A B cell and an A3 cell run end to end                                 |
-| 7   | Publisher: the low ladder from `bbb.mp4`; traces scaled to it                                                                                                                        | A low-ladder session plays every rung                                  |
+| 7   | Harness: `--trace-reference` for the low-capacity traces                                                                                                                             | A low-capacity trace A plays the 0.5 to 2 Mbps rungs                   |
 | 8   | Scoring: extend `player_result.py` and the part 1 scoring scripts with controller, mode, switch metrics and relay stats                                                              | Part 1's phase 4 numbers come out unchanged                            |
 
 Order: 1 to 3, then run A1 and A2 while 4 to 8 are built; then A3 and B.
@@ -264,6 +285,5 @@ Order: 1 to 3, then run A1 and A2 while 4 to 8 are built; then A3 and B.
 ## Open decisions
 
 - B's run budget: about 49 hours over four stages; B3 and B4 can shrink after B1 and B2.
-- The low ladder's bitrates.
 - The relay host's desktop Chrome during A: close it, or record an idle baseline and subtract.
 - A second client host if hp saturates before the relay does in A2.
