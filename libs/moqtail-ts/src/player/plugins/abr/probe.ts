@@ -217,6 +217,10 @@ interface InFlight {
   subscription?: bigint
   /** The relay ended the track probe, or refused it. */
   ended: boolean
+  /** Seconds the relay asked to wait before probing again, when it refused the track probe. */
+  retryAfter?: number
+  /** When the wait the relay asked for is over, from the first settle after the refusal. */
+  retryAt?: number
 }
 
 interface Estimate {
@@ -401,6 +405,15 @@ export class Prober {
     others: readonly Arrival[],
     nextBitrate: number | undefined,
   ): number | undefined {
+    // A refusal says nothing about the link: the probe stays in flight until the relay takes another
+    if (inFlight.retryAfter !== undefined) {
+      inFlight.retryAt ??= now + inFlight.retryAfter
+      if (now < inFlight.retryAt) return undefined
+
+      this.cancel()
+      return undefined
+    }
+
     const deadline = inFlight.requestedAt + PROBE_SECONDS + PROBE_TIMEOUT
     const lastAt = inFlight.arrivals.at(-1)?.at ?? inFlight.requestedAt
     const over = inFlight.ended && now - lastAt >= PROBE_QUIET
@@ -469,8 +482,9 @@ export class Prober {
         forward: true,
       })
 
-      // A refused probe counts as a failed one, so the next waits out the backoff
+      // A refusal to retry later waits that out; one never to retry counts as a failed probe
       if (!('stream' in result)) {
+        if (result.retryInterval > 0n) inFlight.retryAfter = Number(result.retryInterval - 1n) / 1000
         inFlight.ended = true
         return
       }
@@ -702,14 +716,14 @@ if (import.meta.vitest) {
     })
 
     describe('track probe', () => {
-      const trackClient = (result: 'accept' | 'refuse') => {
+      const trackClient = (result: 'accept' | 'refuse', retryInterval = 0n) => {
         const done = Promise.withResolvers<undefined>()
         return {
           done,
           subscribe: vi.fn(async () =>
             result === 'accept'
               ? { requestId: 5n, stream: new ReadableStream(), done: done.promise }
-              : { errorCode: 1n, reasonPhrase: 'refused' },
+              : { kind: 'requestError', errorCode: 1n, retryInterval, reasonPhrase: 'refused' },
           ),
           unsubscribe: vi.fn(async () => {}),
         }
@@ -774,7 +788,7 @@ if (import.meta.vitest) {
         })
       })
 
-      test('a refused probe fails and backs off', async () => {
+      test('a probe refused for good fails and backs off', async () => {
         const client = trackClient('refuse')
         const prober = new Prober()
         prober.startTrack(client as unknown as MOQtailClient, 1e6, 2e6, 0)
@@ -783,6 +797,21 @@ if (import.meta.vitest) {
 
         expect(prober.settle(0.6, [], 2e6)).toBe(0)
         expect(prober.observe(1)).toMatchObject({ probeEstimate: 0, probeFailures: 1, probing: false }) // no room
+      })
+
+      test('a probe refused for now stays in flight until the relay takes another, and is no failure', async () => {
+        const client = trackClient('refuse', 401n) // 400 ms
+        const prober = new Prober()
+        prober.startTrack(client as unknown as MOQtailClient, 1e6, 2e6, 0)
+        await vi.waitFor(() => expect(client.subscribe).toHaveBeenCalled())
+        await Promise.resolve()
+
+        expect(prober.settle(0.1, [], 2e6)).toBeUndefined()
+        expect(prober.settle(0.4, [], 2e6)).toBeUndefined()
+        expect(prober.probing).toBe(true)
+
+        expect(prober.settle(0.5, [], 2e6)).toBeUndefined()
+        expect(prober.observe(0.5)).toMatchObject({ probeEstimate: null, probeFailures: 0, probing: false })
       })
     })
 

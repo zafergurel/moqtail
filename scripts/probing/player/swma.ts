@@ -49,7 +49,7 @@ export type SwmaMode = 'none' | 'probe'
 export interface SwmaDecision {
   action: 'Stay' | 'Up' | 'Down' | 'Probe'
   /** Why an up, a down or a probe happened. */
-  cause?: 'start' | 'swma' | 'congestion' | 'gate' | 'stuck' | 'veto' | 'unsure'
+  cause?: 'start' | 'swma' | 'congestion' | 'gate' | 'stuck' | 'veto' | 'unsure' | 'refused'
   playing: number
   switchedTo?: number
   estimateBps: number
@@ -203,6 +203,9 @@ interface Probe {
   startedAt: number
   arrivals: Arrival[]
   ended: boolean
+  /** Seconds the relay asked to wait, when it refused the probe for now. */
+  retryAfter?: number
+  retryAt?: number
   cancel: () => void
 }
 
@@ -430,7 +433,9 @@ export class SwmaController implements AbrController {
           groupOrder: GroupOrder.Ascending,
           forward: true,
         })
+        // A refusal to retry later waits that out; one never to retry counts as a failed probe
         if (!('stream' in result)) {
+          if (result.retryInterval > 0n) probe.retryAfter = Number(result.retryInterval - 1n) / 1000
           probe.ended = true
           return
         }
@@ -453,6 +458,16 @@ export class SwmaController implements AbrController {
   #settleProbe(ladder: Ladder, now: number): void {
     const probe = this.#probe
     if (!probe) return
+
+    // A refusal says nothing about the link, so the backoff stays as it was
+    if (probe.retryAfter !== undefined) {
+      probe.retryAt ??= now + probe.retryAfter
+      if (now < probe.retryAt) return
+
+      this.#probe = undefined
+      this.#pending = { action: 'Stay', cause: 'refused' }
+      return
+    }
 
     // Judged early, a probe sees only the objects that came before the queue filled
     const lastAt = probe.arrivals.at(-1)?.at ?? probe.startedAt
