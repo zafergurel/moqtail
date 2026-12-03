@@ -59,8 +59,19 @@ when done. Plans: `dev/probing-plan.md` (part 1), `dev/probing-study-2-plan.md` 
       the delay jump within each group. Recommend constant-rate probes for measurement; the
       player uses only those. In the draft, say a probe track for bandwidth estimation should be
       sent at a constant rate.
-- [ ] Remaining wrong fails with the trend judge are on `p2-delay` (45) and `p2-loss` (47): find
-      why (long delay, retransmissions).
+- [x] Remaining wrong fails with the trend judge, `p2-delay` (45) and `p2-loss` (47): the
+      transport, not the judge, and both fail safe (no wrong up-switch). `p2-delay`: all Cubic at
+      300 and 600 ms RTT (BBR passes every one); the delay jumps about 110 ms while Cubic's window
+      grows, then drains, so the link has room the transport can't use within the probe. The rate
+      judge failed these too. `p2-loss`: a lost packet holds up the probe's stream for about an
+      RTT (head-of-line), so objects arrive late in a run and the delay saw-tooths; Cubic at 5 %
+      loss delivered no probe data at all (60 of 60).
+- [ ] Lower-envelope trend (minimum delay in 8 slices of the probe, then the same fit): with
+      synthetic 30 ms jitter, 11 wrong passes and 151 wrong fails against 27 and 211 for the fit
+      through every object, but more unsure (1623 against 1293). It doesn't fix the loss and
+      Cubic cases. Skipping the probe's start lets many short links pass (139 wrong passes):
+      rejected. Decide after the real jitter runs (`p4d-trend-j30/90`). Script: scratchpad
+      `envelope.py`.
 - [ ] Phases 4 and 5 can't be re-judged offline: the player logged no probe objects then. Rerun
       their `track` cells with the trend judge to show the results hold (phase 4 track: 120
       sessions, about 4 h; phase 5 more). Only when agreed.
