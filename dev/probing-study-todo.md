@@ -168,6 +168,11 @@ when done. Plans: `dev/probing-plan.md` (part 1), `dev/probing-study-2-plan.md` 
       Running: built from 63c7a86d with `CONFIRMING = 2` in `features.ts` (deployed as
       `63c7a86d+a6ef62909dbe`), not committed; the source is back at 3, rebuild before the next
       deploy.
+      Result (two passes, still asking the model; three-pass `p4d-fix-*` in brackets): no wrong
+      up-switch. Time below fit 59/47/69/46 s (40/70/92/14). Passes from 0.5 Mbps fall from
+      38/67/90/15 to 11/6/17/13: the player leaves 0.5 sooner, then waits at 1 Mbps, where the
+      model holds it (20–29 passes from 1 Mbps a run). Wrong passes from 2 Mbps 5/2/2/1 of 92
+      decided. Mixed, as the model replay predicted; `p4d-up-*` drops the model.
 
 - [ ] What blocks the up switch with track probes: the model, through two inputs. Replaying the
       bundled model (its odds of Up over Stay, other inputs approximated) over the decisions where
