@@ -138,6 +138,17 @@ when done. Plans: `dev/probing-plan.md` (part 1), `dev/probing-study-2-plan.md` 
       never to retry still fails). Rerun `p4d-fix-j0/j30/j90/l1` (`g1`, trace D, 10 sessions
       each) to settle time below fit; then phases 4 and 5 track.
 
+- [x] `p4d-fix-j0/j30/j90/l1` (`g1`, the refusal fix, 10 sessions each). No wrong up-switch.
+      Wrong passes from 2 Mbps: 2/1/0/2 of 27/14/16/39 (`g1` before: 1/0/1/0, per group:
+      1/2/2/2). Fail or unsure with room (0.5 and 1 Mbps): 2/1/11/0 (`g1` 0/1/15/3). Refusals
+      still come (2/3/9/1), now waited out with no failure. Time below fit 40/70/92/14 s, but
+      sessions are bimodal: 0 s or about 118 s (the whole session). It's the controller, not the
+      probes: up needs 3 fresh passes (each fresh for 10 s), and the model probes every 7–15 s,
+      so passes rarely line up (`fix-j30` rep 1: passes at 9, 16.5, 25.5 s age out; passes at
+      30, 33, 37.5 s go up; at 1 Mbps passes 9–15 s apart never do). Judge probing by verdicts,
+      not time below fit; time below fit needs many more sessions or a controller that probes
+      while evidence is building.
+
 ## Keeping part 1 reproducible
 
 - [x] Move part 1's analysis scripts out of the session scratchpad into the repo
