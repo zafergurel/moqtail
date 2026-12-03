@@ -169,6 +169,20 @@ when done. Plans: `dev/probing-plan.md` (part 1), `dev/probing-study-2-plan.md` 
       `63c7a86d+a6ef62909dbe`), not committed; the source is back at 3, rebuild before the next
       deploy.
 
+- [ ] What blocks the up switch with track probes: the model, through two inputs. Replaying the
+      bundled model (its odds of Up over Stay, other inputs approximated) over the decisions where
+      up was allowed: `p4d-two-j0` from 1 Mbps, 91 such decisions at a mean buffer of 0.91 s,
+      0 ups taken, 0.6 expected; at a 3 s buffer 3.0, at 5 s 7.2. So the buffer matters (about
+      0.7 % a decision at 1 s, 1.7 % at 2 s, 7.6 % at 5 s), but the live latency target keeps it
+      near 1 s. The bigger input is the probe estimate: a track pass is recorded as just enough
+      for the next rendition (2.2x the playing bitrate), while a FETCH estimate is what the link
+      carried (3.8x at 1 Mbps on trace D). At a 1 s buffer the model's odds are 0.7 % a decision
+      at 2.2x, 16 % at 3.8x and 74 % at 6x. The model learned "a small margin means wait", and
+      every track pass looks like a small margin. This also held in part 1's phase 4 and 5 track
+      runs, so their time below fit is biased against track by the model, not by the probes.
+      Options: go up on track evidence without asking the model; or retrain with track probes.
+      Script: scratchpad `replay.mts`, `pup.mts`.
+
 ## Keeping part 1 reproducible
 
 - [x] Move part 1's analysis scripts out of the session scratchpad into the repo
