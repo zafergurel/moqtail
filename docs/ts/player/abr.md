@@ -49,7 +49,7 @@ For its first 2 s of live video it stays put unless playback stalls. [How the pl
 
 An invalid `tickMs` or `probe` is a `TypeError` when the player is created.
 
-With `probe: 'fetch'`, a probe fetches objects it already received, as above, and the player goes up when three recent probes agree. With `probe: 'track'`, a probe subscribes for 1 s to a paced probe track the relay generates, at the rate that fills the link up to the next rendition's bitrate over the up margin. A probe that arrives at 0.95 of its rate or more counts as an estimate that just shows room for the next rendition. As with FETCH probes, the player goes up only when three recent probes agree and the model chooses to. `'track'` needs a relay with the probe plugin enabled. Without it, every probe is refused and the player never goes up.
+With `probe: 'fetch'`, a probe fetches objects it already received, as above, and the player goes up when three recent probes agree. With `probe: 'track'`, a probe subscribes for 1 s to a paced probe track the relay generates, at the rate that fills the link up to the next rendition's bitrate over the up margin. A probe that arrives at 0.95 of its rate or more, with at least 0.9 of its bytes, counts as an estimate that just shows room for the next rendition. As with FETCH probes, the player goes up only when three recent probes agree and the model chooses to. `'track'` needs a relay with the probe plugin enabled. Without it, every probe is refused and the player never goes up.
 
 To log each decision with the name of its action:
 

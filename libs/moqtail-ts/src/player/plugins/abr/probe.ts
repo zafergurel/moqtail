@@ -85,6 +85,8 @@ const PROBE_NAMESPACE = '.session/.probe'
 const TRACK_PROBE_PRIORITY = 255
 /** A track probe passes when this share of its rate arrives: WebRTC's rule for paced probes. */
 const UNSATURATED = 0.95
+/** Below this share of a track probe's bytes, the link cut it short, and its arrivals can't be timed. */
+const PROBE_DELIVERED = 0.9
 /** A track probe the relay ended has delivered all it will once nothing arrived for this many seconds. */
 const PROBE_QUIET = 0.5
 
@@ -101,17 +103,22 @@ export function trackProbeRate(current: number, next: number): number {
   return Math.ceil(next / UP_MARGIN) - current
 }
 
-/** Whether a track probe sent at `rate` bits per second arrived at nearly that rate. */
+/**
+ * Whether a track probe sent at `rate` bits per second arrived at nearly that rate. Most of its
+ * bytes must arrive: a probe the link cut short arrives in one burst that reads as fast.
+ */
 export function trackProbePassed(probe: readonly Arrival[], rate: number): boolean {
   if (probe.length < 2) return false
+
+  const total = probe.reduce((sum, arrival) => sum + arrival.bytes, 0)
+  if (total * 8 < PROBE_DELIVERED * rate * PROBE_SECONDS) return false
 
   // The first object marks when receiving began, so its bytes arrived before the interval
   const first = probe[0]!
   const last = probe[probe.length - 1]!
-  const bytes = probe.reduce((sum, arrival) => sum + arrival.bytes, 0) - first.bytes
   const seconds = last.at - first.at
 
-  return seconds > 0 && (bytes * 8) / seconds >= UNSATURATED * rate
+  return seconds > 0 && ((total - first.bytes) * 8) / seconds >= UNSATURATED * rate
 }
 
 /**
@@ -516,13 +523,15 @@ if (import.meta.vitest) {
     expect(trackProbeRate(4_000_000, 8_000_000)).toBe(4_888_889)
   })
 
-  test('trackProbePassed needs nearly the whole rate to arrive', () => {
+  test('trackProbePassed needs nearly the whole rate and most of the bytes to arrive', () => {
     // 10 objects of 1000 bytes, 0.1 s apart: 9000 bytes over 0.9 s after the first, 80 kbps
     const paced = (gap: number) => Array.from({ length: 10 }, (_, i) => ({ at: i * gap, bytes: 1000 }))
 
     expect(trackProbePassed(paced(0.1), 80_000)).toBe(true)
     expect(trackProbePassed(paced(0.1), 84_000)).toBe(true) // 0.952 of it
     expect(trackProbePassed(paced(0.11), 80_000)).toBe(false) // 0.91 of it
+    // Cut short: 4 of 10 objects arrived, quickly
+    expect(trackProbePassed(paced(0.01).slice(0, 4), 80_000)).toBe(false)
     expect(trackProbePassed(paced(0.1).slice(0, 1), 80_000)).toBe(false)
   })
 
