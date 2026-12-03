@@ -34,7 +34,7 @@ import {
   type Observation,
 } from './features'
 import type { Policy } from './policy'
-import { planProbe, probeBytes, Prober, type ProbeBackend, type ProbeTarget } from './probe'
+import { type Arrival, planProbe, probeBytes, Prober, type ProbeBackend, type ProbeTarget } from './probe'
 import { Signals } from './signals'
 
 /** @public What the controller decided on a tick, for logging. */
@@ -125,8 +125,12 @@ export class MlAbrController implements AbrController {
 
     const unfollow = followData(player, (event, track, header) => {
       if (header.stream === 'subgroup' && !prober.carries(track)) signals.received(event, track)
-      else if (event.kind === 'object')
-        prober.received(track, header.requestId, { at: event.at / 1000, bytes: event.payloadLength })
+      else if (event.kind === 'object') {
+        // A track probe's objects carry the relay's send time in µs
+        const arrival: Arrival = { at: event.at / 1000, bytes: event.payloadLength }
+        if (event.locTimestamp !== undefined) arrival.sent = Number(event.locTimestamp) / 1e6
+        prober.received(track, header.requestId, arrival)
+      }
     })
 
     const unclient = eachClient(player, () => {

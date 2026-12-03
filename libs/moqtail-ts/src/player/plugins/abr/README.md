@@ -68,10 +68,15 @@ all of it has arrived, when it falls too far behind the pace that would show roo
 
 With `probe: 'track'`, a probe instead subscribes to the relay's paced probe track
 `.session/.probe/d1000-r<rate>`, at priority 255, where the rate fills the link up to the next
-bitrate over the 0.9 up margin: the link a FETCH estimate must show to go up. It passes when its
-objects arrive at 0.95 of that rate or more and at least 0.9 of its bytes arrive: a probe the link
-cut short arrives in a burst that reads as fast. It ends 0.5 s after the relay's PUBLISH_DONE once
-nothing more arrives, or 3 s after it started. A pass is recorded as an estimate of the next
+bitrate over the 0.9 up margin: the link a FETCH estimate must show to go up. The relay stamps
+each object with its send time, so the prober fits a line through their one-way delays over send
+time. Over a link with room the delay stays flat; over one without, it grows by
+1 / (arrival rate over sending rate) - 1 per second. The probe passes when at least 0.9 of its
+bytes arrive and the slope, plus two standard errors, stays under the 0.95 limit; it fails when the
+slope minus two standard errors is over it. A probe the link cut short fails the byte check, and
+one in between is unsure: too much jitter to tell. An unsure probe records nothing and leaves the
+backoff alone. Objects without a send time fall back to their rate from first to last arrival.
+It ends 0.5 s after the relay's PUBLISH_DONE once nothing more arrives, or 3 s after it started. A pass is recorded as an estimate of the next
 bitrate over the up margin, rounded up. From there it follows FETCH probes: three fresh estimates
 are evidence, and the model decides. A fail, or a refusal, is recorded as what arrived and
 backs off like a FETCH probe that found no room.

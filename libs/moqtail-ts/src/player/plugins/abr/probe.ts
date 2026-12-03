@@ -61,7 +61,12 @@ interface ProbeRange {
 export interface Arrival {
   at: number
   bytes: number
+  /** When the relay sent it, wall-clock seconds: a track probe's objects carry it. */
+  sent?: number
 }
+
+/** What a track probe showed: room for its rate, none, or too much jitter to tell. */
+export type ProbeVerdict = 'pass' | 'fail' | 'unsure'
 
 /** The track a probe FETCHes from. */
 export interface ProbeTarget {
@@ -89,6 +94,8 @@ const UNSATURATED = 0.95
 const PROBE_DELIVERED = 0.9
 /** A track probe the relay ended has delivered all it will once nothing arrived for this many seconds. */
 const PROBE_QUIET = 0.5
+/** Standard errors by which a track probe's delay trend must clear its limit to decide. */
+const TREND_CONFIDENCE = 2
 
 /** Bytes a probe for `next` needs on top of live delivery at `current`, both in bits per second. */
 export function probeBytes(current: number, next: number): number {
@@ -119,6 +126,30 @@ export function trackProbePassed(probe: readonly Arrival[], rate: number): boole
   const seconds = last.at - first.at
 
   return seconds > 0 && ((total - first.bytes) * 8) / seconds >= UNSATURATED * rate
+}
+
+/**
+ * Whether a track probe sent at `rate` bits per second showed room for that rate, judged by the
+ * trend of its objects' one-way delay. Over a link with room the delay stays flat; over one
+ * without, it grows by the shortfall: 1 / (arrival rate over sending rate) - 1 per second. A line
+ * through every object averages out jitter, and its scatter tells how much there was, so a probe
+ * decides only when the trend clears the 0.95 limit by `TREND_CONFIDENCE` standard errors. Objects
+ * without a send time fall back to `trackProbePassed`.
+ */
+export function trackProbeVerdict(probe: readonly Arrival[], rate: number): ProbeVerdict {
+  const total = probe.reduce((sum, arrival) => sum + arrival.bytes, 0)
+  if (total * 8 < PROBE_DELIVERED * rate * PROBE_SECONDS) return 'fail'
+
+  const stamped = probe.every((arrival) => arrival.sent !== undefined)
+  if (!stamped || probe.length < 3) return trackProbePassed(probe, rate) ? 'pass' : 'fail'
+
+  const trend = delayTrend(probe)
+  if (trend === undefined) return 'unsure'
+
+  const limit = 1 / UNSATURATED - 1
+  if (trend.slope + TREND_CONFIDENCE * trend.error <= limit) return 'pass'
+  if (trend.slope - TREND_CONFIDENCE * trend.error > limit) return 'fail'
+  return 'unsure'
 }
 
 /**
@@ -359,7 +390,8 @@ export class Prober {
   /**
    * Ends a track probe once the relay ended it and its objects stopped, or it timed out. A pass
    * is reported as just enough room for `nextBitrate`; a probe sized for that rendition says
-   * nothing about a higher one. A fail is reported as what arrived, like a FETCH probe.
+   * nothing about a higher one. A fail is reported as what arrived, like a FETCH probe. An unsure
+   * probe reports nothing and leaves the backoff alone, so the next probe may follow at once.
    */
   #settleTrack(
     inFlight: InFlight,
@@ -376,7 +408,13 @@ export class Prober {
     this.cancel()
 
     const arrivals = inFlight.arrivals.filter(({ at }) => at <= deadline)
-    const passed = nextBitrate !== undefined && trackProbePassed(arrivals, rate)
+    const verdict = nextBitrate === undefined ? 'fail' : trackProbeVerdict(arrivals, rate)
+    if (verdict === 'unsure') {
+      this.#endedAt = now
+      return undefined
+    }
+
+    const passed = nextBitrate !== undefined && verdict === 'pass'
     // Rounded up: the up rule multiplies by UP_MARGIN again, and exact division lands a hair under the bitrate
     const bytesPerSecond = passed
       ? Math.ceil(nextBitrate / 8 / UP_MARGIN)
@@ -468,6 +506,23 @@ function median(values: readonly number[]): number {
   return ordered.length % 2 === 1 ? ordered[middle]! : (ordered[middle - 1]! + ordered[middle]!) / 2
 }
 
+/** The least-squares slope of one-way delay over send time, and its standard error. */
+function delayTrend(probe: readonly Arrival[]): { slope: number; error: number } | undefined {
+  // The two clocks differ by a constant, which the slope doesn't see
+  const xs = probe.map((arrival) => arrival.sent!)
+  const ys = probe.map((arrival) => arrival.at - arrival.sent!)
+  const n = probe.length
+  const meanX = xs.reduce((sum, x) => sum + x, 0) / n
+  const meanY = ys.reduce((sum, y) => sum + y, 0) / n
+
+  const sxx = xs.reduce((sum, x) => sum + (x - meanX) ** 2, 0)
+  if (sxx === 0) return undefined
+
+  const slope = xs.reduce((sum, x, i) => sum + (x - meanX) * (ys[i]! - meanY), 0) / sxx
+  const residuals = xs.reduce((sum, x, i) => sum + (ys[i]! - meanY - slope * (x - meanX)) ** 2, 0)
+  return { slope, error: Math.sqrt(residuals / (n - 2) / sxx) }
+}
+
 if (import.meta.vitest) {
   const { describe, test, expect, vi } = import.meta.vitest
 
@@ -533,6 +588,40 @@ if (import.meta.vitest) {
     // Cut short: 4 of 10 objects arrived, quickly
     expect(trackProbePassed(paced(0.01).slice(0, 4), 80_000)).toBe(false)
     expect(trackProbePassed(paced(0.1).slice(0, 1), 80_000)).toBe(false)
+  })
+
+  test('trackProbeVerdict judges the delay trend, and stays unsure in heavy jitter', () => {
+    // 50 objects of 2000 bytes sent 20 ms apart: 800 kbps
+    const rate = 800_000
+    const probe = (delay: (i: number) => number) =>
+      Array.from({ length: 50 }, (_, i) => ({ sent: 1000 + i * 0.02, at: i * 0.02 + delay(i), bytes: 2000 }))
+    // Fixed scatter instead of random: alternating ±`ms` of extra delay
+    const jitter = (ms: number) => (i: number) => (i % 2 === 0 ? ms : -ms) / 1000
+
+    expect(trackProbeVerdict(probe(jitter(5)), rate)).toBe('pass')
+    // Arriving at 0.8 of the sending rate: the delay grows 0.25 s per second
+    expect(
+      trackProbeVerdict(
+        probe((i) => i * 0.02 * 0.25),
+        rate,
+      ),
+    ).toBe('fail')
+    // Arriving at 0.96 of it: 0.0417 s per second, under the 0.0526 limit, but 30 ms of scatter hides that
+    expect(
+      trackProbeVerdict(
+        probe((i) => i * 0.02 * 0.0417 + jitter(30)(i)),
+        rate,
+      ),
+    ).toBe('unsure')
+    // Cut short: 20 of 50 objects
+    expect(trackProbeVerdict(probe(jitter(5)).slice(0, 20), rate)).toBe('fail')
+    // Without send times, the rate rule
+    expect(
+      trackProbeVerdict(
+        probe(jitter(0)).map(({ at, bytes }) => ({ at, bytes })),
+        rate,
+      ),
+    ).toBe('pass')
   })
 
   describe('Prober', () => {
@@ -655,6 +744,33 @@ if (import.meta.vitest) {
         expect(probeFailures).toBe(0)
         expect(evidence! * 8 * UP_MARGIN).toBeGreaterThanOrEqual(2e6)
         expect(evidence! * 8 * UP_MARGIN).toBeLessThan(2e6 + 100)
+      })
+
+      test('an unsure probe reports nothing and leaves the backoff alone', async () => {
+        const client = trackClient('accept')
+        const prober = new Prober()
+        prober.startTrack(client as unknown as MOQtailClient, 1e6, 2e6, 0)
+        await vi.waitFor(() => expect(client.subscribe).toHaveBeenCalled())
+
+        // 1.2 Mbps sent evenly, arriving with ±60 ms of scatter around a delay that grows 3 % a second
+        for (let i = 0; i <= 10; i++) {
+          const jitter = i % 2 === 0 ? 0.06 : -0.06
+          prober.received('d1000-r1222223', undefined, {
+            sent: 50 + i * 0.1,
+            at: 0.2 + i * 0.103 + jitter,
+            bytes: 15_000,
+          })
+        }
+        client.done.resolve(undefined)
+        await Promise.resolve()
+
+        expect(prober.settle(2, [], 2e6)).toBeUndefined()
+        expect(prober.observe(2)).toMatchObject({
+          probeEstimate: null,
+          probeFailures: 0,
+          probing: false,
+          sinceProbe: 0,
+        })
       })
 
       test('a refused probe fails and backs off', async () => {
