@@ -165,6 +165,9 @@ when done. Plans: `dev/probing-plan.md` (part 1), `dev/probing-study-2-plan.md` 
       run. FETCH keeps 3, and the phase 4 and 5 reruns that confirm part 1 keep 3 for both. For
       the paper: a probe judge with confidence needs fewer probes, so less probe traffic and a
       faster climb.
+      Running: built from 63c7a86d with `CONFIRMING = 2` in `features.ts` (deployed as
+      `63c7a86d+a6ef62909dbe`), not committed; the source is back at 3, rebuild before the next
+      deploy.
 
 ## Keeping part 1 reproducible
 
