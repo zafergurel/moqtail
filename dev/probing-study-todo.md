@@ -50,11 +50,15 @@ when done. Plans: `dev/probing-plan.md` (part 1), `dev/probing-study-2-plan.md` 
       passes, 299 wrong fails; trend judge 1 wrong pass, 92 wrong fails, 359 unsure (8 %). Part 1's
       conclusion that pacing works holds and gets stronger. Truth bands: room >= the probe rate
       should pass, < 0.9 of it should fail.
-- [ ] Frame-shaped probes (`-f30-g30-k5`, 1030): the trend judge passes 138 without room (rate
-      judge 2). The relay stamps an object when it can write it, so a held-back burst hides the
-      wait, and keyframe bursts aren't a constant rate. Judging against the pacing schedule
-      instead of the stamps: 98. Say in the paper that the trend judge is for constant-rate
-      probes; the player uses only those.
+- [ ] Paper and draft: frame-shaped probes imitate a video stream but don't measure bandwidth.
+      Of 1030 (`-f30-g30-k5`): the rate judge failed 353 with room, the trend judge passed 138
+      without. Why: each keyframe is a burst the relay can't write out at once, so the objects
+      after it are written and stamped late (stamped send rate 0.77 to 0.88 of the target; plain
+      probes within 0.03 %). The wait happens before the stamp, so a short link looks flat.
+      Judging against the pacing schedule instead of the stamps still passes 98: the bursts make
+      the delay jump within each group. Recommend constant-rate probes for measurement; the
+      player uses only those. In the draft, say a probe track for bandwidth estimation should be
+      sent at a constant rate.
 - [ ] Remaining wrong fails with the trend judge are on `p2-delay` (45) and `p2-loss` (47): find
       why (long delay, retransmissions).
 - [ ] Phases 4 and 5 can't be re-judged offline: the player logged no probe objects then. Rerun
