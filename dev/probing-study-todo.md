@@ -116,6 +116,15 @@ when done. Plans: `dev/probing-plan.md` (part 1), `dev/probing-study-2-plan.md` 
       link can carry, so they were already at the client, held behind a lost packet. The fit
       falls, so they pass. The `g1` runs test the fix.
 
+- [ ] The player probes again before the relay allows: after a pass or an unsure there's no
+      backoff, so the next probe goes out about 0.5 s after the relay ended the last one, and the
+      relay refuses it (`session_min_gap` 1 s: "too soon after the last probe", with a retry
+      interval). The library counts a refusal as a failed probe, so it backs off. `p4d-obj-j0`: 6
+      of the 12 misses from 0.5 Mbps are these refusals (no data). Fix after the `g4` build is
+      deployed (the chain won't deploy over a changed `probe.ts`): a refusal with a retry interval
+      is not a failure, and the next probe waits it out. Score the `p4d-*` runs without refused
+      probes; time below fit includes their backoff.
+
 ## Keeping part 1 reproducible
 
 - [x] Move part 1's analysis scripts out of the session scratchpad into the repo
