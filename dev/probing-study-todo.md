@@ -149,6 +149,23 @@ when done. Plans: `dev/probing-plan.md` (part 1), `dev/probing-study-2-plan.md` 
       not time below fit; time below fit needs many more sessions or a controller that probes
       while evidence is building.
 
+- [ ] Two passes instead of three for track probes (`p4d-two-j0/j30/j90/l1`). Why: the 3 came
+      from FETCH probes, whose estimate is one burst of cached objects and noisy, so the median
+      of 3 filters outliers. A track probe's verdict is already a test: it passes only when the
+      delay trend clears the limit by two standard errors, and says unsure when it can't tell.
+      So one pass carries confidence a FETCH estimate doesn't, and fewer are needed. Three are
+      also slow: the controller probes every 7–15 s, so three passes span 8.5–45 s (median per
+      run) and often outlive the 10 s a pass stays fresh, which is why sessions stay at the
+      bottom (0 or ~118 s below fit). Forcing the probes closer together would burst the link
+      (3 probes in about 4 s), so the count goes down instead. From the 120 trace D sessions so
+      far (fail resets, unsure and refused skipped): from 2 Mbps (wrong) 1 pass happened 13
+      times, 2 in a row once, 3 in a row never; from 0.5 and 1 Mbps (right) 124, 98 and 82
+      times. Two keep most of the safety (one wrong up in 120 sessions, by that count) and
+      climb in about half the time. The count is from runs that needed 3, so it needs a real
+      run. FETCH keeps 3, and the phase 4 and 5 reruns that confirm part 1 keep 3 for both. For
+      the paper: a probe judge with confidence needs fewer probes, so less probe traffic and a
+      faster climb.
+
 ## Keeping part 1 reproducible
 
 - [x] Move part 1's analysis scripts out of the session scratchpad into the repo
