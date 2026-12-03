@@ -109,10 +109,13 @@ when done. Plans: `dev/probing-plan.md` (part 1), `dev/probing-study-2-plan.md` 
       against the schedule. If they fall behind, judge against the planned schedule instead of
       the stamps (same verdicts as the stamps on part 1's plain probes).
 
-- [ ] `g4` (4 objects per stream) against `g1`: a quarter of the streams, and a lost packet holds
+- [x] `g4` (4 objects per stream) against `g1`: a quarter of the streams, and a lost packet holds
       up at most the 3 objects after it (about 60 ms at 20 ms pacing) instead of the rest of the
-      probe. Queued after the `g1` runs: `p4d-g4-j90` and `p4d-g4-l1`, built from the `g1`
-      commit with `-g4` in place of `-g1` in `probe.ts` and `swma.ts`, not committed.
+      probe. `p4d-g4-j90` and `p4d-g4-l1`, built from the `g1` commit with `-g4` in place of
+      `-g1`, not committed. Wrong passes from 2 Mbps (90 ms / 1 % loss): per group 2/2, `g1` 1/0,
+      `g4` 1/1. Fail or unsure with room (0.5 and 1 Mbps): per group 18/15, `g1` 15/3, `g4` 14/12.
+      No wrong up-switch. Under loss `g4` is close to one stream per group: 3 objects behind a
+      loss are enough to hide the queue's trend. `g1` stays.
 
 - [x] Trace D with the trend judge, one stream per group (`p4d-trend-j0/j30/j90`, 10 sessions
       each; netem slots up to 0, 30, 90 ms). No wrong up-switch. Wrong passes from 2 Mbps (4 Mbps
@@ -130,7 +133,10 @@ when done. Plans: `dev/probing-plan.md` (part 1), `dev/probing-study-2-plan.md` 
       of the 12 misses from 0.5 Mbps are these refusals (no data). Fix after the `g4` build is
       deployed (the chain won't deploy over a changed `probe.ts`): a refusal with a retry interval
       is not a failure, and the next probe waits it out. Score the `p4d-*` runs without refused
-      probes; time below fit includes their backoff.
+      probes; time below fit includes their backoff. Fixed in c283c490 (library and harness:
+      the probe stays in flight until the interval is over, no estimate, no failure; a refusal
+      never to retry still fails). Rerun `p4d-fix-j0/j30/j90/l1` (`g1`, trace D, 10 sessions
+      each) to settle time below fit; then phases 4 and 5 track.
 
 ## Keeping part 1 reproducible
 
