@@ -96,6 +96,11 @@ const PROBE_DELIVERED = 0.9
 const PROBE_QUIET = 0.5
 /** Standard errors by which a track probe's delay trend must clear its limit to decide. */
 const TREND_CONFIDENCE = 2
+/**
+ * Track probes in a row that must pass to go up. Each verdict is already a test with confidence, so
+ * fewer are needed than FETCH's `CONFIRMING`; one alone still passes wrongly about once in 17.
+ */
+const TRACK_CONFIRMING = 2
 
 /** Bytes a probe for `next` needs on top of live delivery at `current`, both in bits per second. */
 export function probeBytes(current: number, next: number): number {
@@ -229,8 +234,9 @@ interface Estimate {
   age: number
 }
 
-/** Runs one probe at a time and keeps what the last `CONFIRMING` probes found. */
+/** Runs one probe at a time and keeps what the last few probes found. */
 export class Prober {
+  readonly #confirming: number
   #inFlight: InFlight | undefined
   /** The track the last track probe subscribed to, whose late objects are still the probe's. */
   #probeTrack: string | undefined
@@ -239,6 +245,10 @@ export class Prober {
   #estimatedAt: number | undefined
   #failures = 0
   #endedAt: number | undefined
+
+  constructor(backend: ProbeBackend = 'fetch') {
+    this.#confirming = backend === 'track' ? TRACK_CONFIRMING : CONFIRMING
+  }
 
   get probing(): boolean {
     return this.#inFlight !== undefined
@@ -385,7 +395,7 @@ export class Prober {
     return {
       probeEstimate: this.estimate ?? null,
       probeAge: this.#estimatedAt === undefined ? null : now - this.#estimatedAt,
-      evidence: fresh.length === CONFIRMING ? median(fresh) : null,
+      evidence: fresh.length === this.#confirming ? lowerMedian(fresh) : null,
       probing: this.probing,
       probeFailures: this.#failures,
       sinceProbe: this.#endedAt === undefined ? null : now - this.#endedAt,
@@ -440,7 +450,7 @@ export class Prober {
 
   #record(bytesPerSecond: number, room: boolean, now: number): void {
     this.#failures = room ? 0 : this.#failures + 1
-    this.#estimates = [...this.#estimates, { bytesPerSecond, age: 0 }].slice(-CONFIRMING)
+    this.#estimates = [...this.#estimates, { bytesPerSecond, age: 0 }].slice(-this.#confirming)
     this.#estimatedAt = now
     this.#endedAt = now
   }
@@ -519,6 +529,12 @@ function median(values: readonly number[]): number {
   const ordered = [...values].sort((a, b) => a - b)
   const middle = Math.floor(ordered.length / 2)
   return ordered.length % 2 === 1 ? ordered[middle]! : (ordered[middle - 1]! + ordered[middle]!) / 2
+}
+
+/** The median, or the lower of the middle two: of two estimates, both must show room. */
+function lowerMedian(values: readonly number[]): number {
+  const ordered = [...values].sort((a, b) => a - b)
+  return ordered[Math.ceil(ordered.length / 2) - 1]!
 }
 
 /** The least-squares slope of one-way delay over send time, and its standard error. */
@@ -729,16 +745,16 @@ if (import.meta.vitest) {
         }
       }
 
-      test('subscribes to the paced track, and three passes are evidence for exactly the next bitrate', async () => {
-        const prober = new Prober()
-        const passOnce = async (start: number) => {
+      test('subscribes to the paced track, and two passes in a row are evidence for exactly the next bitrate', async () => {
+        const prober = new Prober('track')
+        const probeOnce = async (start: number, objects: number) => {
           const client = trackClient('accept')
           prober.startTrack(client as unknown as MOQtailClient, 1e6, 2e6, start)
           await vi.waitFor(() => expect(client.subscribe).toHaveBeenCalled())
           expect(prober.carries('d1000-r1222223-g1')).toBe(true)
 
-          // 1.2 Mbps: 15_000 bytes every 0.1 s
-          for (let i = 0; i <= 10; i++) {
+          // 1.2 Mbps: 15_000 bytes every 0.1 s, the last `objects` of the 11
+          for (let i = 11 - objects; i < 11; i++) {
             prober.received('d1000-r1222223-g1', undefined, { at: start + 0.1 + i * 0.1, bytes: 15_000 })
           }
           expect(prober.settle(start + 1.2, [], 2e6)).toBeUndefined() // the relay has not ended it
@@ -746,16 +762,18 @@ if (import.meta.vitest) {
           client.done.resolve(undefined)
           await Promise.resolve()
           expect(prober.settle(start + 1.4, [], 2e6)).toBeUndefined() // not yet quiet
-          expect(prober.settle(start + 1.6, [], 2e6)).toBeCloseTo(2e6 / 8 / UP_MARGIN, 0)
+          return prober.settle(start + 1.6, [], 2e6)
         }
 
-        await passOnce(0)
-        await passOnce(2)
-        expect(prober.observe(4).evidence).toBeNull() // like FETCH estimates, one is not enough
-        await passOnce(4)
+        expect(await probeOnce(0, 11)).toBeCloseTo(2e6 / 8 / UP_MARGIN, 0)
+        expect(prober.observe(2).evidence).toBeNull() // one pass is not enough
+        await probeOnce(2, 5) // half its bytes: a fail
+        await probeOnce(4, 11)
+        expect(prober.observe(6).evidence! * 8 * UP_MARGIN).toBeLessThan(2e6) // a fail, then a pass
+        await probeOnce(6, 11)
 
         // The passes must clear the up rule, which takes UP_MARGIN of them, and not reach the rung above
-        const { evidence, probeFailures } = prober.observe(6)
+        const { evidence, probeFailures } = prober.observe(8)
         expect(probeFailures).toBe(0)
         expect(evidence! * 8 * UP_MARGIN).toBeGreaterThanOrEqual(2e6)
         expect(evidence! * 8 * UP_MARGIN).toBeLessThan(2e6 + 100)

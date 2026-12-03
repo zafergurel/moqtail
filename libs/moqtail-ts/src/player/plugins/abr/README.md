@@ -79,8 +79,11 @@ backoff alone. Objects without a send time fall back to their rate from first to
 `g1` puts each object in a group of its own, so on its own stream: a lost packet holds up only
 its object, not every object after it, which would arrive late together and hide the queue.
 It ends 0.5 s after the relay's PUBLISH_DONE once nothing more arrives, or 3 s after it started. A pass is recorded as an estimate of the next
-bitrate over the up margin, rounded up. From there it follows FETCH probes: three fresh estimates
-are evidence, and the model decides. A fail is recorded as what arrived and backs off like a
+bitrate over the up margin, rounded up. Two fresh estimates are evidence, and the lower counts,
+so both probes must have passed. With that evidence the controller goes up without asking the
+model: each verdict is already a test, and the model, which learned from FETCH estimates of the
+whole link, reads a pass as a small margin and waits. One pass alone passes wrongly about once
+in 17 on a link without room. A fail is recorded as what arrived and backs off like a
 FETCH probe that found no room. A refusal with a retry interval, such as the relay's minimum gap
 between probes, keeps the probe in flight until the interval is over, then ends it with no
 estimate and no failure. A refusal never to retry counts as a fail.

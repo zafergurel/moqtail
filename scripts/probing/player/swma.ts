@@ -49,7 +49,7 @@ export type SwmaMode = 'none' | 'probe'
 export interface SwmaDecision {
   action: 'Stay' | 'Up' | 'Down' | 'Probe'
   /** Why an up, a down or a probe happened. */
-  cause?: 'start' | 'swma' | 'congestion' | 'gate' | 'stuck' | 'veto' | 'unsure' | 'refused'
+  cause?: 'start' | 'swma' | 'congestion' | 'gate' | 'stuck' | 'veto' | 'unsure' | 'refused' | 'confirm'
   playing: number
   switchedTo?: number
   estimateBps: number
@@ -92,6 +92,8 @@ const PROBE_QUIET = 0.5
 const PROBE_DELIVERED = 0.9
 /** Standard errors by which a probe's delay trend must clear its limit to decide. */
 const TREND_CONFIDENCE = 2
+/** As the library's track probes: up only on a second pass in a row, while the first is this fresh (s). */
+const PASS_FRESH = 10
 const PROBE_NAMESPACE = '.session/.probe'
 const PROBE_PRIORITY = 255
 
@@ -229,6 +231,8 @@ export class SwmaController implements AbrController {
   #probe: Probe | undefined
   #probeFailures = 0
   #probeEndedAt = -Infinity
+  /** The pass waiting for a second one in a row. */
+  #passed: { target: number; at: number } | undefined
   #pending: Partial<SwmaDecision> | undefined
 
   constructor(mode: SwmaMode, onDecision?: (decision: SwmaDecision) => void) {
@@ -486,8 +490,17 @@ export class SwmaController implements AbrController {
       return
     }
     if (verdict === 'fail') {
+      this.#passed = undefined
       this.#probeFailures++
       this.#pending = { action: 'Stay', cause: 'veto', probeResultBps: resultBps }
+      return
+    }
+
+    // One pass alone is wrong about once in 17, two in a row hardly ever
+    const passed = this.#passed
+    if (passed === undefined || passed.target !== probe.target || now - passed.at >= PASS_FRESH) {
+      this.#passed = { target: probe.target, at: now }
+      this.#pending = { action: 'Stay', cause: 'confirm', probeResultBps: resultBps }
       return
     }
 
@@ -500,6 +513,7 @@ export class SwmaController implements AbrController {
     if (!target || target === ladder.playing) return
 
     this.#switchedAt = now
+    this.#passed = undefined
     if (action === 'Up') {
       this.#upAt = now
       this.#probeFailures = 0

@@ -112,7 +112,7 @@ export class MlAbrController implements AbrController {
   attach(player: MOQtailPlayer, sink: MediaSinkElement): void {
     this.detach()
     const signals = new Signals()
-    const prober = new Prober()
+    const prober = new Prober(this.#probeBackend)
     const onState = (state: PlayerState) => signals.playerState(state, seconds())
     const onAutoplayBlocked = () => signals.autoplayBlocked(player.state, seconds())
 
@@ -212,7 +212,10 @@ export class MlAbrController implements AbrController {
       return
     }
 
-    const action = policy.choose(inputs, legalActions(observation))
+    const legal = legalActions(observation)
+    // A track probe's pass is a test with confidence; the model, which learned from FETCH estimates
+    // of the whole link, reads one as a small margin and waits
+    const action = this.#probeBackend === 'track' && legal[Action.Up] ? Action.Up : policy.choose(inputs, legal)
     const switchedTo =
       action === Action.Up ? climbTarget(observation) : action === Action.Down ? downTarget(observation) : undefined
     if (switchedTo !== undefined) this.#switch(session, ladder, requested, switchedTo, now)
