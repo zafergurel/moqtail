@@ -67,7 +67,7 @@ byte that arrived from the request until its last object, live bytes included. T
 all of it has arrived, when it falls too far behind the pace that would show room, or after 2 s.
 
 With `probe: 'track'`, a probe instead subscribes to the relay's paced probe track
-`.session/.probe/d1000-r<rate>`, at priority 255, where the rate fills the link up to the next
+`.session/.probe/d1000-r<rate>-g1`, at priority 255, where the rate fills the link up to the next
 bitrate over the 0.9 up margin: the link a FETCH estimate must show to go up. The relay stamps
 each object with its send time, so the prober fits a line through their one-way delays over send
 time. Over a link with room the delay stays flat; over one without, it grows by
@@ -76,6 +76,8 @@ bytes arrive and the slope, plus two standard errors, stays under the 0.95 limit
 slope minus two standard errors is over it. A probe the link cut short fails the byte check, and
 one in between is unsure: too much jitter to tell. An unsure probe records nothing and leaves the
 backoff alone. Objects without a send time fall back to their rate from first to last arrival.
+`g1` puts each object in a group of its own, so on its own stream: a lost packet holds up only
+its object, not every object after it, which would arrive late together and hide the queue.
 It ends 0.5 s after the relay's PUBLISH_DONE once nothing more arrives, or 3 s after it started. A pass is recorded as an estimate of the next
 bitrate over the up margin, rounded up. From there it follows FETCH probes: three fresh estimates
 are evidence, and the model decides. A fail, or a refusal, is recorded as what arrived and

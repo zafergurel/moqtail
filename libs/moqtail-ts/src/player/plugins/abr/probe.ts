@@ -265,7 +265,8 @@ export class Prober {
   /** Starts a track probe for room for `next` on top of `current`, both in bits per second. */
   startTrack(client: MOQtailClient, current: number, next: number, now: number): void {
     const rate = trackProbeRate(current, next)
-    const track = `d${PROBE_SECONDS * 1000}-r${rate}`
+    // g1: each object on its own stream, so a lost packet holds up only its own object
+    const track = `d${PROBE_SECONDS * 1000}-r${rate}-g1`
     const inFlight: InFlight = {
       client,
       track,
@@ -720,11 +721,11 @@ if (import.meta.vitest) {
           const client = trackClient('accept')
           prober.startTrack(client as unknown as MOQtailClient, 1e6, 2e6, start)
           await vi.waitFor(() => expect(client.subscribe).toHaveBeenCalled())
-          expect(prober.carries('d1000-r1222223')).toBe(true)
+          expect(prober.carries('d1000-r1222223-g1')).toBe(true)
 
           // 1.2 Mbps: 15_000 bytes every 0.1 s
           for (let i = 0; i <= 10; i++) {
-            prober.received('d1000-r1222223', undefined, { at: start + 0.1 + i * 0.1, bytes: 15_000 })
+            prober.received('d1000-r1222223-g1', undefined, { at: start + 0.1 + i * 0.1, bytes: 15_000 })
           }
           expect(prober.settle(start + 1.2, [], 2e6)).toBeUndefined() // the relay has not ended it
 
@@ -755,7 +756,7 @@ if (import.meta.vitest) {
         // 1.2 Mbps sent evenly, arriving with ±60 ms of scatter around a delay that grows 3 % a second
         for (let i = 0; i <= 10; i++) {
           const jitter = i % 2 === 0 ? 0.06 : -0.06
-          prober.received('d1000-r1222223', undefined, {
+          prober.received('d1000-r1222223-g1', undefined, {
             sent: 50 + i * 0.1,
             at: 0.2 + i * 0.103 + jitter,
             bytes: 15_000,

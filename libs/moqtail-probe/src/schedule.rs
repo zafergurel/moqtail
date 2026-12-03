@@ -123,6 +123,17 @@ mod tests {
   }
 
   #[test]
+  fn g1_puts_each_object_of_a_smooth_probe_in_a_group_of_its_own() {
+    let objects = objects("d2000-r300000-g1");
+    assert_eq!(objects.len(), 100);
+    assert_eq!(total(&objects), 75_000);
+    assert!(objects.iter().enumerate().all(|(i, object)| {
+      object.group == i as u64 && object.starts_group() && object.size == 750
+    }));
+    assert_eq!(objects[1].release, Duration::from_millis(20));
+  }
+
+  #[test]
   fn a_greedy_probe_ends_on_its_byte_count_with_a_short_last_object() {
     let objects = objects("b500000");
     assert_eq!(objects.len(), 31);
