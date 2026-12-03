@@ -5,15 +5,15 @@ when done. Plans: `dev/probing-plan.md` (part 1), `dev/probing-study-2-plan.md` 
 
 ## Part 1 follow-ups
 
-- [ ] Re-judge the passing probes of phases 4 and 5 offline, approximately: the logs have no
-      per-object times, only objects per second per track (`media` events, the probe track's
-      included) and the live receive rate every 0.5 s (`throughput_bps` in decisions). Byte check:
-      the probe's object count against its track's. Live check: probe rate plus the live rate at
-      the probe against the target. Count the up-switches the new judge would have blocked,
-      wrong and right, against the link trace. It can't replay what a session would have done
-      after a block.
-- [ ] If the re-judge changes the picture, note it in `dev/probing-plan.md` phase 4, the paper and
-      the deck.
+- [x] Re-judge phases 4 and 5: not needed. The final runs (`p4m-*`, `p5-*`) have no `track`
+      wrong up-switch at all; the 0.4 to 0.6 on trace D came from the superseded first phase 4
+      run (`p4-bbr`, `p4-cubic`). Checked again with the new judge on trace D (`p4d-judge`, 10
+      sessions): still none.
+- [x] Library judge: byte check only. Counting live bytes failed 8 of 43 probes from 0.5 Mbps on
+      a 3.8 Mbps link in `p4d-judge` (the old judge 2 of 18), and the probe alone is what measures
+      the room: from 1 Mbps to 2 Mbps it must show 1 Mbps free.
+- [ ] Check the byte-check-only judge on trace D (as `p4d-judge`, 10 sessions): no wrong up, and
+      fails from 0.5 Mbps back near the old 2 of 18.
 - [ ] Update the technical report artifact with the 1 → 2 Mbps phase 1 results.
 - [x] Push and tag quinn-perf's `perf-no-gso` branch (`~/projects/quinn-bbr3` on the hosts; not on
       GitHub). Only when asked.
@@ -33,16 +33,15 @@ when done. Plans: `dev/probing-plan.md` (part 1), `dev/probing-study-2-plan.md` 
 
 ## Probe judge (from the pilot)
 
-- [ ] Pass a probe only if most of its bytes arrived. A probe cut short by a link drop arrives
+- [x] Pass a probe only if most of its bytes arrived. A probe cut short by a link drop arrives
       in a short burst and reads as fast (pilot run 4, trace A: 4.37 Mbps on a 1.2 Mbps link).
-      Fix in `scripts/probing/player/swma.ts`.
-- [ ] Decide whether the library prober (`libs/moqtail-ts/src/player/plugins/abr/probe.ts`)
-      takes the same judge: probe and live bytes together, plus the byte check. It has the same
-      gap.
+      Done in `swma.ts` and the library prober.
+- [x] Judge a probe on its own rate, not probe and live together: probing exists to measure the
+      room, not to rely on live media. Both `swma.ts` and the library.
 - [ ] If the judge changes, update the draft's probe rule.
-- [ ] Probe size from the measured live rate (`swma.ts`): keep it or go back to the nominal
-      bitrate. The pilot's logs showed live at or above nominal on the 2 Mbps rung, so it changed
-      little.
+- [x] Probe size: back to the nominal bitrates (next over the margin minus current), as the
+      library. Pilot runs 3 and 4 used the measured live rate and the live-inclusive judge; rerun
+      the pilot rows that the part 2 plan quotes.
 
 ## Measurement
 

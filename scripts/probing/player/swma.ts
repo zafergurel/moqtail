@@ -88,8 +88,8 @@ const PROBE_SECONDS = 1
 // As the library's prober: judged once the relay ended it and nothing arrived for `PROBE_QUIET` s
 const PROBE_TIMEOUT = 2.5
 const PROBE_QUIET = 0.5
-/** Seconds of live media whose received rate sizes a probe. */
-const LIVE_WINDOW = 2
+/** Below this share of a probe's bytes the link cut it short, and its arrivals can't be timed. */
+const PROBE_DELIVERED = 0.9
 const PROBE_NAMESPACE = '.session/.probe'
 const PROBE_PRIORITY = 255
 
@@ -138,12 +138,8 @@ export function probeRate(current: number, next: number): number {
   return Math.ceil(next / UP_MARGIN) - current
 }
 
-/**
- * What the link carried while a probe arrived, in bits per second: the probe's bytes and the live
- * bytes between its first and last object (`at` in seconds), over that time. Live media that ran
- * under its bitrate during the probe left room the probe alone would have counted as the link's.
- */
-export function linkRate(probe: readonly Arrival[], live: readonly Arrival[]): number | undefined {
+/** A probe's own rate in bits per second, from its first object to its last (`at` in seconds). */
+export function arrivalRate(probe: readonly Arrival[]): number | undefined {
   if (probe.length < 2) return undefined
 
   const first = probe[0]!
@@ -152,14 +148,20 @@ export function linkRate(probe: readonly Arrival[], live: readonly Arrival[]): n
   if (!(seconds > 0)) return undefined
 
   // The first object marks when receiving began, so its bytes arrived before the interval
-  const probeBytes = probe.reduce((sum, a) => sum + a.bytes, 0) - first.bytes
-  const liveBytes = live.filter((a) => a.at > first.at && a.at <= last.at).reduce((sum, a) => sum + a.bytes, 0)
-  return ((probeBytes + liveBytes) * 8) / seconds
+  const bytes = probe.reduce((sum, a) => sum + a.bytes, 0) - first.bytes
+  return (bytes * 8) / seconds
 }
 
-/** Whether the link carried `target` with the up margin, at the WebRTC rule's share. */
-export function linkFits(rate: number | undefined, target: number): boolean {
-  return rate !== undefined && rate >= (UNSATURATED * target) / UP_MARGIN
+/**
+ * Whether a probe sent at `rate` shows that room: most of its bytes arrived, at nearly that rate
+ * (WebRTC's rule for paced probes). One the link cut short arrives in a burst that reads as fast.
+ */
+export function probePassed(probe: readonly Arrival[], rate: number): boolean {
+  const total = probe.reduce((sum, a) => sum + a.bytes, 0)
+  if (total * 8 < PROBE_DELIVERED * rate * PROBE_SECONDS) return false
+
+  const measured = arrivalRate(probe)
+  return measured !== undefined && measured >= UNSATURATED * rate
 }
 
 type Arrival = { at: number; bytes: number }
@@ -171,7 +173,6 @@ interface Probe {
   cause: 'gate' | 'stuck'
   startedAt: number
   arrivals: Arrival[]
-  live: Arrival[]
   ended: boolean
   cancel: () => void
 }
@@ -197,7 +198,6 @@ export class SwmaController implements AbrController {
   #probeFailures = 0
   #probeEndedAt = -Infinity
   #pending: Partial<SwmaDecision> | undefined
-  #live: { at: number; bytes: number }[] = []
 
   constructor(mode: SwmaMode, onDecision?: (decision: SwmaDecision) => void) {
     this.#mode = mode
@@ -219,10 +219,6 @@ export class SwmaController implements AbrController {
         probe.arrivals.push({ at: event.at / 1000, bytes: event.payloadLength })
         return
       }
-
-      const arrival = { at: event.at / 1000, bytes: event.payloadLength }
-      this.#live.push(arrival)
-      probe?.live.push(arrival)
 
       // The first object of each group's stream is the keyframe the demo measures
       if (firstSeen.has(event.streamId)) return
@@ -378,9 +374,7 @@ export class SwmaController implements AbrController {
     const client = this.#player?.client
     if (!client) return
 
-    // An encoder can run under its nominal bitrate: a probe sized from the nominal one asks for
-    // less than the link must carry, and passes where the target doesn't fit
-    const rate = probeRate(Math.min(current, this.#liveRate(now)), target)
+    const rate = probeRate(current, target)
     const track = `d${PROBE_SECONDS * 1000}-r${rate}`
     const abort = new AbortController()
     const probe: Probe = {
@@ -390,7 +384,6 @@ export class SwmaController implements AbrController {
       cause,
       startedAt: now,
       arrivals: [],
-      live: [],
       ended: false,
       cancel: () => abort.abort(),
     }
@@ -438,8 +431,8 @@ export class SwmaController implements AbrController {
     this.#probe = undefined
     this.#probeEndedAt = now
 
-    const resultBps = linkRate(probe.arrivals, probe.live)
-    if (!linkFits(resultBps, probe.target)) {
+    const resultBps = arrivalRate(probe.arrivals)
+    if (!probePassed(probe.arrivals, probe.rate)) {
       this.#probeFailures++
       this.#pending = { action: 'Stay', cause: 'veto', probeResultBps: resultBps }
       return
@@ -489,12 +482,6 @@ export class SwmaController implements AbrController {
     if (!source || !playing || renditions.length < 2) return undefined
 
     return { source, renditions, playing }
-  }
-
-  /** Live media received over the last `LIVE_WINDOW` s, in bits per second. */
-  #liveRate(now: number): number {
-    this.#live = this.#live.filter((a) => now - a.at < LIVE_WINDOW)
-    return (this.#live.reduce((sum, a) => sum + a.bytes, 0) * 8) / LIVE_WINDOW
   }
 
   #forwardBuffer(): number {
