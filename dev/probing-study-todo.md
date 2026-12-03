@@ -94,6 +94,28 @@ when done. Plans: `dev/probing-plan.md` (part 1), `dev/probing-study-2-plan.md` 
       (`p4d-trend-*` one stream per group, against the same runs with `g1`); write it up with the
       results either way.
 
+- [ ] With `g1`, check that the relay's send stamps keep the 20 ms pacing schedule. Each object
+      opens a stream (50 to 125 a second), and the browser limits how many the relay may have
+      open. The relay opens the stream, then stamps the object, so a wait for stream credit
+      comes before the stamp and doesn't show in the delay: a link without room could look
+      flat, as with frame-shaped probes. Check the `p4d-obj-*` runs' `probe_object` stamps
+      against the schedule. If they fall behind, judge against the planned schedule instead of
+      the stamps (same verdicts as the stamps on part 1's plain probes).
+
+- [ ] `g4` (4 objects per stream) against `g1`: a quarter of the streams, and a lost packet holds
+      up at most the 3 objects after it (about 60 ms at 20 ms pacing) instead of the rest of the
+      probe. Queued after the `g1` runs: `p4d-g4-j90` and `p4d-g4-l1`, built from the `g1`
+      commit with `-g4` in place of `-g1` in `probe.ts` and `swma.ts`, not committed.
+
+- [x] Trace D with the trend judge, one stream per group (`p4d-trend-j0/j30/j90`, 10 sessions
+      each; netem slots up to 0, 30, 90 ms). No wrong up-switch. Wrong passes from 2 Mbps (4 Mbps
+      doesn't fit): 1 of 22, 2 of 29, 2 of 19 (byte-check judge `p4d-bytes`: 7 of 28). From 0.5
+      and 1 Mbps (room): fail 1 / unsure 1, fail 0 / unsure 1, fail 5 / unsure 17. Time below fit
+      39, 41, 79 s. All 5 wrong passes have the head-of-line shape: the probe's stream stalls
+      (up to 400 ms between arrivals), then its objects come at once, faster than the 3.8 Mbps
+      link can carry, so they were already at the client, held behind a lost packet. The fit
+      falls, so they pass. The `g1` runs test the fix.
+
 ## Keeping part 1 reproducible
 
 - [x] Move part 1's analysis scripts out of the session scratchpad into the repo
