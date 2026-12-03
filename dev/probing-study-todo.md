@@ -94,7 +94,14 @@ when done. Plans: `dev/probing-plan.md` (part 1), `dev/probing-study-2-plan.md` 
       (`p4d-trend-*` one stream per group, against the same runs with `g1`); write it up with the
       results either way.
 
-- [ ] With `g1`, check that the relay's send stamps keep the 20 ms pacing schedule. Each object
+- [x] `g1` against one stream per group, trace D, 10 sessions each (`p4d-obj-*` against
+      `p4d-trend-*`; refused probes counted apart). Wrong passes from 2 Mbps, no jitter / 30 ms /
+      90 ms / 1 % loss: 1/0/1/0 against 1/2/2/2 (7 in all against 2). Fail or unsure with room
+      (0.5 and 1 Mbps): 0/1/15/3 against 0/1/18/15; under loss unsure drops from 15 to 1.
+      No wrong up-switch anywhere. Time below fit is mixed (62/33/57/77 s against
+      39/41/79/57 s) and confounded by the refusals (below).
+- [x] With `g1`, check that the relay's send stamps keep the 20 ms pacing schedule: they do (lag
+      over a probe at most 1 ms in all four runs). Was: Each object
       opens a stream (50 to 125 a second), and the browser limits how many the relay may have
       open. The relay opens the stream, then stamps the object, so a wait for stream credit
       comes before the stamp and doesn't show in the delay: a link without room could look
