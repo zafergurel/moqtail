@@ -183,6 +183,12 @@ when done. Plans: `dev/probing-plan.md` (part 1), `dev/probing-study-2-plan.md` 
       Options: go up on track evidence without asking the model; or retrain with track probes.
       Script: scratchpad `replay.mts`, `pup.mts`.
 
+- [ ] The order agreed on 2026-12-04: (1) score the two-pass runs `p4d-two-*`; (2) the up rule:
+      two track passes in a row, then up without the model, in the library and in SWMA (done,
+      1d4edc87; SWMA logs the first pass as cause `confirm`); check it on trace D, `p4d-up-*`,
+      queued by a chain after `p4d-two-*`; (3) rerun phases 4 and 5 track once with the final
+      method to confirm part 1; (4) part 2 with the final method.
+
 ## Keeping part 1 reproducible
 
 - [x] Move part 1's analysis scripts out of the session scratchpad into the repo
