@@ -194,6 +194,15 @@ when done. Plans: `dev/probing-plan.md` (part 1), `dev/probing-study-2-plan.md` 
       queued by a chain after `p4d-two-*`; (3) rerun phases 4 and 5 track once with the final
       method to confirm part 1; (4) part 2 with the final method.
 
+- [ ] The up rule on trace D (`p4d-up-j0/j30/j90/l1`, 10 sessions each). Time below fit
+      21/40/72/53 s, against three passes 40/70/92/14 and two passes with the model 59/47/69/46.
+      No wrong up-switch, and no decision with up allowed that didn't go up: the rule works.
+      What's left is the probe cadence, still the model's: 83 of 132 first passes expired (10 s)
+      before the model probed again; median gap to the next probe 20/22/7.5/14.5 s. One l1
+      session: pass at 31.5 s, next probe 52.5 s, next 98 s. Candidate fix: after a lone track
+      pass, probe again as soon as the relay's gap allows, without asking the model. Needs the
+      user's go-ahead (it adds a probe right after each pass).
+
 ## Keeping part 1 reproducible
 
 - [x] Move part 1's analysis scripts out of the session scratchpad into the repo
