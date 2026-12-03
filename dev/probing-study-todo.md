@@ -72,6 +72,15 @@ when done. Plans: `dev/probing-plan.md` (part 1), `dev/probing-study-2-plan.md` 
       Cubic cases. Skipping the probe's start lets many short links pass (139 wrong passes):
       rejected. Decide after the real jitter runs (`p4d-trend-j30/90`). Script: scratchpad
       `envelope.py`.
+- [ ] A probe that stalls, then bursts: `p4d-trend-j0` rep 5, from 2 Mbps on 3.8 Mbps (no room).
+      5 objects on time, then nothing for about 550 ms, then the held objects together, then a
+      delay that drains for the rest of the probe (546 ms down to 92 ms). The fit falls (slope
+      -0.26), so it passed. The probe ended 92 ms later than it started (0.09 per second, over
+      the 0.053 limit). Cause unknown: a drop at the full queue and a resend holding up the
+      stream, or the page reading late. The lower envelope doesn't catch it; comparing the
+      floor at the probe's ends does, but fails far more probes with room under jitter (ends
+      q1/4: 535 wrong fails at 30 ms against 211). Look at more of these in the jitter runs
+      before changing the judge. Script: scratchpad `ends.py`.
 - [ ] Phases 4 and 5 can't be re-judged offline: the player logged no probe objects then. Rerun
       their `track` cells with the trend judge to show the results hold (phase 4 track: 120
       sessions, about 4 h; phase 5 more). Only when agreed.
