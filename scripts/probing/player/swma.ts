@@ -406,7 +406,8 @@ export class SwmaController implements AbrController {
     if (!client) return
 
     const rate = probeRate(current, target)
-    const track = `d${PROBE_SECONDS * 1000}-r${rate}`
+    // g1: each object on its own stream, as the library's prober
+    const track = `d${PROBE_SECONDS * 1000}-r${rate}-g1`
     const abort = new AbortController()
     const probe: Probe = {
       track,

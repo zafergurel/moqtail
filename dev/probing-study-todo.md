@@ -85,6 +85,15 @@ when done. Plans: `dev/probing-plan.md` (part 1), `dev/probing-study-2-plan.md` 
       their `track` cells with the trend judge to show the results hold (phase 4 track: 120
       sessions, about 4 h; phase 5 more). Only when agreed.
 
+- [ ] Paper and draft: a probe for bandwidth estimation sends each object on its own stream
+      (`g1`), not a group's objects on one stream. On one stream a lost packet holds up every
+      later object (head-of-line blocking): they arrive late together and the delay saw-tooths,
+      hiding the queue or faking one. Datagrams avoid that too but go out ahead of every stream
+      in quinn (`quinn-proto` writes DATAGRAM frames before STREAM frames), so a datagram probe
+      would take its room from live media instead of what live leaves over. Testing
+      (`p4d-trend-*` one stream per group, against the same runs with `g1`); write it up with the
+      results either way.
+
 ## Keeping part 1 reproducible
 
 - [x] Move part 1's analysis scripts out of the session scratchpad into the repo
