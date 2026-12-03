@@ -4,13 +4,15 @@
 # specific destination IP/port, using iptables packet marking.
 #
 # Usage:
-#   ./tc_qdisc.sh <rate_bps> <interface> <dest_addr> <port> <proto> <mark> [delay_ms] [queue_ms] [loss_pct]
+#   ./tc_qdisc.sh <rate_bps> <interface> <dest_addr> <port> <proto> <mark> [delay_ms] [queue_ms] [loss_pct] [jitter_ms]
 #
 #   rate_bps  : bandwidth cap in bps; 0 = no bandwidth limit (delay-only)
 #   delay_ms  : one-way downstream delay in ms (default 0)
 #   queue_ms  : drop-tail queue at rate_bps, in ms of drain time (default: netem's
 #               1000 packets, whatever the rate)
 #   loss_pct  : random loss in percent, such as 0.5 (default 0)
+#   jitter_ms : netem slots: packets wait for the next slot, opened at random intervals of
+#               up to jitter_ms, and leave in a burst, in order, as on Wi-Fi (default 0)
 #
 # At least one of rate_bps > 0, delay_ms > 0, queue_ms or loss_pct must be set.
 # Calling it again changes the class and its netem leaf in place, so a rate change
@@ -28,13 +30,14 @@ MARK="$6"
 DELAY_MS="${7:-0}"
 QUEUE_MS="${8:-}"
 LOSS_PCT="${9:-0}"
+JITTER_MS="${10:-0}"
 
 MARK_HEX=$(printf '%x' "$MARK")
 
 # Delay-only: substitute a 1 Gbps dummy rate so HTB passes everything through
 # but the class handle exists as a netem attachment point.
 if [ "$RATE" -eq 0 ] 2>/dev/null; then
-  if [ "$DELAY_MS" -gt 0 ] 2>/dev/null || [ -n "$QUEUE_MS" ] || [ "$LOSS_PCT" != "0" ]; then
+  if [ "$DELAY_MS" -gt 0 ] 2>/dev/null || [ -n "$QUEUE_MS" ] || [ "$LOSS_PCT" != "0" ] || [ "$JITTER_MS" != "0" ]; then
     RATE=1000000000
   else
     echo "Neither rate nor delay specified — nothing to do."
@@ -83,9 +86,14 @@ fi
 if [ "$LOSS_PCT" != "0" ]; then
   NETEM="$NETEM loss random ${LOSS_PCT}%"
 fi
+if [ "$JITTER_MS" != "0" ]; then
+  NETEM="$NETEM slot 0ms ${JITTER_MS}ms"
+fi
 
-if [ "$DELAY_MS" -gt 0 ] 2>/dev/null || [ -n "$QUEUE_MS" ] || [ "$LOSS_PCT" != "0" ]; then
-  if $TC qdisc show dev $INTERFACE_1 parent 1:${MARK_HEX} | grep -q "qdisc netem"; then
+if [ "$DELAY_MS" -gt 0 ] 2>/dev/null || [ -n "$QUEUE_MS" ] || [ "$LOSS_PCT" != "0" ] || [ "$JITTER_MS" != "0" ]; then
+  CURRENT=$($TC qdisc show dev $INTERFACE_1 parent 1:${MARK_HEX})
+  # "change" keeps slots it isn't given, so dropping them needs a new netem
+  if echo "$CURRENT" | grep -q "qdisc netem" && { [ "$JITTER_MS" != "0" ] || ! echo "$CURRENT" | grep -q "slot"; }; then
     echo "changing netem under class 1:${MARK_HEX}: $NETEM"
     $TC qdisc change dev $INTERFACE_1 parent 1:${MARK_HEX} netem $NETEM
   else

@@ -126,6 +126,16 @@ video.muted = true
 let objects: Record<string, number> = {}
 followData(player, (event, track) => {
   if (event.kind === 'object') objects[track ?? '?'] = (objects[track ?? '?'] ?? 0) + 1
+  // Every probe object, so a probe can be judged again offline: arrival and the relay's send time, µs
+  if (event.kind === 'object' && track?.startsWith('d') && event.locTimestamp !== undefined) {
+    log({
+      event: 'probe_object',
+      track,
+      arrived_us: Math.round((performance.timeOrigin + event.at) * 1000),
+      sent_us: Number(event.locTimestamp),
+      bytes: event.payloadLength,
+    })
+  }
   if (event.kind === 'object' && event.objectStatus !== undefined) {
     log({
       event: 'status',

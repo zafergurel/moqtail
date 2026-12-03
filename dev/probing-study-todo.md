@@ -12,8 +12,28 @@ when done. Plans: `dev/probing-plan.md` (part 1), `dev/probing-study-2-plan.md` 
 - [x] Library judge: byte check only. Counting live bytes failed 8 of 43 probes from 0.5 Mbps on
       a 3.8 Mbps link in `p4d-judge` (the old judge 2 of 18), and the probe alone is what measures
       the room: from 1 Mbps to 2 Mbps it must show 1 Mbps free.
-- [ ] Check the byte-check-only judge on trace D (as `p4d-judge`, 10 sessions): no wrong up, and
-      fails from 0.5 Mbps back near the old 2 of 18.
+- [x] Check the byte-check-only judge on trace D (`p4d-bytes`, 10 sessions): no wrong up; from
+      0.5 Mbps 25 pass, 2 fail (part 1's `p4m-bbr` 14 / 2).
+- [ ] Find why `p4d-bytes` passed 7 of 28 probes from 2 Mbps on the 3.8 Mbps link, where 4 Mbps
+      doesn't fit (`p4m-bbr`, same rate rule without the byte check: 1 of 28). The log can't tell:
+      a pass records next / 0.9, not what the probe measured, and `throughput_bps` is the
+      controller's estimate, not live media during the probe. The play page now logs every probe
+      object (`probe_object`: arrival and send stamp), so the next runs can be judged offline.
+- [x] Judge a track probe by its pacing window (dropped for the delay trend, which holds under
+      jitter): pass if 0.95 of its bytes arrive within its first
+      object + 1 s + a grace. On part 1's 1 s probes (`p1c-*`, 360), probes with room had 95 % of
+      bytes by +0.97 s at the latest; lateness grows with the shortfall, so the grace sets the
+      pass ratio (about 0.95 / (1 + grace)): 0.1 s passes probes 14 % short. Choose the grace.
+- [~] A judge that holds on jittery paths, not only the lab. Built in the library and `swma.ts`
+  (`trackProbeVerdict`, `probeVerdict`); `experiment.sh --jitter` adds netem slots. Testing.
+  Was: Fixed windows fail there: with
+  synthetic jitter (mean 30 ms) on `p1c-*` arrivals, the 1 s window passed 171 of 200 probes
+  with room. Candidate: the delay trend of each probe object (arrival minus the relay's send
+  stamp) with a confidence bound from the probe's own scatter; pass, fail, or unsure, where
+  unsure repeats or lengthens the probe and doesn't back off. At 30 ms: 155 pass, 44 unsure,
+  1 fail with room; 0 pass of 160 without. Check that the player can read the send stamp
+  property, and validate on a real jittery path (netem jitter, Wi-Fi). Scratchpad scripts:
+  `grace.py`, `trend.py`.
 - [ ] Update the technical report artifact with the 1 → 2 Mbps phase 1 results.
 - [x] Push and tag quinn-perf's `perf-no-gso` branch (`~/projects/quinn-bbr3` on the hosts; not on
       GitHub). Only when asked.

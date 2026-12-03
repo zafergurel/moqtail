@@ -49,7 +49,7 @@ export type SwmaMode = 'none' | 'probe'
 export interface SwmaDecision {
   action: 'Stay' | 'Up' | 'Down' | 'Probe'
   /** Why an up, a down or a probe happened. */
-  cause?: 'start' | 'swma' | 'congestion' | 'gate' | 'stuck' | 'veto'
+  cause?: 'start' | 'swma' | 'congestion' | 'gate' | 'stuck' | 'veto' | 'unsure'
   playing: number
   switchedTo?: number
   estimateBps: number
@@ -90,6 +90,8 @@ const PROBE_TIMEOUT = 2.5
 const PROBE_QUIET = 0.5
 /** Below this share of a probe's bytes the link cut it short, and its arrivals can't be timed. */
 const PROBE_DELIVERED = 0.9
+/** Standard errors by which a probe's delay trend must clear its limit to decide. */
+const TREND_CONFIDENCE = 2
 const PROBE_NAMESPACE = '.session/.probe'
 const PROBE_PRIORITY = 255
 
@@ -153,18 +155,45 @@ export function arrivalRate(probe: readonly Arrival[]): number | undefined {
 }
 
 /**
- * Whether a probe sent at `rate` shows that room: most of its bytes arrived, at nearly that rate
- * (WebRTC's rule for paced probes). One the link cut short arrives in a burst that reads as fast.
+ * What a probe sent at `rate` showed, as the library's prober judges it: most of its bytes must
+ * arrive, and the trend of their one-way delay (arrival minus the relay's send stamp) must clear
+ * the 0.95 limit by `TREND_CONFIDENCE` standard errors either way, or it is unsure.
  */
-export function probePassed(probe: readonly Arrival[], rate: number): boolean {
+export function probeVerdict(probe: readonly Arrival[], rate: number): 'pass' | 'fail' | 'unsure' {
   const total = probe.reduce((sum, a) => sum + a.bytes, 0)
-  if (total * 8 < PROBE_DELIVERED * rate * PROBE_SECONDS) return false
+  if (total * 8 < PROBE_DELIVERED * rate * PROBE_SECONDS) return 'fail'
 
-  const measured = arrivalRate(probe)
-  return measured !== undefined && measured >= UNSATURATED * rate
+  const trend = delayTrend(probe)
+  if (trend === undefined) return 'unsure'
+
+  const limit = 1 / UNSATURATED - 1
+  if (trend.slope + TREND_CONFIDENCE * trend.error <= limit) return 'pass'
+  if (trend.slope - TREND_CONFIDENCE * trend.error > limit) return 'fail'
+  return 'unsure'
 }
 
-type Arrival = { at: number; bytes: number }
+/** The least-squares slope of one-way delay over send time, and its standard error. */
+export function delayTrend(probe: readonly Arrival[]): { slope: number; error: number } | undefined {
+  const stamped = probe.filter((a) => a.sent !== undefined)
+  const n = stamped.length
+  if (n < 3) return undefined
+
+  // The two clocks differ by a constant, which the slope doesn't see
+  const xs = stamped.map((a) => a.sent!)
+  const ys = stamped.map((a) => a.at - a.sent!)
+  const meanX = xs.reduce((sum, x) => sum + x, 0) / n
+  const meanY = ys.reduce((sum, y) => sum + y, 0) / n
+
+  const sxx = xs.reduce((sum, x) => sum + (x - meanX) ** 2, 0)
+  if (sxx === 0) return undefined
+
+  const slope = xs.reduce((sum, x, i) => sum + (x - meanX) * (ys[i]! - meanY), 0) / sxx
+  const residuals = xs.reduce((sum, x, i) => sum + (ys[i]! - meanY - slope * (x - meanX)) ** 2, 0)
+  return { slope, error: Math.sqrt(residuals / (n - 2) / sxx) }
+}
+
+/** `sent` is the relay's send stamp, wall-clock seconds. */
+type Arrival = { at: number; bytes: number; sent?: number }
 
 interface Probe {
   track: string
@@ -216,7 +245,9 @@ export class SwmaController implements AbrController {
 
       const probe = this.#probe
       if (probe && track === probe.track) {
-        probe.arrivals.push({ at: event.at / 1000, bytes: event.payloadLength })
+        const arrival: Arrival = { at: event.at / 1000, bytes: event.payloadLength }
+        if (event.locTimestamp !== undefined) arrival.sent = Number(event.locTimestamp) / 1e6
+        probe.arrivals.push(arrival)
         return
       }
 
@@ -432,7 +463,13 @@ export class SwmaController implements AbrController {
     this.#probeEndedAt = now
 
     const resultBps = arrivalRate(probe.arrivals)
-    if (!probePassed(probe.arrivals, probe.rate)) {
+    const verdict = probeVerdict(probe.arrivals, probe.rate)
+    // Too much jitter to tell: the backoff doesn't grow, as in the library's prober
+    if (verdict === 'unsure') {
+      this.#pending = { action: 'Stay', cause: 'unsure', probeResultBps: resultBps }
+      return
+    }
+    if (verdict === 'fail') {
       this.#probeFailures++
       this.#pending = { action: 'Stay', cause: 'veto', probeResultBps: resultBps }
       return

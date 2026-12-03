@@ -1,6 +1,6 @@
 // Self-check of swma.ts's pure rules: npx tsx scripts/probing/player/swma.check.ts
 import assert from 'node:assert/strict'
-import { arrivalRate, highestWithin, probePassed, probeRate, SlidingAverage } from './swma'
+import { arrivalRate, delayTrend, highestWithin, probeRate, probeVerdict, SlidingAverage } from './swma'
 
 const average = new SlidingAverage(2)
 assert.ok(Number.isNaN(average.next(4e6))) // one value: the demo's NaN
@@ -22,14 +22,18 @@ assert.equal(
 )
 
 assert.equal(probeRate(1e6, 2e6), 1222223)
-// A 1.2 Mbps probe: 15_000 bytes every 0.1 s
-const probe = Array.from({ length: 11 }, (_, i) => ({ at: i * 0.1, bytes: 15_000 }))
+// A 1.2 Mbps probe: 15_000 bytes sent every 0.1 s
+const sentAt = (i: number) => 1000 + i * 0.1
+const probe = Array.from({ length: 11 }, (_, i) => ({ sent: sentAt(i), at: i * 0.1, bytes: 15_000 }))
 assert.equal(arrivalRate(probe), 1.2e6)
-assert.ok(probePassed(probe, 1.2e6))
-assert.ok(!probePassed(probe, 1.3e6)) // 0.92 of it
-assert.ok(!probePassed(probe.slice(0, 1), 1.2e6))
-// Cut short: 4 of 11 objects, arriving fast
-const burst = probe.slice(0, 4).map((a, i) => ({ ...a, at: i * 0.01 }))
-assert.ok(arrivalRate(burst)! > 1.2e6)
-assert.ok(!probePassed(burst, 1.2e6))
+assert.ok(Math.abs(delayTrend(probe)!.slope) < 1e-9)
+assert.equal(probeVerdict(probe, 1.2e6), 'pass')
+// Arriving at 0.9 of the sending rate: the delay grows 1 / 0.9 - 1 per second
+const slow = probe.map((a, i) => ({ ...a, at: (i * 0.1) / 0.9 }))
+assert.equal(probeVerdict(slow, 1.2e6), 'fail')
+// Flat delay under ±80 ms of scatter: too noisy to tell
+const noisy = probe.map((a, i) => ({ ...a, at: a.at + (i % 2 === 0 ? 0.08 : -0.08) }))
+assert.equal(probeVerdict(noisy, 1.2e6), 'unsure')
+// Cut short: 4 of 11 objects
+assert.equal(probeVerdict(probe.slice(0, 4), 1.2e6), 'fail')
 console.log('swma ok')

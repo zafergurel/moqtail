@@ -32,6 +32,8 @@
 #   --delays <list>     Round-trip delay added on the downlink, ms (default 100)
 #   --queues <list>     Drop-tail queue, ms of drain time at the link rate (default 300)
 #   --losses <list>     Random loss, percent (default 0)
+#   --jitter <ms>       netem slots on the downlink: packets leave in bursts at random
+#                       intervals of up to this many ms, as on Wi-Fi (default 0)
 #   --probes <list>     Probe track names, such as d1000-r3000000 (required)
 #   --reps <n>          Repetitions per cell (default 10)
 #   --live <bps>        Bitrate of the live track playing during the probe (default 1000000)
@@ -71,7 +73,7 @@ INVOCATION="$0 $*"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
-CC_LIST="bbr"; RATES="0"; DELAYS="100"; QUEUES="300"; LOSSES="0"; PROBES=""
+CC_LIST="bbr"; RATES="0"; DELAYS="100"; QUEUES="300"; LOSSES="0"; JITTER=0; PROBES=""
 REPS=10; LIVE=1000000; NEXT=4000000; FPS=30; WARMUP=5; CROSS=none
 BUILD=false; RESUME=false; OUTPUT_DIR=""
 TRACES=""; TRACE_REFERENCE=""; METHODS="none,paced"; LADDER="500000,1000000,2000000,4000000,8000000"; PROBE_MS=1000
@@ -84,6 +86,7 @@ while [ $# -gt 0 ]; do
     --delays) DELAYS="$2"; shift 2 ;;
     --queues) QUEUES="$2"; shift 2 ;;
     --losses) LOSSES="$2"; shift 2 ;;
+    --jitter) JITTER="$2"; shift 2 ;;
     --probes) PROBES="$2"; shift 2 ;;
     --reps) REPS="$2"; shift 2 ;;
     --live) LIVE="$2"; shift 2 ;;
@@ -428,8 +431,8 @@ teardown_cross() {
 
 set_link() {
   local rate=$1 delay=$2 queue=$3 loss=$4
-  log "Link: rate=${rate} delay=${delay}ms queue=${queue}ms loss=${loss}%"
-  relay "sudo bash $RELAY_PROJECT/scripts/tc/set_bandwidth.sh $rate $SUBSCRIBER_IP $TC_MARK $delay set $queue $loss >/dev/null" \
+  log "Link: rate=${rate} delay=${delay}ms queue=${queue}ms loss=${loss}% jitter=${JITTER}ms"
+  relay "sudo bash $RELAY_PROJECT/scripts/tc/set_bandwidth.sh $rate $SUBSCRIBER_IP $TC_MARK $delay set $queue $loss $JITTER >/dev/null" \
     || die "tc failed on the relay host"
   echo "$(date +%s%6N),$rate,$delay,$queue,$loss" >> "$OUTPUT_DIR/link.csv"
   sleep 2
@@ -507,7 +510,7 @@ play_trace() {
     while read -r at rate; do
       echo "while [ \$(( (\$(date +%s%N) - start) / 1000000 )) -lt $(( at * 1000 )) ]; do sleep 0.01; done"
       [ "$rate" = end ] && break
-      echo "sudo bash $RELAY_PROJECT/scripts/tc/set_bandwidth.sh $rate $SUBSCRIBER_IP $TC_MARK $delay set $queue $loss >/dev/null && echo $rate"
+      echo "sudo bash $RELAY_PROJECT/scripts/tc/set_bandwidth.sh $rate $SUBSCRIBER_IP $TC_MARK $delay set $queue $loss $JITTER >/dev/null && echo $rate"
     done < <(trace_steps "$trace")
   )" | while read -r rate; do echo "$(date +%s%6N),$rate"; done
 }
@@ -617,6 +620,7 @@ json.dump({
   "delays_ms": [int(d) for d in "$DELAYS".split(",")],
   "queues_ms": [int(q) for q in "$QUEUES".split(",")],
   "losses_pct": [float(l) for l in "$LOSSES".split(",")],
+  "jitter_ms": $JITTER,
   "probes": "$PROBES".split(","), "reps": $REPS,
   "live_bps": $LIVE, "next_bps": $NEXT, "fps": $FPS, "warmup_s": $WARMUP, "cross": "$CROSS",
   "traces": "$TRACES".split(",") if "$TRACES" else [],
