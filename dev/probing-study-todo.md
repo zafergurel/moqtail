@@ -39,6 +39,28 @@ when done. Plans: `dev/probing-plan.md` (part 1), `dev/probing-study-2-plan.md` 
       GitHub). Only when asked.
 - [ ] Tag the paper and the draft at the part 1 state. Only when asked.
 
+## Paper: how the probe judge was found
+
+- [ ] Write the story into the paper: pacing works (part 1); then the rate judge's failures (a
+      probe cut short reads as fast; live counted in passes; no fixed window or grace holds on
+      jittery paths); then the delay-trend judge with a confidence bound and an unsure answer.
+      Results: the `p4d-*` runs, the jitter runs (`p4d-trend-j0/30/90`), and the part 1 re-judge.
+- [x] Part 1 re-judged offline with the trend judge (`scripts/probing/analysis/rejudge_trend.py`,
+      every Rust-client run with paced probes). Plain paced probes (4416): rate judge 20 wrong
+      passes, 299 wrong fails; trend judge 1 wrong pass, 92 wrong fails, 359 unsure (8 %). Part 1's
+      conclusion that pacing works holds and gets stronger. Truth bands: room >= the probe rate
+      should pass, < 0.9 of it should fail.
+- [ ] Frame-shaped probes (`-f30-g30-k5`, 1030): the trend judge passes 138 without room (rate
+      judge 2). The relay stamps an object when it can write it, so a held-back burst hides the
+      wait, and keyframe bursts aren't a constant rate. Judging against the pacing schedule
+      instead of the stamps: 98. Say in the paper that the trend judge is for constant-rate
+      probes; the player uses only those.
+- [ ] Remaining wrong fails with the trend judge are on `p2-delay` (45) and `p2-loss` (47): find
+      why (long delay, retransmissions).
+- [ ] Phases 4 and 5 can't be re-judged offline: the player logged no probe objects then. Rerun
+      their `track` cells with the trend judge to show the results hold (phase 4 track: 120
+      sessions, about 4 h; phase 5 more). Only when agreed.
+
 ## Keeping part 1 reproducible
 
 - [x] Move part 1's analysis scripts out of the session scratchpad into the repo

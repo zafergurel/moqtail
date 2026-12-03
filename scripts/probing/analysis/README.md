@@ -37,9 +37,10 @@ python3 scripts/probing/analysis/p4_report.py p4_sessions.json p4_mos.json > dev
 
 ## Part 2
 
-| Script              | Input                 | Output                                                   |
-| ------------------- | --------------------- | -------------------------------------------------------- |
-| `pilot_sessions.py` | Pilot run directories | Sessions in `p1203_run.py`'s format, trace tagged by run |
+| Script              | Input                  | Output                                                                                        |
+| ------------------- | ---------------------- | --------------------------------------------------------------------------------------------- |
+| `pilot_sessions.py` | Pilot run directories  | Sessions in `p1203_run.py`'s format, trace tagged by run                                      |
+| `rejudge_trend.py`  | Part 1 run directories | Part 1's probes judged by rate, by delay trend over send stamps, and over the pacing schedule |
 
 ## Going back to part 1
 
