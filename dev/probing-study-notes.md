@@ -31,7 +31,8 @@ As of 2026-12-04.
   per-viewer load report). The first A2 pass (`a2-pass1`) was stopped: the load client on hp,
   not the relay, sets the limit near 60 viewers (see findings).
 - **B's rules are built:** dash.js's throughput rule and LoL+ (`player/dashjs.ts`), on a base
-  shared with SWMA (`player/controller.ts`); `rules-smoke` checks them in the player.
+  shared with SWMA (`player/controller.ts`), and run in the player (`rules-smoke2`). LoL+ flaps
+  on the player's short live buffer; kept as dash.js (D16).
 - **Next:** find why the load client slows past 40 viewers, then A2.
 - The draft's change is on its PR branch, not pushed.
 - **Running:** nothing.
@@ -214,6 +215,16 @@ the next request leaves 0.5–1 s after the end, and the relay refuses one that'
 waits out the retry interval (D4). The effective gap is the relay's 1 s. A 1 s wait in SWMA would
 only save an occasional refused request (one round trip) and would hard-code the relay's setting
 in the client. Not measured: how often SWMA's second probe is refused.
+
+### D16. LoL+ runs as dash.js does, short live buffer and all
+
+The user's call, 2026-12-04, after `rules-smoke2`. LoL+ shifts down whenever the buffer, less
+one segment's download time at the current rung, falls under 0.3 s (`LearningAbrController`).
+With the player's live buffer at about 0.9 s and 1 s groups, 2 Mbps on trace D (3.35 Mbps
+estimate) leaves 0.28 s, so it drops to 1 Mbps, where the map picks 2 Mbps again: 108 switches
+and 8 s stalled in 120 s, against 2 switches for the throughput rule. The port stays faithful;
+the results state that LoL+ flaps with a sub-second live buffer and 1 s segments, rather than
+giving it a larger buffer than the other rules.
 
 ### D15. Relay cost (A): measure capacity, by the benchmarking norms
 
@@ -553,4 +564,5 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   (D13); deck and report restated. Probes' delay cost on D accepted and stated (D14). Relay cost
   reference model (D15); hp's NIC measured at 934 Mbps. Built the load test
   (A) and smoke-tested it (`load-smoke`). First A2 pass stopped: the load client is the limit
-  near 60 viewers. Built dash.js's throughput rule and LoL+ for B (`dashjs.ts`).
+  near 60 viewers. Built dash.js's throughput rule and LoL+ for B (`dashjs.ts`); `rules-smoke2`:
+  the throughput rule as expected, LoL+ flaps on the short live buffer, kept as dash.js (D16).
