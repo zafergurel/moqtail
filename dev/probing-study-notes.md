@@ -209,6 +209,16 @@ waits out the retry interval (D4). The effective gap is the relay's 1 s. A 1 s w
 only save an occasional refused request (one round trip) and would hard-code the relay's setting
 in the client. Not measured: how often SWMA's second probe is refused.
 
+### D13. Part 1's headline: track probes are as good as FETCH, not much better
+
+The user's call, 2026-12-04, after the wrong-up recount. With the same up rule, the viewer sees no
+difference: the same bitrate (1.41 against 1.44 Mbps, p 0.52) and MOS (3.51 against 3.41,
+p 0.16), and no wrong up-switch with either. Track switches half as often and stalls a third less
+(both p < 0.001), but it goes up a third as often (38 against 122), so part of that may be
+caution. What it adds is by design: nothing cached, a cost bounded by r × d, and a yes or no for
+one step. The deck's conclusion, verdict and track vs FETCH slides and the technical report say
+this now.
+
 ### D12. Part 2: no low-capacity condition; start at the lowest rung
 
 From the pilot, written into the part 2 plan on 2026-12-04. At low capacity the rung that fits is
@@ -299,6 +309,10 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
 
 ### Paper and draft
 
+- [ ] Split track's smoothness from its caution: how much of the stall and switch gap over FETCH
+      comes from climbing less (38 against 122 up-switches), from the phase 4 logs.
+- [ ] Restate the draft's player paragraph to match D13 (it says half the switches and a third
+      less stall time, which stands, but not that the viewer sees no difference).
 - [ ] Write the story: pacing works (part 1); the rate judge's failures (a probe cut short reads
       as fast; live counted in passes; no window or grace holds on jittery paths); the
       delay-trend judge with a confidence bound and an unsure answer (D1); one stream per object
@@ -474,4 +488,5 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   backoff after a pass (fixed, de6a781f); `pilot6-base` queued after `live-smoke`.
   `pilot6-base`: probes help on A, B and D; found the wrong-up scorer bug (fixed); probes'
   delay cost on D fails criterion 3. Rescored every stored run with the fixed scorer and
-  corrected part 1's tables, the deck, the report and the draft.
+  corrected part 1's tables, the deck, the report and the draft. Part 1's headline: track probes are as good as FETCH,
+  not much better (D13); deck and report restated.
