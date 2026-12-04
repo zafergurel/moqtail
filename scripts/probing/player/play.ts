@@ -93,7 +93,11 @@ function ruleAbr(name: string) {
   const rules = { swma, throughput: throughputAbr, lolp }
   const mode: ProbeMode = name.endsWith('-probe') ? 'probe' : 'none'
   const rule = rules[name.replace(/-probe$/, '') as keyof typeof rules]
-  if (!rule) throw new TypeError(`unknown abr: ${name}`)
+  if (!rule) {
+    // Logged first: the flush timer is already running, so the harness sees why nothing plays
+    log({ event: 'error', message: `unknown abr: ${name}` })
+    throw new TypeError(`unknown abr: ${name}`)
+  }
 
   return rule({
     mode,

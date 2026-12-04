@@ -113,65 +113,73 @@ export class SwitchHistory {
   }
 }
 
-/** Collects one group's bursts into a throughput sample. */
-class GroupSample {
-  #stream: number | undefined
-  #bytes = 0
-  #ms = 0
+/**
+ * Collects each track's group bursts into throughput samples. A group ends when its track's next
+ * group starts; kept per track, the interleaved groups of the old and new track during a switch
+ * don't cut each other short.
+ */
+export class GroupSample {
+  readonly #groups = new Map<string, { stream: number; bytes: number; ms: number }>()
 
-  /** Adds an object; returns the finished group's sample when this one starts a new group. */
-  add(event: DataObjectEvent): { bps: number; ms: number } | undefined {
+  /** Adds an object; returns the finished group's sample when it starts its track's next group. */
+  add(event: DataObjectEvent, track: string): { bps: number; ms: number } | undefined {
+    let group = this.#groups.get(track)
     let finished: { bps: number; ms: number } | undefined
-    if (event.streamId !== this.#stream) {
-      if (this.#ms > 0) finished = { bps: (this.#bytes * 8 * 1000) / this.#ms, ms: this.#ms }
-      this.#stream = event.streamId
-      this.#bytes = 0
-      this.#ms = 0
+    if (group?.stream !== event.streamId) {
+      if (group && group.ms > 0) finished = { bps: (group.bytes * 8 * 1000) / group.ms, ms: group.ms }
+      group = { stream: event.streamId, bytes: 0, ms: 0 }
+      this.#groups.set(track, group)
     }
 
     const spread = event.spread
     if (spread && event.at > spread.firstReadAt) {
-      this.#bytes += spread.laterBytes
-      this.#ms += event.at - spread.firstReadAt
+      group.bytes += spread.laterBytes
+      group.ms += event.at - spread.firstReadAt
     }
     return finished
   }
 }
 
-/** dash.js's low-latency default: the throughput rule, capped by the switch history rule. */
-export class ThroughputRuleController extends LadderController {
+/** dash.js's throughput, sampled once a group, and a decision on each sample. */
+abstract class DashRuleController extends LadderController {
   readonly #ewma = new Ewma()
   readonly #group = new GroupSample()
-  readonly #history = new SwitchHistory()
 
   protected get estimate(): number {
     return this.#ewma.safe
   }
 
-  protected onMedia(event: DataObjectEvent): void {
-    const sample = this.#group.add(event)
+  /** The next rung for `throughput`: dash.js's safe average, bit/s. */
+  protected abstract choose(ladder: Ladder, throughput: number): { bitrate: number; cause: Decision['cause'] }
+
+  protected onMedia(event: DataObjectEvent, track: string): void {
+    const sample = this.#group.add(event, track)
     if (!sample) return
 
     this.#ewma.add(sample.bps, sample.ms)
     const ladder = this.ladder()
-    if (ladder) this.#decide(ladder)
-  }
+    const throughput = this.#ewma.safe
+    if (!ladder || Number.isNaN(throughput)) return
 
-  #decide(ladder: Ladder): void {
-    const estimate = this.#ewma.safe
-    if (Number.isNaN(estimate)) return
-
-    const bitrates = ladder.renditions.map((r) => r.bitrate)
     const current = ladder.playing.bitrate
-    const wanted = optimalFor(bitrates, estimate)
+    const { bitrate, cause } = this.choose(ladder, throughput)
+    if (bitrate > current) this.up(ladder, bitrate, cause, now())
+    if (bitrate < current) this.down(ladder, bitrate, cause, now())
+  }
+}
+
+/** dash.js's low-latency default: the throughput rule, capped by the switch history rule. */
+export class ThroughputRuleController extends DashRuleController {
+  readonly #history = new SwitchHistory()
+
+  protected choose(ladder: Ladder, throughput: number): { bitrate: number; cause: Decision['cause'] } {
+    const bitrates = ladder.renditions.map((r) => r.bitrate)
+    const wanted = optimalFor(bitrates, throughput)
     const cap = this.#history.cap(bitrates)
     // The rules' lowest request wins, as `getMinSwitchRequest`
-    const next = cap !== undefined && cap < wanted ? cap : wanted
-    const cause = next === wanted ? 'throughput' : 'history'
-    this.#history.push(current, next)
-
-    if (next > current) this.up(ladder, next, cause, now())
-    if (next < current) this.down(ladder, next, cause, now())
+    const bitrate = cap !== undefined && cap < wanted ? cap : wanted
+    this.#history.push(ladder.playing.bitrate, bitrate)
+    return { bitrate, cause: bitrate === wanted ? 'throughput' : 'history' }
   }
 }
 
@@ -345,44 +353,28 @@ export class Lolp {
 }
 
 /** LoL+, standalone as dash.js's low-latency samples run it, on the same throughput as dash.js. */
-export class LolpController extends LadderController {
-  readonly #ewma = new Ewma()
-  readonly #group = new GroupSample()
-  #lolp: Lolp | undefined
+export class LolpController extends DashRuleController {
+  #lolp: { ladder: string; map: Lolp } | undefined
   /** The latest live object's one-way delay, s: arrival minus the publisher's stamp. */
   #delay = 0
 
-  protected get estimate(): number {
-    return this.#ewma.safe
-  }
-
-  protected onMedia(event: DataObjectEvent): void {
+  protected onMedia(event: DataObjectEvent, track: string): void {
     if (event.locTimestamp !== undefined) {
       this.#delay = (performance.timeOrigin + event.at) / 1000 - Number(event.locTimestamp) / 1e6
     }
-
-    const sample = this.#group.add(event)
-    if (!sample) return
-
-    this.#ewma.add(sample.bps, sample.ms)
-    const ladder = this.ladder()
-    if (ladder) this.#decide(ladder)
+    super.onMedia(event, track)
   }
 
-  #decide(ladder: Ladder): void {
-    const throughput = this.#ewma.safe
-    if (Number.isNaN(throughput)) return
-
+  protected choose(ladder: Ladder, throughput: number): { bitrate: number; cause: Decision['cause'] } {
     const bitrates = ladder.renditions.map((r) => r.bitrate)
-    this.#lolp ??= new Lolp(bitrates)
+    // dash.js builds the map once per set of renditions; a new set starts a new map
+    const key = bitrates.join(',')
+    if (this.#lolp?.ladder !== key) this.#lolp = { ladder: key, map: new Lolp(bitrates) }
+
     const buffer = this.forwardBuffer()
     // The live latency: how long ago the frame now playing was captured
     const latency = this.#delay + buffer
-    const current = ladder.playing.bitrate
-    const next = this.#lolp.next(throughput, latency, buffer, current)
-
-    if (next > current) this.up(ladder, next, 'lolp', now())
-    if (next < current) this.down(ladder, next, 'lolp', now())
+    return { bitrate: this.#lolp.map.next(throughput, latency, buffer, ladder.playing.bitrate), cause: 'lolp' }
   }
 }
 

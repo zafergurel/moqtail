@@ -1,6 +1,7 @@
 // Self-check of dashjs.ts's pure rules: npx tsx scripts/probing/player/dashjs.check.ts
 import assert from 'node:assert/strict'
-import { Ewma, Lolp, optimalFor, SwitchHistory } from './dashjs'
+import type { DataObjectEvent } from 'moqtail'
+import { Ewma, GroupSample, Lolp, optimalFor, SwitchHistory } from './dashjs'
 
 const ladder = [0.5e6, 1e6, 2e6, 4e6, 8e6]
 
@@ -26,6 +27,24 @@ assert.equal(history.cap(ladder), 1e6)
 // Old decisions fall out after eight more
 for (let i = 0; i < 8; i++) history.push(4e6, 4e6)
 assert.equal(history.cap(ladder), undefined)
+
+// A group's sample: the bytes after each object's first read over the time those reads took
+const object = (streamId: number, at: number, firstReadAt?: number, laterBytes = 0) =>
+  ({
+    kind: 'object',
+    streamId,
+    at,
+    payloadLength: 0,
+    spread: firstReadAt === undefined ? undefined : { firstReadAt, laterBytes },
+  }) as unknown as DataObjectEvent
+const groups = new GroupSample()
+assert.equal(groups.add(object(1, 10, 6, 4000), 'r2'), undefined)
+assert.equal(groups.add(object(1, 50, 48, 1000), 'r2'), undefined)
+// The new track's group interleaves with the old one's without ending it
+assert.equal(groups.add(object(2, 60, 59, 500), 'r4'), undefined)
+assert.equal(groups.add(object(1, 70), 'r2'), undefined)
+// r2's next group ends its first: 5000 bytes over 6 ms
+assert.deepEqual(groups.add(object(3, 1000), 'r2'), { bps: (5000 * 8 * 1000) / 6, ms: 6 })
 
 // A seeded random, so the map's start is the same every run
 let seed = 7

@@ -125,7 +125,12 @@ export abstract class LadderController implements AbrController {
   #probeEndedAt = -Infinity
   /** The pass waiting for a second one in a row. */
   #passed: { target: number; at: number } | undefined
-  #pending: Partial<Decision> | undefined
+  /** Every probe track asked for: their objects keep coming after a probe is judged. */
+  readonly #probeTracks = new Set<string>()
+  /** The bitrate of the switch asked for last, until it plays. */
+  #requested: number | undefined
+  /** What happened since the last tick, logged one decision each. */
+  #pending: Partial<Decision>[] = []
 
   constructor(mode: ProbeMode, onDecision?: (decision: Decision) => void) {
     this.#mode = mode
@@ -135,8 +140,8 @@ export abstract class LadderController implements AbrController {
   /** The rule's throughput estimate in bits per second, NaN before it has one. */
   protected abstract get estimate(): number
 
-  /** One media object, any track but a probe's. */
-  protected abstract onMedia(event: DataObjectEvent): void
+  /** One media object of `track`, never a probe's. */
+  protected abstract onMedia(event: DataObjectEvent, track: string): void
 
   /** Listens to what else the rule needs; returns how to stop. */
   protected listen(_player: MOQtailPlayer): () => void {
@@ -168,8 +173,9 @@ export abstract class LadderController implements AbrController {
         probe.arrivals.push(arrival)
         return
       }
+      if (this.#probeTracks.has(track)) return
 
-      this.onMedia(event)
+      this.onMedia(event, track)
     })
 
     const onState = (state: PlayerState) => {
@@ -240,17 +246,20 @@ export abstract class LadderController implements AbrController {
       this.#startProbe(ladder.playing.bitrate, next.bitrate, 'stuck', at)
     }
 
-    const pending = this.#pending
-    this.#pending = undefined
-    this.#onDecision?.({
-      action: 'Stay',
-      ...pending,
-      playing: ladder.playing.bitrate,
-      estimateBps: this.estimate,
-      probing: this.#probe !== undefined,
-      probeFailures: this.#probeFailures,
-      forwardBuffer: this.forwardBuffer(),
-    })
+    if (this.#requested === ladder.playing.bitrate) this.#requested = undefined
+    const pending = this.#pending.length > 0 ? this.#pending : [{}]
+    this.#pending = []
+    for (const event of pending) {
+      this.#onDecision?.({
+        action: 'Stay',
+        ...event,
+        playing: ladder.playing.bitrate,
+        estimateBps: this.estimate,
+        probing: this.#probe !== undefined,
+        probeFailures: this.#probeFailures,
+        forwardBuffer: this.forwardBuffer(),
+      })
+    }
   }
 
   /** Sessions start at the lowest rung, outside the rule's own switches, so no cool-off follows. */
@@ -260,8 +269,11 @@ export abstract class LadderController implements AbrController {
     const lowest = ladder.renditions[0]!
     if (ladder.playing === lowest) return
 
-    this.#pending = { action: 'Down', cause: 'start', switchedTo: lowest.bitrate }
-    ladder.source.switch(lowest.id).catch(() => {})
+    this.#pending.push({ action: 'Down', cause: 'start', switchedTo: lowest.bitrate })
+    this.#requested = lowest.bitrate
+    ladder.source.switch(lowest.id).catch(() => {
+      if (this.#requested === lowest.bitrate) this.#requested = undefined
+    })
   }
 
   /** Below the top, no up, down or stall for `STUCK_AFTER` s, and the backoff over. */
@@ -296,7 +308,8 @@ export abstract class LadderController implements AbrController {
       cancel: () => abort.abort(),
     }
     this.#probe = probe
-    this.#pending = { action: 'Probe', cause, probeRateBps: rate }
+    this.#probeTracks.add(track)
+    this.#pending.push({ action: 'Probe', cause, probeRateBps: rate })
 
     void (async () => {
       try {
@@ -338,7 +351,7 @@ export abstract class LadderController implements AbrController {
       if (at < probe.retryAt) return
 
       this.#probe = undefined
-      this.#pending = { action: 'Stay', cause: 'refused' }
+      this.#pending.push({ action: 'Stay', cause: 'refused' })
       return
     }
 
@@ -355,13 +368,13 @@ export abstract class LadderController implements AbrController {
     const verdict = probeVerdict(probe.arrivals, probe.rate)
     // Too much jitter to tell: the backoff doesn't grow, as in the library's prober
     if (verdict === 'unsure') {
-      this.#pending = { action: 'Stay', cause: 'unsure', probeResultBps: resultBps }
+      this.#pending.push({ action: 'Stay', cause: 'unsure', probeResultBps: resultBps })
       return
     }
     if (verdict === 'fail') {
       this.#passed = undefined
       this.#probeFailures++
-      this.#pending = { action: 'Stay', cause: 'veto', probeResultBps: resultBps }
+      this.#pending.push({ action: 'Stay', cause: 'veto', probeResultBps: resultBps })
       return
     }
 
@@ -372,17 +385,24 @@ export abstract class LadderController implements AbrController {
     const passed = this.#passed
     if (passed === undefined || passed.target !== probe.target || at - passed.at >= PASS_FRESH) {
       this.#passed = { target: probe.target, at }
-      this.#pending = { action: 'Stay', cause: 'confirm', probeResultBps: resultBps }
+      this.#pending.push({ action: 'Stay', cause: 'confirm', probeResultBps: resultBps })
       return
     }
 
-    this.#switch(ladder, probe.target, 'Up', probe.cause, at)
-    this.#pending = { ...this.#pending, probeResultBps: resultBps }
+    this.#switch(ladder, probe.target, 'Up', probe.cause, at, resultBps)
   }
 
-  #switch(ladder: Ladder, bitrate: number, action: 'Up' | 'Down', cause: Decision['cause'], at: number): void {
+  #switch(
+    ladder: Ladder,
+    bitrate: number,
+    action: 'Up' | 'Down',
+    cause: Decision['cause'],
+    at: number,
+    probeResultBps?: number,
+  ): void {
     const target = ladder.renditions.find((r) => r.bitrate === bitrate)
-    if (!target || target === ladder.playing) return
+    // A switch already asked for waits for its switch point; asking again would only restart it
+    if (!target || target === ladder.playing || bitrate === this.#requested) return
 
     this.#switchedAt = at
     this.#passed = undefined
@@ -393,9 +413,12 @@ export abstract class LadderController implements AbrController {
       this.#downAt = at
     }
 
-    this.#pending = { action, cause, switchedTo: bitrate }
-    // The latest switch wins: a superseded one rejects
-    ladder.source.switch(target.id).catch(() => {})
+    this.#requested = bitrate
+    this.#pending.push({ action, cause, switchedTo: bitrate, probeResultBps })
+    // The latest switch wins: a superseded one rejects, and a failed one frees its rung
+    ladder.source.switch(target.id).catch(() => {
+      if (this.#requested === bitrate) this.#requested = undefined
+    })
   }
 }
 
