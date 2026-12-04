@@ -200,6 +200,8 @@ VIDEO_NAMESPACE=probing/video
 # The relay's certificate in player runs, by its SHA-256: Chrome takes a pinned hash
 # only for a certificate valid at most 14 days, so each relay start makes one.
 CERT_HASH=""
+# Set once a load test limits this host's CPU idle states, for cleanup.
+CPU_IDLE_LIMITED=
 # The page server and Chrome of the player cell in progress, for cleanup.
 PLAYER_PIDS=""
 # Seconds without a rates line (posted every 5 s) after which the video publisher counts as down
@@ -504,6 +506,9 @@ cleanup() {
   teardown_cross
   clear_link
   stop_relay
+  if [ -n "$CPU_IDLE_LIMITED" ]; then
+    sudo -n cpupower idle-set -E >/dev/null || log "WARNING: could not re-enable this host's CPU idle states"
+  fi
   relay "rm -rf $LOCK"
 }
 trap cleanup EXIT
@@ -787,6 +792,12 @@ run_load() {
     die "a desktop Chrome runs on the relay host; close it before a load test"
   fi
   check_interrupt_storm || die "stop the ACPI interrupt storm on the relay host first (dev/probing-study-notes.md)"
+  # The relay sends one object to every viewer back to back, a burst at line rate. A tester CPU
+  # waking from deep sleep (about 1 ms) collects it too late and the NIC drops the rest, so the
+  # tester keeps only the idle states that wake within 10 µs; cleanup re-enables them all.
+  sudo -n cpupower idle-set -D 10 >/dev/null || die "cpupower idle-set failed on this host (needs sudo)"
+  CPU_IDLE_LIMITED=1
+  log "Tester CPU idle states limited to a 10 µs wake latency"
 
   RELAY_API_YAML=$(printf 'api:\n  enable: true\n  bind: 127.0.0.1:%s\n  features: [health, latency]' "$API_PORT")
   clear_link
