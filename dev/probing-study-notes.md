@@ -35,263 +35,10 @@ As of 2026-12-04.
   on the player's short live buffer; kept as dash.js (D16).
 - **The relay host's ACPI interrupt storm is stopped** (GPE 0x69 disabled until the next
   reboot; see findings). It was the load test's limit, not the client or the relay.
-- **A2 is blocked by hp's USB adapter:** it drops packets past about 40 viewers (`rx_missed`
-  matches QUIC's lost packets; a 4,096 ring doesn't help), while the relay itself serves 80
-  viewers over loopback with no loss at 1.7 ms. Next: the user wires a Mac as the client.
-- **GPE 0x69's disable doesn't survive a reboot yet:** a systemd unit for it was refused by
-  the permission check; the user installs it.
-- The draft's change is on its PR branch, not pushed.
-- **Running:** nothing.
-
-## The final probe method
-
-What part 2 uses, in the library (`abr({ probe: 'track' })`) and in SWMA (`swma.ts`):
-
-| Part          | Choice                                                                                                                                         | Decision |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| Track         | `.session/.probe/d1000-r<rate>-g1`, priority 255                                                                                               |          |
-| Rate          | next / 0.9 − current: fills the link to the next bitrate over the up margin                                                                    | D2       |
-| Layout        | one object per group, so one stream per object, 20 ms pacing                                                                                   | D3       |
-| Judge         | at least 0.9 of the bytes, then the one-way delay trend over the relay's send stamps, against 1 / 0.95 − 1 with two standard errors; or unsure | D1, D2   |
-| Refusals      | a refusal with a retry interval waits it out: no estimate, no failure                                                                          | D4       |
-| Evidence      | two passes in a row, each fresh for 10 s                                                                                                       | D5       |
-| Up-switch     | on that evidence, without asking the model                                                                                                     | D6       |
-| Backoff       | a fail backs off (5, 10, 15 s in the library); unsure and refused don't                                                                        | D1, D4   |
-| FETCH backend | unchanged: three fresh estimates, the model decides                                                                                            | D8       |
-
-## Decisions
-
-### D1. Judge track probes by delay trend, not by rate
-
-Decided before part 2 (built in the library and `swma.ts`: `trackProbeVerdict`, `probeVerdict`).
-A probe passes when at least 0.9 of its bytes arrive and the slope of its one-way delay (arrival
-minus the relay's send stamp, fitted over send time), plus two standard errors, stays under the
-0.95 limit. It fails when the slope minus two standard errors is over the limit. Otherwise it's
-unsure: it records nothing and doesn't back off.
-
-Why:
-
-1. **Part 2 runs where the rate judge breaks.** Part 1 ran in a clean lab: fixed delay, no
-   jitter, loss only in phase 2. Part 2 adds 1 % loss and a competing TCP flow, and any real path
-   has jitter. The rate judge fails there in three ways:
-   - A probe cut short reads as fast: the rate is computed over the bytes that did arrive (pilot
-     run 4, trace A: 4.37 Mbps on a 1.2 Mbps link). That's why the byte check came first (D2).
-   - Under jitter, arrival times scatter, so any window-based judge either fails probes with room
-     or passes ones without (synthetic 30 ms jitter on `p1c-*` arrivals: the 1 s window passed
-     only 171 of 200 probes with room).
-   - In the player on trace D, the rate judge with the byte check (`p4d-bytes`) passed 7 of 28
-     probes from 2 Mbps, where 4 Mbps doesn't fit. The delay-trend judge (`p4d-trend-*`): 1 of
-     22 with no jitter, 2 of 29 at 30 ms, 2 of 19 at 90 ms.
-2. **It measures the cause, not a symptom.** A link without room builds a queue, so each object's
-   delay grows over the probe. The trend judge fits that growth directly, so jitter averages out
-   over the probe's 50 objects instead of moving a window's edge. The two-standard-error bound
-   gives an honest "unsure" when the scatter is too large to tell, where the rate judge has to
-   pick pass or fail.
-3. **In part 2 a wrong pass costs more.** In part 1's phases 1–3 a verdict was only scored. In
-   part 2 every up-switch of the dash.js default, LoL+ and SWMA rules waits for a passing probe,
-   so a wrong pass becomes a wrong up-switch and probably a stall. The judge with the fewest wrong
-   passes matters most there.
-4. **It doesn't overturn part 1.** Re-judging phases 1–3 offline from their logs keeps part 1's
-   conclusion that pacing works, and makes it stronger: over 4416 plain paced probes, 1 wrong
-   pass instead of 20, 92 wrong fails instead of 299, 359 unsure (8 %)
-   (`scripts/probing/analysis/rejudge_trend.py`, f47cab9f). The re-judge is an offline analysis
-   only: part 1's reported results still use the rate judge. So the change refines the method,
-   and part 1 still counts.
-
-Weak spots to state in the paper:
-
-- The closed-loop jitter evidence is trace D only, 10 sessions per condition: 7 of 28 against
-  1–2 per condition is small.
-- No real jittery path (Wi-Fi) has been tested yet (open item).
-- The one-object-per-group layout (D3) and two passes (D5) are separate changes, each with its own
-  evidence. Name them apart so the judge doesn't get credit for what they fixed: the wrong passes
-  left in `p4d-trend-*` all had the head-of-line shape that D3 removes.
-
-Rejected along the way:
-
-- A pacing-window judge (pass if 0.95 of the bytes arrive within first object + 1 s + a grace).
-  On `p1c-*`, probes with room had 95 % of their bytes by +0.97 s at the latest, but lateness
-  grows with the shortfall, so the grace sets the pass ratio (about 0.95 / (1 + grace)): 0.1 s
-  passes probes 14 % short. No grace holds under jitter.
-- Skipping the probe's start before the fit: lets many short links pass (139 wrong passes).
-- Judging against the planned pacing schedule instead of the stamps: same verdicts as the stamps
-  on part 1's plain probes, so the stamps stay (they also catch a relay that falls behind).
-- Lower-envelope trend and comparing the floor at the probe's ends: open items below.
-
-### D2. Judge a probe on its own bytes, with a byte check
-
-From the pilot. Pass only if at least 0.9 of the probe's bytes arrived, so a probe cut short by a
-link drop can't read as fast. Count only the probe's bytes, not live media: probing exists to
-measure the room, and from 1 Mbps to 2 Mbps the probe must show 1 Mbps free by itself. Counting
-live bytes failed 8 of 43 probes from 0.5 Mbps on a 3.8 Mbps link (`p4d-judge`; the old judge 2
-of 18). Probe size went back to the nominal bitrates (next over the margin minus current), as in
-the library; the pilot's runs 3 and 4 used the measured live rate and need rerunning.
-
-### D3. One object per group (`g1`)
-
-Each probe object goes on its own stream. On one stream, a lost packet holds up every later
-object (head-of-line blocking): they arrive late together and the delay saw-tooths, hiding the
-queue or faking one.
-
-- `g1` against one stream per probe, trace D, 10 sessions each (`p4d-obj-*` against
-  `p4d-trend-*`): wrong passes from 2 Mbps, no jitter / 30 ms / 90 ms / 1 % loss, 1/0/1/0 against
-  1/2/2/2. Fail or unsure with room 0/1/15/3 against 0/1/18/15; under loss, unsure drops from 15
-  to 1. No wrong up-switch with either.
-- `g4` (4 objects per stream) against `g1`, 90 ms and 1 % loss (`p4d-g4-j90`, `p4d-g4-l1`, built
-  with `-g4`, not committed): wrong passes from 2 Mbps, one stream per probe 2/2, `g1` 1/0, `g4`
-  1/1; fail or unsure with room 18/15, 15/3, 14/12. Under loss `g4` is close to one stream: 3
-  objects behind a loss are enough to hide the queue's trend.
-- The relay's send stamps keep the 20 ms schedule with `g1` (lag over a probe at most 1 ms in all
-  four `p4d-obj-*` runs), so waiting for stream credit doesn't hide a queue.
-- Datagrams also avoid head-of-line blocking, but quinn writes DATAGRAM frames before STREAM
-  frames, so a datagram probe would take its room from live media instead of what live leaves
-  over.
-
-Part 1 never used `g1` (open item below).
-
-### D4. A refusal with a retry interval is no failure
-
-The relay allows one probe per session at a time and 1 s from the end of the last one
-(`session_min_gap`). A probe sent sooner gets "too soon after the last probe" with a retry
-interval. The library used to count that as a failed probe and back off: in `p4d-obj-j0`, 6 of
-12 misses from 0.5 Mbps were refusals. Now the probe stays in flight until the interval is over,
-then ends with no estimate and no failure; a refusal never to retry still fails (c283c490,
-library and SWMA). The relay has no bug.
-
-### D5. Two passes for track probes, not three
-
-The three came from FETCH, whose estimate is one noisy burst of cached objects, so the median of
-three filters outliers. A track verdict is already a test with confidence, so fewer are needed.
-Three are also slow: with the model probing every 7–15 s, three passes span 8.5–45 s and often
-outlive the 10 s a pass stays fresh. Forcing three probes closer together would burst the link
-(three in about 4 s), so the count went down instead.
-
-Evidence, 120 trace D sessions (fail resets, unsure and refused skipped): from 2 Mbps (no room)
-one pass happened 13 times, two in a row once, three never; from 0.5 and 1 Mbps (room) 124, 98
-and 82 times. One pass alone passes wrongly about once in 17; two in a row about once in 120
-sessions. For the paper: a judge with confidence needs fewer probes, so less probe traffic and a
-faster climb. FETCH keeps three (D8). Commit 1d4edc87 (`TRACK_CONFIRMING = 2`, the lower of the
-two counts).
-
-### D6. Go up on track evidence without asking the model
-
-The model blocks track up-switches. Replaying it over decisions where up was allowed
-(`p4d-two-j0` from 1 Mbps, 91 decisions at a mean buffer of 0.91 s): 0 ups taken, 0.6 expected.
-A track pass is recorded as just enough for the next rendition (2.2x the playing bitrate), while
-a FETCH estimate is what the link carried (3.8x at 1 Mbps on trace D). At a 1 s buffer the
-model's odds of Up are 0.7 % a decision at 2.2x, 16 % at 3.8x, 74 % at 6x. The buffer matters
-less (0.7 % at 1 s, 1.7 % at 2 s, 7.6 % at 5 s) and the live target keeps it near 1 s. The model
-learned "a small margin means wait", and every track pass looks like one.
-
-So with two fresh track passes the controller goes up without the model (1d4edc87); SWMA does the
-same, logging the first pass as cause `confirm`. Retraining the model with track probes was the
-alternative.
-
-### D7. Skip the phase 4 and 5 track reruns; part 1 stands
-
-2026-12-04, the user. Phases 4 and 5 can't be re-judged offline (no probe-object logs). With the
-model deciding, two passes and three are the same within noise on trace D: pooled 55.2 against
-53.8 s below fit, 95 % interval of the difference −22 to +25 s, and sessions are bimodal (0 or
-about 118 s). The final method with the model gave no wrong up-switch either (`p4d-fix-*`,
-`p4d-two-*`). The up rule (D6) does better (46.6 s pooled), but that's partly a change to the
-controller, not the probe.
-
-State part 1 as: paced probes on one stream, judged by rate, with the FETCH-trained model. Its
-phase 4 and 5 track time below fit is biased against track by the model (D6). Traces A to C
-weren't checked with the final method.
-
-### D8. FETCH stays as part 1 had it
-
-FETCH keeps three fresh estimates and the model's up decision. It has the same expiry problem as
-track (see findings), but it works as part 1 showed, and the model was trained on it. The
-comparison then credits track partly for rules FETCH didn't get; state that.
-
-### D9. The confirming probe: open
-
-After a lone track pass, probe again as soon as the relay's gap allows, instead of waiting for the
-model. In the up-rule runs, 83 of 132 first passes expired before the model probed again. Cost:
-two probes about a second apart. Library only; SWMA already does this (D10). Waiting for the
-user's decision.
-
-### D10. SWMA re-probes on its tick and lets the relay enforce the gap
-
-SWMA checks every 0.5 s tick whether it may probe, and a pass adds nothing to its backoff, so it
-tries again on the next tick. It judges a probe 0.5 s after the relay ends it (`PROBE_QUIET`), so
-the next request leaves 0.5–1 s after the end, and the relay refuses one that's too soon; SWMA
-waits out the retry interval (D4). The effective gap is the relay's 1 s. A 1 s wait in SWMA would
-only save an occasional refused request (one round trip) and would hard-code the relay's setting
-in the client. Not measured: how often SWMA's second probe is refused.
-
-### D16. LoL+ runs as dash.js does, short live buffer and all
-
-The user's call, 2026-12-04, after `rules-smoke2`. LoL+ shifts down whenever the buffer, less
-one segment's download time at the current rung, falls under 0.3 s (`LearningAbrController`).
-With the player's live buffer at about 0.9 s and 1 s groups, 2 Mbps on trace D (3.35 Mbps
-estimate) leaves 0.28 s, so it drops to 1 Mbps, where the map picks 2 Mbps again: 108 switches
-and 8 s stalled in 120 s, against 2 switches for the throughput rule. The port stays faithful;
-the results state that LoL+ flaps with a sub-second live buffer and 1 s segments, rather than
-giving it a larger buffer than the other rules.
-
-### D15. Relay cost (A): measure capacity, by the benchmarking norms
-
-The user's call, 2026-12-04: A follows a reference model from accepted load-test practice.
-Written into the part 2 plan ("The reference model"):
-
-- The benchmark is capacity, as in RFC 2544 (the most load forwarded with no loss, by binary
-  search, trials of at least 60 s), RFC 7502 (its SIP version: the most sessions sustained
-  without failure), draft-evens-moq-bench (MOQ relays: how many subscribers a relay supports;
-  objects lost, receive variance, bits per second) and the KITE comparison of WebRTC SFUs
-  (André et al., IPTComm 2018: load up until quality fails, client quality beside server CPU).
-- A viewer is served when it loses no object and its live p99 is within 50 ms of the baseline
-  (the control viewers alone); a trial passes when every viewer is served. The 50 ms bound is
-  ours.
-- Probing's cost is the capacity it takes (1 − with probes / without), plus CPU and delay below
-  capacity. A1 adds `-g1` against one group a probe, since one stream per object is likely the
-  probe's main relay cost; A2 uses the final rate (≈ 1.22 Mbps for 1 → 2 Mbps).
-- The user's desktop Chrome on ubuntu is closed during A.
-- hp alone is the tester: its NIC carries 934 Mbps (iperf3; a USB 3 gigabit adapter, not
-  100 Mbps). It is calibrated against a relay on itself first, and a trial counts only under
-  80 % of its CPU and NIC.
-
-### D14. Accept probes' live delay cost on trace D, and state it
-
-The user's call, 2026-12-04. `pilot6-base` fails criterion 3 on trace D: while a probe runs,
-live p95 is 414–726 ms against 190–219 ms otherwise, where the plan allowed 100 ms more. The
-cost is accepted, not tuned away. A probe that finds no room has to load the link past capacity
-to show it, so it fills the bottleneck queue (300 ms here) until it ends; the relay's low
-priority orders only its own send queue. Part 1 found the same floor (at least 45 ms in phase 1,
-571 ms under BBR for a 6 Mbps probe on a 4 Mbps link in phase 0). Shorter probes would cut the
-cost but gave false fits at 500 ms in part 1. The backoff bounds how often it happens. Part 2
-reports delay while probing beside session delay, on trace D, and states this cost as the
-price of probing; the criterion stays as written and is reported as failed.
-
-### D13. Part 1's headline: track probes are as good as FETCH, not much better
-
-The user's call, 2026-12-04, after the wrong-up recount. With the same up rule, the viewer sees no
-difference: the same bitrate (1.41 against 1.44 Mbps, p 0.52) and MOS (3.51 against 3.41,
-p 0.16), and no wrong up-switch with either. Track switches half as often and stalls a third less
-(both p < 0.001), but it goes up a third as often (38 against 122), so part of that may be
-caution. What it adds is by design: nothing cached, a cost bounded by r × d, and a yes or no for
-one step. The deck's conclusion, verdict and track vs FETCH slides and the technical report say
-this now.
-
-### D12. Part 2: no low-capacity condition; start at the lowest rung
-
-From the pilot, written into the part 2 plan on 2026-12-04. At low capacity the rung that fits is
-mostly the lowest, so SWMA has nowhere to be stuck (`pilot3-low`: trace D 0 s below fit with and
-without probes, trace A 20 s of 98 with and without). Starting every session at the lowest rung
-gives the baseline traces the stuck-low case instead (`pilot4-base`: 68 % of A, 99 % of D below
-fit without probes). B shrinks from about 618 sessions and 49 h to 513 and 41 h.
-
-### D11. Constant-rate probes for measurement
-
-Frame-shaped probes imitate a video stream but don't measure bandwidth. Of 1030 (`-f30-g30-k5`),
-the rate judge failed 353 with room and the trend judge passed 138 without. Each keyframe is a
-burst the relay can't write out at once, so the objects after it are written and stamped late
-(stamped send rate 0.77 to 0.88 of the target; plain probes within 0.03 %). The wait comes before
-the stamp, so a short link looks flat. Judging against the pacing schedule still passes 98: the
-bursts make the delay jump within each group. The player uses only constant-rate probes; the
-draft should say a probe track for bandwidth estimation is sent at a constant rate.
+- **hp's adapter drops are explained and fixed:** hp's CPU deep sleep (C2, C3) wakes too late
+  for the relay's bursts to 80 connections. With C2 and C3 off (`cpupower idle-set -D 10`,
+  until hp's next reboot), 80 viewers had no loss and a 4.5 ms p99. Next: make the load test
+  set this on the client host, then run A2 from hp.
 
 ## Open items
 
@@ -544,6 +291,20 @@ was stopped. By hand (scratchpad `loss.sh`, `quic.sh`, `quic30.sh`):
   The chip drops before the driver's ring. Both times the loss and the client's CPU jumped
   between 30 and 60 s (34 % to 104 % of a core). The user will wire a Mac as another client.
 
+- The cause is hp's CPU sleep, not the adapter (2026-12-04; scratchpad `hpnic.sh`, 80 viewers
+  for 60 s, the 4,096 ring kept). hp's C3 takes 1,048 µs to wake: at 1 Gbps that's 125 KB,
+  while the relay sends a 330 KB burst per frame (80 copies of 4,125 bytes). The chip's FIFO
+  fills before the CPU collects it.
+
+  | Run                                                              | `rx_missed` |   QUIC lost | Median viewer p99 |
+  | ---------------------------------------------------------------- | ----------: | ----------: | ----------------: |
+  | As is, twice                                                     | 807; 14,681 | 807; 14,653 |   5.8 ms; 78.3 ms |
+  | USB 3 link power saving off                                      |      32,394 |      32,320 |           83.3 ms |
+  | C2 and C3 off, twice                                             |        0; 0 |        0; 0 |    4.5 ms; 4.4 ms |
+  | As is, same rate in quarter-size bursts (1,031 bytes every 8 ms) |           0 |           0 |            6.7 ms |
+
+  Part 1 isn't affected: one viewer's bursts are a few KB.
+
 The root HTB on the relay host's NIC also has a 7 Mbit class (1:1) for packets marked 1; it
 isn't this harness's (mark 42), and the relay's traffic doesn't use it.
 
@@ -640,3 +401,4 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   Reviewed and fixed the rules (ff08b858). The load test's limit was an ACPI interrupt storm
   on the relay host's CPU 0; GPE 0x69 disabled, 80 viewers now within 12 ms at p99. Then:
   QUIC loss on the LAN path (iperf3 UDP: 0.11 % at 90 Mbps) limits A2 at 80 viewers.
+  The loss is hp's CPU deep sleep: with C2 and C3 off, 80 viewers lose nothing (4.5 ms p99).
