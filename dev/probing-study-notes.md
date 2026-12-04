@@ -35,9 +35,9 @@ As of 2026-12-04.
   on the player's short live buffer; kept as dash.js (D16).
 - **The relay host's ACPI interrupt storm is stopped** (GPE 0x69 disabled until the next
   reboot; see findings). It was the load test's limit, not the client or the relay.
-- **A2 is blocked by the LAN:** the path from the relay host to hp drops 0.1 to 0.2 % of UDP
-  packets even when smooth, and up to about 6 % under the relay's fan-out bursts. No host
-  counter sees it. Waiting on the user: which network path to use for A.
+- **A2 is blocked by the tester:** past about 40 viewers, packets to hp's load client are lost
+  after the relay host's NIC, uncounted, while the relay itself serves 80 viewers over
+  loopback with no loss at 1.7 ms. Waiting on the user: how to run A's viewers.
 - After a reboot of the relay host, disable GPE 0x69 again first.
 - The draft's change is on its PR branch, not pushed.
 - **Running:** nothing.
@@ -520,10 +520,19 @@ was stopped. By hand (scratchpad `loss.sh`, `quic.sh`, `quic30.sh`):
 - No counter on either host sees the drops: not the relay host's root qdisc (an HTB with a
   1,000-packet direct queue, whose 3.1 million drops didn't move), its NIC, hp's NIC, hp's UDP
   buffers or hp's input backlog (`softnet_stat`).
-- A smooth iperf3 UDP stream from the relay host to hp loses 0.11 % at 90 Mbps and 0.22 % at
-  300 Mbps. So the path itself (the relay host's NIC, the cable and switch, or hp's USB
-  adapter) drops packets; the relay's fan-out bursts to 80 connections make it worse.
-- The relay alone, over loopback on its own host, served 80 viewers at 1.6 ms p99.
+- A smooth iperf3 UDP stream from the relay host to hp loses 0.14 % at 90 Mbps, over hp's USB
+  adapter and over its Wi-Fi alike, none at 10 Mbps and none from hp to the relay host. All of
+  it is hp's socket buffer (`UdpRcvbufErrors` rose by exactly the loss): an iperf3 artifact,
+  not path loss. hp has no other wired NIC: its second interface is Wi-Fi.
+- QUIC's loss isn't false loss from a tight threshold on a sub-ms LAN: with the study's 100 ms
+  round trip added (delay only), 80 viewers still lost about 170 packets a second, and p99 rose
+  to 0.9 to 2 s.
+- Over loopback on the relay host, 80 viewers for 120 s lost no packet, had no congestion
+  event and a p99 of 1.7 ms. So the relay and its QUIC stack are clean; the loss is after the
+  relay host's NIC (the wire, hp's USB adapter, or hp's receive path), and nothing counts it.
+  hp's client also uses about a core at 80 viewers (a 1 GHz laptop CPU); the relay host's
+  client used far less for the same load. `ethtool` isn't installed on hp, so the USB
+  adapter's own drop counters can't be read.
 
 The root HTB on the relay host's NIC also has a 7 Mbit class (1:1) for packets marked 1; it
 isn't this harness's (mark 42), and the relay's traffic doesn't use it.
