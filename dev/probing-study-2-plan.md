@@ -257,17 +257,19 @@ and 119 s on D, and wrong ups a session):
 
 | Run           | Change from the run before                                                  | A, no probes | A, S + G  | D, no probes | D, S + G  |
 | ------------- | --------------------------------------------------------------------------- | ------------ | --------- | ------------ | --------- |
-| `pilot-base`  | first build; sessions start at 2 Mbps                                       | 58.7, 0      | 29.3, 1.3 | 0, 0         | 13.9, 1.0 |
-| `pilot2-base` | the judge waits for the last probe objects; congestion from `orderinggap`   | 55.2, 0      | 31.1, 1.3 | 0.3, 0       | 13.4, 1.0 |
-| `pilot3-base` | sessions start at the lowest rung; probes sized from the measured live rate | 61.1, 0      | 37.1, 0.7 | 118.6, 0     | 33.2, 0.3 |
-| `pilot4-base` | the judge counts probe and live bytes together; live delay logged           | 67.5, 0      | 36.1, 1.0 | 118.0, 0     | 36.9, 0   |
+| `pilot-base`  | first build; sessions start at 2 Mbps                                       | 58.7, 0      | 29.3, 0.3 | 0, 0         | 13.9, 1.0 |
+| `pilot2-base` | the judge waits for the last probe objects; congestion from `orderinggap`   | 55.2, 0      | 31.1, 0.3 | 0.3, 0       | 13.4, 1.0 |
+| `pilot3-base` | sessions start at the lowest rung; probes sized from the measured live rate | 61.1, 0      | 37.1, 0.3 | 118.6, 0     | 33.2, 0.3 |
+| `pilot4-base` | the judge counts probe and live bytes together; live delay logged           | 67.5, 0      | 36.1, 0.3 | 118.0, 0     | 36.9, 0   |
 
 Against the criteria (`pilot4-base`): (1) holds: 68 % of trace A and 99 % of trace D below fit;
 (2) half holds: time below fit drops 47 % on A and 69 % on D, MOS rises 2.12 to 2.34 on A and
-3.60 to 4.00 on D, but A gets 1 wrong up a session against none and stalls rise from 20.9 to
+3.60 to 4.00 on D, but A gets 0.3 wrong ups a session against none and stalls rise from 20.9 to
 30.2 s; (3) half measured: probes cost 3.5 to 10.7 % of media bytes, one session just over the
-10 % limit; the live delay measure didn't work (group numbers don't follow the wall clock). Of
-the pilot's four wrong ups, two were the judge and two timing (a right pass, then the link
+10 % limit; the live delay measure didn't work (group numbers don't follow the wall clock).
+Wrong ups here are counted with the fixed scorer (2026-12-04). The first scorer judged each
+up-switch at the time of the switch before it, and counted 1.0 to 1.3 a session on A; of the
+four it counted in `pilot-base`, two were the judge and two timing (a right pass, then the link
 dropped before the switch landed).
 
 After the pilot the probe changed again (`dev/probing-study-notes.md`, D1 to D6): back to the

@@ -24,9 +24,10 @@ As of 2026-12-04.
   open: the confirming probe (D9).
 - **Part 2** has started. `pilot6-base` (the final method, SWMA's backoff fix, live delay) is
   scored. It found a scorer bug that miscounted wrong up-switches in every browser-player run,
-  part 1's phases 4 and 5 included (fixed in the scorer; stored results not rewritten yet).
-- **Waiting on the user:** whether to rewrite the stored results and part 1's tables with the
-  fixed count; and what to do about probes' delay cost on trace D (criterion 3 fails).
+  part 1's phases 4 and 5 included. Fixed, the stored results rescored, and part 1's tables,
+  the deck, the technical report and the draft corrected.
+- **Waiting on the user:** what to do about probes' delay cost on trace D (criterion 3 fails).
+  The draft's change is on its PR branch, not pushed.
 - **Running:** nothing.
 
 ## The final probe method
@@ -255,8 +256,6 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
       D only, or as p95 while probing against the seconds around it, excluding congestion.
 - [ ] Split wrong up-switches into probe errors and timing (the link dropped between the decision
       and the switch landing).
-- [ ] Rewrite the stored `player_result.py` results with the fixed wrong-up count, and correct
-      part 1's phase 4 and 5 tables in `dev/probing-plan.md` and the paper. Only when agreed.
 - [ ] Probes' live delay cost on trace D fails criterion 3 (see findings). Decide: accept it as
       the price of a probe that finds no room (state it), or shorten/lower the probe, or score
       delay per probe rather than per session.
@@ -331,16 +330,16 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
 ### The pilot with the final method (`pilot5-base`)
 
 SWMA without and with probes (S + G), 5 sessions a cell, BBR, part 1's ladder, start at the
-lowest rung. Seconds below fit; wrong ups a session; mean Mbps.
+lowest rung. Seconds below fit; wrong ups a session (fixed scorer); mean Mbps.
 
-| Trace | No probes       | Probes          |
-| ----- | --------------- | --------------- |
-| A     | 69.7, 0, 1.06   | 56.3, 0.6, 1.07 |
-| B     | 73.0, 0.2, 1.69 | 76.0, 0.4, 1.47 |
-| D     | 86.2, 0, 1.25   | 45.2, 0, 1.58   |
+| Trace | No probes     | Probes        |
+| ----- | ------------- | ------------- |
+| A     | 69.7, 0, 1.06 | 56.3, 0, 1.07 |
+| B     | 73.0, 0, 1.69 | 76.0, 0, 1.47 |
+| D     | 86.2, 0, 1.25 | 45.2, 0, 1.58 |
 
 - Probes helped on D (time below fit −48 %, no wrong up) but hardly on A (−19 %) and not on B.
-  `pilot4-base` (the looser judge) had −47 % on A, with 1 wrong up a session.
+  `pilot4-base` (the looser judge) had −47 % on A, with 0.3 wrong ups a session.
 - The judge was right: every veto on A and B came where the link carried the next rung but
   not with the 0.9 up margin (A 7 + 3 with no room, B 15 + 1); only one wrong veto, on D.
   Truth bands: room when the link is at least next / 0.9, none under next.
@@ -367,6 +366,23 @@ fails. Recounted from the logs (old → new wrong ups):
 So part 1's "track has fewer wrong up-switches than FETCH" mostly goes away in the final runs:
 both are near 0 (FETCH 2 of 480 sessions). This was the open item where a recount from the logs
 gave fewer than the scorer.
+
+Rewritten (2026-12-04):
+
+- Every stored cell JSON on hp and in the Mac backup (`~/development/moqtail-probing-results`)
+  is rescored in place; only `up_switches` and `wrong_up_switches` change. The originals and
+  each run's old `results.md` are in `<run>/orig-scorer/`. `results.md` is regenerated.
+- `dev/probing-plan.md`: the three phase 4 tables, the 240-session test (wrong ups 0 / 0) and
+  the phase 5 tables (`fetch` 0, 2, 0; against QUIC BBRv3 −0.03, p 0.47; against TCP 0.00).
+  The first run's `track` wrong ups are 0.4 to 1.4 a session (was 0.4 to 2.0), so its
+  finding stands. `dev/probing-phase4-sessions.md` regenerated (`p4_report.py`, with the
+  stored MOS: P.1203 doesn't use the count).
+- `dev/probing-study-2-plan.md`: the pilot table (A with probes 0.3 a session in every pilot).
+- The deck (phase 4a, 4b, track vs FETCH, verdict, phase 5a, 5b, conclusion) and the technical
+  report: "track never switches up wrongly" became "neither method does" (phase 4) and "rare
+  for both" (phase 5). The scratchpad deck copy is stale: read the artifact before republishing.
+- The draft (branch `implementation-experience`, PR 1): the same two claims.
+- Phase 3 is unaffected: `trace_result.py` judges each switch at its own time.
 
 ### The pilot with the backoff fix (`pilot6-base`)
 
@@ -457,4 +473,5 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   stamps (e0ddc802). `pilot5-base`: probes help on D, not on A and B, because SWMA kept its
   backoff after a pass (fixed, de6a781f); `pilot6-base` queued after `live-smoke`.
   `pilot6-base`: probes help on A, B and D; found the wrong-up scorer bug (fixed); probes'
-  delay cost on D fails criterion 3.
+  delay cost on D fails criterion 3. Rescored every stored run with the fixed scorer and
+  corrected part 1's tables, the deck, the report and the draft.

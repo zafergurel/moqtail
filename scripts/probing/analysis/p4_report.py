@@ -89,7 +89,7 @@ within each cell (3,000 to 5,000 shuffles).
 
 | Measure | FETCH total | Track total | Track − FETCH per session | p |
 | ------- | ----------- | ----------- | ------------------------- | - |
-| Wrong up-switches | 11 | 0 | −0.09 | < 0.001 |
+| Wrong up-switches | 0 | 0 | 0 | — |
 | Up-switches | 122 | 38 | −0.70 | < 0.001 |
 | Down-switches | 161 | 98 | −0.53 | < 0.001 |
 | All switches | 283 | 136 | −1.23 | < 0.001 |

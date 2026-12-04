@@ -815,31 +815,36 @@ repetitions. The publisher is headless Chrome on ubuntu encoding Big Buck Bunny 
 probe bytes are not measured; the mean forward buffer stands in for latency. Switches count when
 they land, not when they are asked for.
 
+Wrong up-switches in phases 4 and 5 are counted again with the fixed scorer (2026-12-04). The
+first scorer judged each up-switch against the link at the switch before it, not at its own
+time, so an up made after the link rose could count as wrong, and the reverse. The stored
+results were rescored in place; the originals are in each run's `orig-scorer/`.
+
 | CC    | Trace | Probe   | Mean / best Mbps | Below best s | Above best s | Wrong ups | Stalls | Rebuffer % | Probes |
 | ----- | ----- | ------- | ---------------- | ------------ | ------------ | --------- | ------ | ---------- | ------ |
-| BBR   | A     | `fetch` | 0.92 / 1.60      | 55.3         | 6.0          | 0.5       | 3.7    | 4.6        | 12.9   |
-| BBR   | A     | `track` | 1.26 / 1.60      | 39.8         | 19.8         | 1.3       | 7.2    | 10.3       | 7.5    |
-| BBR   | B     | `fetch` | 1.43 / 2.58      | 93.0         | 4.5          | 0.2       | 2.5    | 1.9        | 13.6   |
-| BBR   | B     | `track` | 2.02 / 2.58      | 59.2         | 13.6         | 2.0       | 6.4    | 11.1       | 9.2    |
+| BBR   | A     | `fetch` | 0.92 / 1.60      | 55.3         | 6.0          | 0.0       | 3.7    | 4.6        | 12.9   |
+| BBR   | A     | `track` | 1.26 / 1.60      | 39.8         | 19.8         | 1.0       | 7.2    | 10.3       | 7.5    |
+| BBR   | B     | `fetch` | 1.43 / 2.58      | 93.0         | 4.5          | 0.0       | 2.5    | 1.9        | 13.6   |
+| BBR   | B     | `track` | 2.02 / 2.58      | 59.2         | 13.6         | 1.4       | 6.4    | 11.1       | 9.2    |
 | BBR   | C     | `fetch` | 1.49 / 3.37      | 108.6        | 0.0          | 0.0       | 1.7    | 1.1        | 8.8    |
-| BBR   | C     | `track` | 1.73 / 3.37      | 98.1         | 9.1          | 1.0       | 11.4   | 6.9        | 12.9   |
+| BBR   | C     | `track` | 1.73 / 3.37      | 98.1         | 9.1          | 0.9       | 11.4   | 6.9        | 12.9   |
 | BBR   | D     | `fetch` | 1.48 / 2.00      | 50.7         | 0.0          | 0.0       | 2.8    | 2.1        | 11.9   |
 | BBR   | D     | `track` | 1.91 / 2.00      | 16.1         | 4.3          | 0.4       | 2.3    | 2.4        | 5.6    |
-| Cubic | A     | `fetch` | 1.03 / 1.61      | 51.1         | 13.9         | 0.5       | 3.3    | 1.9        | 12.2   |
-| Cubic | A     | `track` | 1.23 / 1.60      | 34.3         | 18.8         | 1.2       | 3.8    | 2.6        | 6.6    |
-| Cubic | B     | `fetch` | 1.55 / 2.57      | 83.0         | 11.7         | 0.4       | 2.5    | 1.3        | 13.0   |
-| Cubic | B     | `track` | 2.21 / 2.58      | 54.8         | 20.2         | 1.7       | 4.6    | 9.7        | 9.0    |
+| Cubic | A     | `fetch` | 1.03 / 1.61      | 51.1         | 13.9         | 0.1       | 3.3    | 1.9        | 12.2   |
+| Cubic | A     | `track` | 1.23 / 1.60      | 34.3         | 18.8         | 0.6       | 3.8    | 2.6        | 6.6    |
+| Cubic | B     | `fetch` | 1.55 / 2.57      | 83.0         | 11.7         | 0.2       | 2.5    | 1.3        | 13.0   |
+| Cubic | B     | `track` | 2.21 / 2.58      | 54.8         | 20.2         | 0.9       | 4.6    | 9.7        | 9.0    |
 | Cubic | C     | `fetch` | 1.60 / 3.37      | 101.9        | 0.0          | 0.0       | 2.2    | 0.8        | 9.7    |
-| Cubic | C     | `track` | 1.96 / 3.37      | 87.5         | 9.1          | 0.4       | 6.5    | 2.7        | 11.1   |
+| Cubic | C     | `track` | 1.96 / 3.37      | 87.5         | 9.1          | 0.6       | 6.5    | 2.7        | 11.1   |
 | Cubic | D     | `fetch` | 1.48 / 2.00      | 45.7         | 0.0          | 0.0       | 1.7    | 9.7        | 10.1   |
 | Cubic | D     | `track` | 2.14 / 2.00      | 10.0         | 14.8         | 0.6       | 0.8    | 0.7        | 5.1    |
 
 - `track` plays 0.2 to 0.7 Mbps more than `fetch` on every trace, and spends 10 to 40 s less
   below the best rung, with fewer probes on A, B and D.
-- `track` makes more wrong up-switches than `fetch` on every trace, so the second criterion of
-  4.8 fails for the player. On B it stalls 2 to 3 times as often and rebuffers 10 % of the
-  time. The player goes up on one passing probe, where `fetch` needs three estimates and the
-  phase 3 client held 8 s after a switch.
+- `track` makes more wrong up-switches than `fetch` on every trace (0.4 to 1.4 a session
+  against 0 to 0.2), so the second criterion of 4.8 fails for the player. On B it stalls 2 to 3
+  times as often and rebuffers 10 % of the time. The player goes up on one passing probe, where
+  `fetch` needs three estimates and the phase 3 client held 8 s after a switch.
 - The player also probes on a congested link: unlike the phase 3 client, it does not wait for
   the queue to clear first. On C under BBR that gives 11 stalls a session.
 - On D, a 3.8 Mbps link, `track` spends 10 to 16 s below the 2 Mbps rung where `fetch`
@@ -863,39 +868,40 @@ replace the table above.
 | ----- | ----- | ------- | ---------------- | ------------ | ------------ | -------- | --------- | ------ | --------- | ---------- | ------ |
 | BBR   | A     | `fetch` | 0.90 / 1.61      | 57.3         | 7.2          | 3.4      | 0.0       | 4.0    | 3.3       | 3.4        | 11.3   |
 | BBR   | A     | `track` | 0.65 / 1.60      | 82.9         | 2.8          | 2.2      | 0.0       | 3.2    | 2.0       | 2.0        | 13.8   |
-| BBR   | B     | `fetch` | 1.56 / 2.58      | 84.0         | 8.5          | 2.7      | 0.2       | 1.8    | 2.3       | 1.8        | 11.0   |
+| BBR   | B     | `fetch` | 1.56 / 2.58      | 84.0         | 8.5          | 2.7      | 0.0       | 1.8    | 2.3       | 1.8        | 11.0   |
 | BBR   | B     | `track` | 1.48 / 2.57      | 85.1         | 10.3         | 1.4      | 0.0       | 2.1    | 2.2       | 1.7        | 8.8    |
 | BBR   | C     | `fetch` | 1.25 / 3.36      | 114.4        | 0.0          | 3.3      | 0.0       | 2.3    | 2.1       | 1.6        | 13.1   |
 | BBR   | C     | `track` | 1.36 / 3.36      | 110.5        | 0.0          | 1.2      | 0.0       | 3.1    | 2.3       | 1.8        | 10.0   |
 | BBR   | D     | `fetch` | 1.81 / 2.00      | 20.9         | 0.0          | 1.0      | 0.0       | 1.2    | 1.2       | 1.0        | 6.0    |
 | BBR   | D     | `track` | 1.74 / 2.00      | 24.4         | 0.0          | 0.5      | 0.0       | 0.3    | 0.3       | 0.3        | 5.4    |
-| Cubic | A     | `fetch` | 1.12 / 1.60      | 42.6         | 16.5         | 2.7      | 0.1       | 3.2    | 1.6       | 1.6        | 9.4    |
+| Cubic | A     | `fetch` | 1.12 / 1.60      | 42.6         | 16.5         | 2.7      | 0.0       | 3.2    | 1.6       | 1.6        | 9.4    |
 | Cubic | A     | `track` | 1.15 / 1.60      | 51.2         | 25.4         | 1.4      | 0.0       | 2.0    | 1.5       | 1.5        | 10.0   |
-| Cubic | B     | `fetch` | 1.67 / 2.58      | 76.0         | 12.3         | 2.0      | 0.3       | 1.4    | 1.1       | 0.9        | 9.2    |
+| Cubic | B     | `fetch` | 1.67 / 2.58      | 76.0         | 12.3         | 2.0      | 0.0       | 1.4    | 1.1       | 0.9        | 9.2    |
 | Cubic | B     | `track` | 1.56 / 2.58      | 75.5         | 16.5         | 1.1      | 0.0       | 1.1    | 0.5       | 0.4        | 8.7    |
 | Cubic | C     | `fetch` | 1.46 / 3.37      | 109.0        | 0.0          | 1.9      | 0.0       | 1.6    | 1.3       | 1.0        | 9.4    |
 | Cubic | C     | `track` | 1.76 / 3.37      | 98.3         | 0.0          | 0.7      | 0.0       | 1.5    | 0.6       | 0.5        | 6.5    |
 | Cubic | D     | `fetch` | 1.64 / 2.00      | 34.3         | 0.0          | 1.5      | 0.0       | 1.7    | 1.1       | 1.0        | 7.5    |
 | Cubic | D     | `track` | 1.54 / 2.00      | 45.4         | 0.0          | 0.8      | 0.0       | 0.5    | 0.3       | 0.3        | 6.3    |
 
-- `track` makes no wrong up-switch on any trace, where `fetch` makes 0.1 to 0.3 on A and B, and
-  switches about half as often. Under the same rule the second criterion of 4.8 now holds.
+- Neither method makes a wrong up-switch on any trace. `track` switches about half as often.
+  Under the same rule the second criterion of 4.8 now holds. (The first scorer gave `fetch`
+  0.1 to 0.3 a session on A and B; see the note on the scorer above.)
 - Mean bitrate is within 0.11 Mbps of `fetch` on six of eight rows. `track` is 0.30 Mbps ahead
   on Cubic C and 0.25 behind on BBR A, where it spends 83 s below best against 57; not yet
   looked into. Means over 10 repetitions, with no test of significance.
 - `track` stalls for as long as or less than `fetch` on every row but BBR C (2.3 s against
   2.1). No cell stalls for more than a few seconds; the long stalls on D are gone.
 - Against the first run, the shared rule costs `track` 0.1 to 0.6 Mbps and takes its wrong
-  up-switches from 0.4 to 2.0 to none.
+  up-switches from 0.4 to 1.4 to none.
 
 BBR version 3, `20261128_090309_p4m-bbr3`, same settings and both methods, on branch
 `feat/relay-bbr3`: 80 cells, none failed.
 
 | CC    | Trace | Probe   | Mean / best Mbps | Below best s | Above best s | Switches | Wrong ups | Stalls | Stalled s | Rebuffer % | Probes |
 | ----- | ----- | ------- | ---------------- | ------------ | ------------ | -------- | --------- | ------ | --------- | ---------- | ------ |
-| BBRv3 | A     | `fetch` | 0.98 / 1.60      | 44.9         | 10.4         | 3.3      | 0.2       | 2.6    | 1.8       | 1.8        | 10.5   |
+| BBRv3 | A     | `fetch` | 0.98 / 1.60      | 44.9         | 10.4         | 3.3      | 0.0       | 2.6    | 1.8       | 1.8        | 10.5   |
 | BBRv3 | A     | `track` | 1.02 / 1.60      | 48.6         | 19.9         | 1.6      | 0.0       | 1.2    | 0.6       | 0.6        | 8.8    |
-| BBRv3 | B     | `fetch` | 1.62 / 2.57      | 80.7         | 6.1          | 2.5      | 0.3       | 1.8    | 1.8       | 1.5        | 10.6   |
+| BBRv3 | B     | `fetch` | 1.62 / 2.57      | 80.7         | 6.1          | 2.5      | 0.0       | 1.8    | 1.8       | 1.5        | 10.6   |
 | BBRv3 | B     | `track` | 1.61 / 2.57      | 81.1         | 11.6         | 1.2      | 0.0       | 2.0    | 1.8       | 1.5        | 7.5    |
 | BBRv3 | C     | `fetch` | 1.53 / 3.37      | 103.2        | 0.0          | 2.4      | 0.0       | 2.6    | 1.3       | 1.0        | 10.6   |
 | BBRv3 | C     | `track` | 1.47 / 3.36      | 105.4        | 0.0          | 0.9      | 0.0       | 1.1    | 0.5       | 0.4        | 9.1    |
@@ -908,7 +914,7 @@ BBR version 3, `20261128_090309_p4m-bbr3`, same settings and both methods, on br
 - Both methods gain 0.05 to 0.28 Mbps over BBR on B and C, and lose about 0.1 on D, where
   `track` spends 40 s below best against 26 for `fetch`: it moves up late, which fits the
   slower ramp.
-- `track` again makes no wrong up-switch and switches about half as often as `fetch`, and
+- Neither method makes a wrong up-switch. `track` switches about half as often as `fetch`, and
   stalls less than `fetch` on A, C and D.
 - One run of 10 repetitions per row, no loss and no competing flow. BBRv3's fairness against
   Cubic flows is not tested.
@@ -945,15 +951,15 @@ P.1203 was fitted to on-demand sessions, so the MOS is read as a ranking.
 
 | Measure            | `fetch` | `track` | p       |
 | ------------------ | ------- | ------- | ------- |
-| Wrong up-switches  | 11      | 0       | < 0.001 |
+| Wrong up-switches  | 0       | 0       | —       |
 | Up / down switches | 122/161 | 38/98   | < 0.001 |
 | Stalls             | 256     | 188     | 0.001   |
 | Stalled seconds    | 195.6   | 130.7   | < 0.001 |
 | Mean bitrate, Mbps | 1.44    | 1.41    | 0.52    |
 | P.1203 MOS, mean   | 3.41    | 3.51    | 0.16    |
 
-- `track` never switches up wrongly, switches half as often and stalls a third less, at the
-  same bitrate. Its MOS is higher under Cubic (+0.21) and BBRv3 (+0.17) and lower under BBR
+- Neither method switches up wrongly. `track` switches half as often and stalls a third less,
+  at the same bitrate. Its MOS is higher under Cubic (+0.21) and BBRv3 (+0.17) and lower under BBR
   (−0.06), which is not significant over 10 repetitions per row.
 - Most of `track`'s switches are down: it moved up 38 times in 120 sessions. It is safe partly
   because it rarely climbs, which fits its longer time below best on D.
@@ -992,11 +998,11 @@ Means per session over both relay controllers, 80 sessions per row; wrong up-swi
 
 | Competitor  | Method  | MOS  | Mbps | Stalled s | Switches | Wrong ups |
 | ----------- | ------- | ---- | ---- | --------- | -------- | --------- |
-| None        | `fetch` | 3.44 | 1.47 | 1.3       | 2.2      | 9         |
+| None        | `fetch` | 3.44 | 1.47 | 1.3       | 2.2      | 0         |
 | None        | `track` | 3.62 | 1.46 | 0.8       | 1.0      | 0         |
-| QUIC, BBRv3 | `fetch` | 2.10 | 0.62 | 5.1       | 2.2      | 10        |
+| QUIC, BBRv3 | `fetch` | 2.10 | 0.62 | 5.1       | 2.2      | 2         |
 | QUIC, BBRv3 | `track` | 2.09 | 0.59 | 4.0       | 1.1      | 0         |
-| TCP, Cubic  | `fetch` | 1.65 | 0.57 | 14.6      | 1.4      | 2         |
+| TCP, Cubic  | `fetch` | 1.65 | 0.57 | 14.6      | 1.4      | 0         |
 | TCP, Cubic  | `track` | 1.67 | 0.57 | 13.6      | 1.0      | 0         |
 
 `track` − `fetch` per session, p from the permutation test with the method labels shuffled
@@ -1006,7 +1012,7 @@ the competitor's rates, measured over the decisions that ran a probe.
 | Measure                        | Against QUIC, BBRv3 | Against TCP, Cubic |
 | ------------------------------ | ------------------- | ------------------ |
 | Switches                       | −1.04 (p < 0.001)   | −0.41 (p < 0.001)  |
-| Wrong up-switches              | −0.12 (p < 0.001)   | −0.03 (p 0.51)     |
+| Wrong up-switches              | −0.03 (p 0.47)      | 0.00               |
 | Stalled s                      | −1.10 (p < 0.001)   | −1.06 (p 0.16)     |
 | Mean bitrate, Mbps             | −0.03 (p 0.09)      | 0.00 (p 0.95)      |
 | P.1203 MOS                     | 0.00 (p 0.96)       | +0.02 (p 0.50)     |
@@ -1020,7 +1026,8 @@ the competitor's rates, measured over the decisions that ran a probe.
   its controller could win. A Cubic and a BBRv3 relay get the same share against both
   competitors (0.62 to 0.76 Mbps). Whether the probe or the switching rule keeps the player
   down, under the standing queue the competitor builds, is not checked.
-- `track` keeps its lead in switches and wrong up-switches, and against QUIC BBRv3 in stalls.
+- `track` keeps its lead in switches, and against QUIC BBRv3 in stalls. Wrong up-switches are
+  rare for both: 2 `fetch` sessions of 80 against QUIC BBRv3, none otherwise.
   The MOS is level: the competitor sets the score.
 - While a `track` probe runs, the competitor's rate is lower and Jain is higher than during a
   `fetch` probe. Why the competitor gains more during a `fetch` probe is not checked.
