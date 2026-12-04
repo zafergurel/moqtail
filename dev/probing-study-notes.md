@@ -244,9 +244,14 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
 
 ### Measurement
 
-- [ ] A working live delay measure in the play page. Group numbers don't follow the wall clock,
-      so the pilot's `group` event gave meaningless delays. Time live media on the client as part
-      1's Rust client did, or use LOC timestamps.
+- [ ] Check the new live delay measure on a real run (deployed after `pilot5-base`). The play
+      page logs a `live` event per media object: arrival minus the publisher's send stamp (its
+      `Date.now()` as a LOC timestamp, `publish.ts`). `player_result.py` scores p50 and p95, and
+      p95 while probing against not (the pilot's cost criterion 3). It replaces the `group` event,
+      which assumed group numbers follow the wall clock; they count from the publisher's start.
+      Clocks: both hosts are NTP-synced; the minimum probe one-way delay is 99–110 ms on a
+      100 ms path, so the offset is within about 10 ms, and the during/outside comparison is in
+      one session, where the offset cancels.
 - [ ] Split wrong up-switches into probe errors and timing (the link dropped between the decision
       and the switch landing).
 - [ ] Find why recomputing wrong up-switches from the logs gave fewer than `player_result.py` on

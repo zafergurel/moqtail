@@ -132,6 +132,30 @@ def flows(log, samples):
     }
 
 
+def live_delay(log):
+    """Live delay percentiles in ms (send stamp to arrival), over the session, while probing and not."""
+    started = next(e["at_us"] for e in log if e["event"] == "state" and e["state"] == "playing")
+    probing = [(e["at_us"], e["at_us"] + DECISION_US) for e in log
+               if e["event"] == "decision" and e.get("probing") and e["at_us"] >= started]
+    samples = [e for e in log if e["event"] == "live" and e["at_us"] >= started]
+    during = [e["delay_ms"] for e in samples if any(p <= e["at_us"] < q for p, q in probing)]
+    outside = [e["delay_ms"] for e in samples if not any(p <= e["at_us"] < q for p, q in probing)]
+    every = during + outside
+    return {
+        "live_delay_p50_ms": percentile(every, 50),
+        "live_delay_p95_ms": percentile(every, 95),
+        "live_delay_p95_probe_ms": percentile(during, 95),
+        "live_delay_p95_idle_ms": percentile(outside, 95),
+    }
+
+
+def percentile(values, p):
+    if not values:
+        return None
+    ordered = sorted(values)
+    return ordered[min(len(ordered) - 1, int(len(ordered) * p / 100))]
+
+
 def read_flows(path):
     samples = []
     for line in path.read_text().splitlines():
@@ -186,6 +210,8 @@ def cell_main(argv):
         result.update(score(log, link, ladder, share=0.5 if a.cross != "none" else 1.0))
         if a.cross != "none":
             result.update(flows(log, read_flows(Path(f"{cell}.flows.csv"))))
+        if any(e["event"] == "live" for e in log):
+            result.update(live_delay(log))
 
     Path(f"{cell}.json").write_text(json.dumps(result, indent=2) + "\n")
     return 0
@@ -265,6 +291,12 @@ def self_test():
     f = flows(probe_log, samples)
     assert f["relay_mbps"] == 1 and f["cross_mbps"] == 1 and f["jain"] == 1, f
     assert f["relay_probe_mbps"] == 0 and f["cross_probe_mbps"] == 2 and f["jain_probe"] == 0.5, f
+
+    live_log = probe_log[:4] + [{"at_us": t * 100_000, "event": "live", "delay_ms": d}
+                                for t, d in [(15, 100), (22, 300), (35, 110), (38, 120)]]
+    d = live_delay(sorted(live_log, key=lambda e: e["at_us"]))
+    assert d["live_delay_p95_probe_ms"] == 300 and d["live_delay_p95_idle_ms"] == 120, d
+    assert d["live_delay_p50_ms"] == 120 and d["live_delay_p95_ms"] == 300, d
 
 
 if __name__ == "__main__":

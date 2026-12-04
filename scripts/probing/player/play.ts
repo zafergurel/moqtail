@@ -146,9 +146,10 @@ followData(player, (event, track) => {
     })
   }
   if (event.kind === 'end') log({ event: 'stream_end', track, reason: event.reason })
-  // A group's first object, on a 1 s grid at the publisher: its lateness is the live delay
-  if (event.kind === 'object' && event.objectId === 0n && track?.startsWith('r')) {
-    log({ event: 'group', track, group: Number(event.groupId), arrived_ms: performance.timeOrigin + event.at })
+  // Live delay: the publisher stamps each object with its wall clock when it sends it, and the hosts keep NTP time
+  if (event.kind === 'object' && track?.startsWith('r') && event.locTimestamp !== undefined) {
+    const delayMs = performance.timeOrigin + event.at - Number(event.locTimestamp) / 1000
+    log({ event: 'live', track, group: Number(event.groupId), delay_ms: Math.round(delayMs * 10) / 10 })
   }
 })
 setInterval(() => {
