@@ -42,6 +42,8 @@ As of 2026-12-04.
   set by the 1,000-packet direct queue of the root HTB on the relay host's NIC (see findings).
   The relay used under 1 % of a core per 10 viewers, spread over 12 threads. On the user's
   decision, a load test now takes the root HTB off for its run and puts it back (D17).
+- **A2 is a sweep, then a per-core limit (D18):** `a2-sweep` (50 to 500 viewers, four schedules,
+  3 reps) is running. Next: the relay's limit with it pinned to one core and a low-rate track.
 
 ## Open items
 
@@ -444,3 +446,4 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   The tester check counts the NIC's missed packets; the post outline is `dev/post-load-test-outline.md`.
 - 2026-12-05: `a2-pass2` done (390 to 400 viewers); the limit is the relay host's HTB direct queue.
   A load test takes the relay host's root HTB off for its run (D17).
+  A2 becomes a sweep to 500 viewers and a per-core limit (D18); `a2-sweep` started.

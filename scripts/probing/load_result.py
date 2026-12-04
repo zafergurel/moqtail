@@ -209,11 +209,12 @@ def cell_main(argv):
     ap.add_argument("--schedule", required=True)
     ap.add_argument("--rep", type=int, required=True)
     ap.add_argument("--trials", nargs="+", required=True)
+    ap.add_argument("--sweep", action="store_true", help="the trials are a fixed list of loads, not a search")
     a = ap.parse_args(argv)
 
     trials = [json.loads(Path(f"{t}.json").read_text()) for t in a.trials]
     result = {"cell": Path(a.cell).name, "cc": a.cc, "limits": a.limits, "schedule": a.schedule, "rep": a.rep,
-              **capacity(trials), "trials": trials}
+              "sweep": a.sweep, **capacity(trials), "trials": trials}
     Path(f"{a.cell}.json").write_text(json.dumps(result, indent=2) + "\n")
     print(f"{result['cell']}: capacity {result['capacity']}")
     return 0
@@ -251,6 +252,47 @@ def summarize(results):
               f"| {'-' if cpu is None else f'{cpu:.0f}'} | {'-' if mbps is None else f'{mbps:.0f}'} | {refused} "
               f"| {'yes' if any(c['tester_limited'] for c in group) else 'no'} |")
 
+    if any(c.get("sweep") for c in cells):
+        print_sweep([c for c in cells if c.get("sweep")])
+
+
+def by_load(cells):
+    """Each (cc, limits, schedule, viewers): the trials of every repetition."""
+    rows = defaultdict(list)
+    for c in cells:
+        for t in c["trials"]:
+            rows[(c["cc"], c["limits"], c["schedule"], t["n"])].append(t)
+    return rows
+
+
+def print_sweep(cells):
+    rows = by_load(cells)
+    cpu = {key: statistics.median(t["relay"]["proc_cpu_mean"] for t in trials if t.get("relay"))
+           for key, trials in rows.items() if any(t.get("relay") for t in trials)}
+
+    print("\n## By load\n")
+    print("Medians over the repetitions. Relay CPU in % of one core; added: over no probes at the same load.")
+    # Live delay is measured across the hosts' clocks, whose offset moves between relay starts
+    print("Viewer p99: the median viewer's live p99 over the baseline of the same relay start.\n")
+    print("| cc | limits | schedule | viewers | reps | served | relay CPU % | added | relay Mbps | viewer p99 + ms "
+          "| refused | tester limited |")
+    print("|" + "---|" * 12)
+    for key, trials in sorted(rows.items(), key=lambda kv: (kv[0][:2], kv[0][2] != "none", kv[0][2], kv[0][3])):
+        relay = [t["relay"] for t in trials if t.get("relay")]
+        p99 = [t["p99_us_median"] - t["baseline_p99_us"] for t in trials if t.get("p99_us_median") is not None]
+        if key not in cpu or not p99:
+            print(f"| {' | '.join(key[:3])} | {key[3]} | {len(trials)} | - | - | - | - | - | - | - |")
+            continue
+
+        added = "-"
+        reference = cpu.get((*key[:2], "none", key[3]))
+        if key[2] != "none" and reference is not None:
+            added = f"{cpu[key] - reference:+.1f}"
+        mbps = statistics.median(r["tx_mbps_mean"] for r in relay)
+        print(f"| {' | '.join(key[:3])} | {key[3]} | {len(trials)} | {sum(t['pass'] for t in trials)}/{len(trials)} "
+              f"| {cpu[key]:.1f} | {added} | {mbps:.0f} | {statistics.median(p99) / 1000:+.1f} "
+              f"| {sum(t.get('probes_refused', 0) for t in trials)} | {sum(t['tester_limited'] for t in trials)} |")
+
 
 def self_test():
     viewer = {"outcome": "Served", "objects": 30, "lost": 0, "latency_us": {"p99": 40_000}, "control": True,
@@ -278,6 +320,16 @@ def self_test():
               {"n": 15, "pass": True, "tester_limited": False}, {"n": 18, "pass": False, "tester_limited": False}]
     assert capacity(trials)["capacity"] == 15 and not capacity(trials)["lower_bound_only"]
     assert capacity(trials[:1])["lower_bound_only"]
+
+    # By load: the added CPU is over no probes at the same viewers
+    def sweep_trial(n, cpu):
+        return {"n": n, "pass": True, "tester_limited": False, "p99_us_median": 5000, "baseline_p99_us": 2000,
+                "probes_refused": 0,
+                "relay": {"proc_cpu_mean": cpu, "tx_mbps_mean": n}}
+    cells = [{"cc": "cubic", "limits": "default", "schedule": "none", "trials": [sweep_trial(100, 10.0)]},
+             {"cc": "cubic", "limits": "default", "schedule": "every2", "trials": [sweep_trial(100, 14.0)]}]
+    rows = by_load(cells)
+    assert [t["relay"]["proc_cpu_mean"] for t in rows[("cubic", "default", "every2", 100)]] == [14.0]
 
 
 if __name__ == "__main__":

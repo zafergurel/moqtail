@@ -91,10 +91,12 @@ with its live p99 within `--delay-bound` ms of a baseline trial of the control v
 A cell is one capacity search: trials of `--trial-s` seconds, doubling the viewers from
 `--viewers` until one fails, then bisecting. All viewers come from one client process on hp
 (`--sessions`), playing the 1 Mbps `live` track; all but `--controls` of them probe with
-`--load-probe` on each of `--schedules`.
+`--load-probe` on each of `--schedules`. With `--sweep <list>`, a cell runs each of those viewer counts
+instead of a search, and the summary adds a table of the relay's cost by load.
 
 ```bash
 scripts/expctl/expctl start --name a2-cubic -- --load --cc cubic --reps 3 --limits default,c8,off
+scripts/expctl/expctl start --name a2-sweep -- --load --cc cubic --reps 3 --sweep 50,100,200,300,400,500
 ```
 
 `sample_host.py` samples the relay process and its host on the relay host, and the client and

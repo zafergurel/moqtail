@@ -72,6 +72,8 @@
 #   --controls <n>      Viewers in every trial that never probe (default 5)
 #   --viewers <n>       The first trial's viewers; the search doubles from it (default 10)
 #   --max-viewers <n>   The most viewers a trial has (default 700)
+#   --sweep <list>      Run these viewer counts in every cell instead of a search, for
+#                       the relay's cost by load (e.g. 50,100,200,300,400,500)
 #   --trial-s <s>       Seconds per trial (default 120)
 #   --measure-from <s>  Seconds of warm-up per trial, not counted (default 20)
 #   --precision <pct>   The search stops when the bracket is this close (default 5)
@@ -100,7 +102,7 @@ BUILD=false; RESUME=false; OUTPUT_DIR=""
 TRACES=""; TRACE_REFERENCE=""; METHODS="none,paced"; LADDER="500000,1000000,2000000,4000000,8000000"; PROBE_MS=1000
 VIDEO=""
 LOAD=false; SCHEDULES="none,staggered,aligned,every2"; LIMITS="default"; LOAD_PROBE="d1000-r1222223-g1"
-PROBE_EVERY=10; CONTROLS=5; VIEWERS_START=10; VIEWERS_MAX=700; TRIAL_S=120; MEASURE_FROM=20; PRECISION=5
+SWEEP=; PROBE_EVERY=10; CONTROLS=5; VIEWERS_START=10; VIEWERS_MAX=700; TRIAL_S=120; MEASURE_FROM=20; PRECISION=5
 DELAY_BOUND=50; NIC_MBPS=934
 
 while [ $# -gt 0 ]; do
@@ -132,6 +134,7 @@ while [ $# -gt 0 ]; do
     --controls) CONTROLS="$2"; shift 2 ;;
     --viewers) VIEWERS_START="$2"; shift 2 ;;
     --max-viewers) VIEWERS_MAX="$2"; shift 2 ;;
+    --sweep) SWEEP="$2"; shift 2 ;;
     --trial-s) TRIAL_S="$2"; shift 2 ;;
     --measure-from) MEASURE_FROM="$2"; shift 2 ;;
     --precision) PRECISION="$2"; shift 2 ;;
@@ -777,6 +780,21 @@ search_capacity() {
     --schedule "$schedule" --rep "$rep" --trials "${trials[@]}"
 }
 
+# Every viewer count of --sweep, whatever the trial before found: the relay's cost by load.
+run_sweep() {
+  local cell=$1 cc=$2 limits=$3 schedule=$4 rep=$5 baseline_us=$6
+  local n viewers trials=()
+  IFS=, read -r -a viewers <<<"$SWEEP"
+
+  for n in "${viewers[@]}"; do
+    run_load_trial "${cell}_n$n" "$n" "$schedule" "$baseline_us" || true
+    trials+=("$OUTPUT_DIR/${cell}_n$n")
+  done
+
+  python3 "$SCRIPT_DIR/load_result.py" cell "$OUTPUT_DIR/$cell" --cc "$cc" --limits "$limits" \
+    --schedule "$schedule" --rep "$rep" --sweep --trials "${trials[@]}"
+}
+
 # An ACPI interrupt storm on the relay host (as GPE 0x69 on its HP ZBook firmware) takes CPU 0,
 # and the NIC's packets wait behind it whenever their interrupt lands there.
 check_interrupt_storm() {
@@ -882,7 +900,11 @@ run_load() {
       cell="${cc}_${limits}_${schedule}_rep$rep"
       [ -f "$OUTPUT_DIR/$cell.json" ] && continue
       log "--- $cell ---"
-      search_capacity "$cell" "$cc" "$limits" "$schedule" "$rep" "$baseline_us"
+      if [ -n "$SWEEP" ]; then
+        run_sweep "$cell" "$cc" "$limits" "$schedule" "$rep" "$baseline_us"
+      else
+        search_capacity "$cell" "$cc" "$limits" "$schedule" "$rep" "$baseline_us"
+      fi
     done; done
   done; done
 }
