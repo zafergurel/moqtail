@@ -35,10 +35,11 @@ As of 2026-12-04.
   on the player's short live buffer; kept as dash.js (D16).
 - **The relay host's ACPI interrupt storm is stopped** (GPE 0x69 disabled until the next
   reboot; see findings). It was the load test's limit, not the client or the relay.
-- **A2 is blocked by hp's USB adapter:** its 100-packet receive ring overflows past about 40
-  viewers (`rx_missed` matches QUIC's lost packets), while the relay itself serves 80 viewers
-  over loopback with no loss at 1.7 ms. Waiting on the user: raise the ring to 4,096.
-- After a reboot of the relay host, disable GPE 0x69 again first.
+- **A2 is blocked by hp's USB adapter:** it drops packets past about 40 viewers (`rx_missed`
+  matches QUIC's lost packets; a 4,096 ring doesn't help), while the relay itself serves 80
+  viewers over loopback with no loss at 1.7 ms. Next: the user wires a Mac as the client.
+- **GPE 0x69's disable doesn't survive a reboot yet:** a systemd unit for it was refused by
+  the permission check; the user installs it.
 - The draft's change is on its PR branch, not pushed.
 - **Running:** nothing.
 
@@ -538,6 +539,10 @@ was stopped. By hand (scratchpad `loss.sh`, `quic.sh`, `quic30.sh`):
   60 s, 38,494 against 38,450 at 90 s. Its receive ring is 100 packets (the maximum is
   4,096); the relay's bursts to 80 connections overflow it. `rx_missed` isn't in
   `/sys/class/net/*/statistics`, which is why no host counter saw it.
+- Raising the ring to 4,096 (`ethtool -G enx00e04c6807d6 rx 4096`, until hp's next reboot)
+  didn't help: 39,154 missed against 38,983 lost at 90 s, p99 84 ms for the median viewer.
+  The chip drops before the driver's ring. Both times the loss and the client's CPU jumped
+  between 30 and 60 s (34 % to 104 % of a core). The user will wire a Mac as another client.
 
 The root HTB on the relay host's NIC also has a 7 Mbit class (1:1) for packets marked 1; it
 isn't this harness's (mark 42), and the relay's traffic doesn't use it.
