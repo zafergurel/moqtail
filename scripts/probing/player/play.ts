@@ -18,12 +18,15 @@
  * Plays the publisher's ladder with `abr({ probe })` and posts what the player did to `/log`,
  * one JSON line per decision, rendition change and state change, timed by this host's clock.
  * Runs in headless Chrome on the subscriber host: `play.html?source=<MSF URL>&certHash=<hex>&probe=fetch|track`.
- * `&abr=swma` or `&abr=swma-probe` plays with the SWMA controller instead (`swma.ts`).
+ * `&abr=<rule>` or `&abr=<rule>-probe` plays with a harness rule instead: `swma` (`swma.ts`), or
+ * dash.js's `throughput` or `lolp` (`dashjs.ts`); `-probe` adds track probes.
  */
 
 import { Action, abr, eachClient, followData, liveBuffer, MOQtailPlayer } from 'moqtail/player'
 import { LogLevel, setLogLevel } from 'moqtail'
 import { certificateOptions } from './certificate'
+import type { Decision, ProbeMode } from './controller'
+import { lolp, throughputAbr } from './dashjs'
 import { swma } from './swma'
 
 const FLUSH_MS = 1000
@@ -60,7 +63,7 @@ const video = document.querySelector('video')!
 const player = new MOQtailPlayer({
   // Without a hash, the relay's certificate must be trusted
   ...(params.has('certHash') && { client: { transportOptions: certificateOptions(params.get('certHash')!) } }),
-  plugins: [liveBuffer(), controller === 'ml' ? mlAbr() : swmaAbr(controller === 'swma-probe' ? 'probe' : 'none')],
+  plugins: [liveBuffer(), controller === 'ml' ? mlAbr() : ruleAbr(controller)],
 })
   .source(source)
   .sink(video)
@@ -86,10 +89,15 @@ function mlAbr() {
   })
 }
 
-function swmaAbr(mode: 'none' | 'probe') {
-  return swma({
+function ruleAbr(name: string) {
+  const rules = { swma, throughput: throughputAbr, lolp }
+  const mode: ProbeMode = name.endsWith('-probe') ? 'probe' : 'none'
+  const rule = rules[name.replace(/-probe$/, '') as keyof typeof rules]
+  if (!rule) throw new TypeError(`unknown abr: ${name}`)
+
+  return rule({
     mode,
-    onDecision: (d) =>
+    onDecision: (d: Decision) =>
       log({
         event: 'decision',
         action: d.action,

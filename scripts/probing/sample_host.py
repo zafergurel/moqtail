@@ -16,8 +16,9 @@
 """Samples one process and its host every second, until killed: --pid <pid> --iface <name>.
 
 Prints CSV of cumulative counters from /proc, which load_result.py turns into rates: the
-process's CPU ticks and memory, the host's CPU ticks, and the interface's bytes, packets
-and drops. The first line is a comment with the clock ticks per second and the CPU count.
+process's CPU ticks and memory, the host's CPU ticks, the interface's bytes, packets and
+drops, and the host's UDP socket buffer overflows. The first line is a comment with the clock
+ticks per second and the CPU count.
 """
 import argparse
 import os
@@ -25,7 +26,8 @@ import sys
 import time
 
 COLUMNS = ["t_us", "proc_utime", "proc_stime", "rss_kb", "threads", "cpu_total", "cpu_idle",
-           "cpu_softirq", "rx_bytes", "rx_packets", "rx_dropped", "tx_bytes", "tx_packets", "tx_dropped"]
+           "cpu_softirq", "rx_bytes", "rx_packets", "rx_dropped", "tx_bytes", "tx_packets", "tx_dropped",
+           "udp_rcvbuf_errors", "udp_sndbuf_errors"]
 
 
 def process(pid):
@@ -48,6 +50,13 @@ def interface(iface):
     return [int(open(f"{base}/{name}").read()) for name in names]
 
 
+def udp_buffer_errors():
+    # The Udp lines of /proc/net/snmp: names, then values
+    names, values = [line.split() for line in open("/proc/net/snmp") if line.startswith("Udp:")][:2]
+    row = dict(zip(names[1:], map(int, values[1:])))
+    return row["RcvbufErrors"], row["SndbufErrors"]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--pid", type=int, required=True)
@@ -59,7 +68,7 @@ def main():
     print(",".join(COLUMNS), flush=True)
     while True:
         try:
-            row = [time.time_ns() // 1000, *process(a.pid), *host_cpu(), *interface(a.iface)]
+            row = [time.time_ns() // 1000, *process(a.pid), *host_cpu(), *interface(a.iface), *udp_buffer_errors()]
         except (FileNotFoundError, ProcessLookupError):
             return 0
         print(",".join(str(x) for x in row), flush=True)

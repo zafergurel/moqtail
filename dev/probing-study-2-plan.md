@@ -217,20 +217,21 @@ failure, and what the fix costs in switches, MOS, bytes and live latency.
 
 ### Controllers
 
-| ID         | Rule                                                                                                                                                                                                                                               |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Throughput | dash.js's default in practice: EWMA throughput (3 s and 8 s half-lives, the lower) times 0.9, with the insufficient-buffer and switch-history rules                                                                                                |
-| LoL+       | dash.js's LoLpRule for low-latency live: a self-organizing map picks the rendition from throughput, latency, rebuffering and switch history. Its playback-rate control is left off; the player's live buffer keeps latency, as for the other rules |
-| SWMA       | The moq-vs-dash demo's rule, as above                                                                                                                                                                                                              |
-| ML         | The player's `abr()`, as in part 1. Reference only: it already probes for every up                                                                                                                                                                 |
+| ID         | Rule                                                                                                                                                                                                                                                                                                                  |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Throughput | dash.js's default for low-latency live (`dashjs.ts`): EWMA throughput (3 s and 8 s half-lives, weighted by download time, the lower) times 0.9, capped by the switch-history rule. The insufficient-buffer rule doesn't run in low-latency mode, and BOLA starts only above a 12 s buffer                             |
+| LoL+       | dash.js's LoLpRule (`dashjs.ts`), standalone as dash.js's low-latency samples run it: a self-organizing map picks the rendition from throughput, latency, rebuffering and switch history, with dynamic weights. Its playback-rate control is left off; the player's live buffer keeps latency, as for the other rules |
+| SWMA       | The moq-vs-dash demo's rule, as above                                                                                                                                                                                                                                                                                 |
+| ML         | The player's `abr()`, as in part 1. Reference only: it already probes for every up                                                                                                                                                                                                                                    |
 
 **The throughput sample.** Live media arrives at its own bitrate, so a sample over a group or a
 second only measures the bitrate, never the link: a rule fed that way never goes up (part 1
 phase 3's "no probe" method needed a timer to go up at all). The only capacity signal a passive
 rule gets is the burst rate of one object: its bytes over the time from its first byte to its
-last, idle time between objects excluded. That is SWMA's sample, and the idea behind dash.js's
-low-latency throughput modes; all three rules use it here. Check it against dash.js's
-`ThroughputController` before porting.
+last, idle time between objects excluded. That is SWMA's sample (one per group, its keyframe).
+dash.js's low-latency sample (`_calculateThroughputValuesForFetch`) is the same idea over a
+segment: the bytes of the chunks that came in bursts over the time those bursts took. The
+dash.js rules here take one sample per group from the objects that came in more than one read.
 
 An object's burst rate shows the link only if the object spans several packets and the relay
 sends it at once. On part 1's ladder a frame of the 8 Mbps rung is about 30 packets; one of the

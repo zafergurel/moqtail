@@ -29,7 +29,8 @@ A trial is <trial>.report.json (the client's load report), <trial>.tester.csv an
 
 A viewer is served when its session ended normally, it lost no object and its live delay p99
 is within --bound-ms of the baseline's. A trial counts only while the client host stays under
-80 % of its CPU and of its NIC: past that, the tester would be measured, not the relay.
+80 % of its CPU and of its NIC, and its UDP sockets drop nothing for a full buffer: past that,
+the tester would be measured, not the relay.
 """
 import argparse
 import json
@@ -80,6 +81,9 @@ def read_samples(path):
             # Linux also counts frames of protocols it doesn't handle as receive drops
             "rx_drops": b["rx_dropped"] - a["rx_dropped"],
             "tx_drops": b["tx_dropped"] - a["tx_dropped"],
+            # A full socket buffer drops the packet: on the client host, the tester fell behind
+            "udp_rcvbuf_errors": b.get("udp_rcvbuf_errors", 0) - a.get("udp_rcvbuf_errors", 0),
+            "udp_sndbuf_errors": b.get("udp_sndbuf_errors", 0) - a.get("udp_sndbuf_errors", 0),
             "cpus": cpus,
         })
     return rates
@@ -98,6 +102,8 @@ def summarize_samples(rates, since_us):
     out["threads_max"] = max(r["threads"] for r in window)
     out["rx_drops"] = sum(r["rx_drops"] for r in window)
     out["tx_drops"] = sum(r["tx_drops"] for r in window)
+    out["udp_rcvbuf_errors"] = sum(r["udp_rcvbuf_errors"] for r in window)
+    out["udp_sndbuf_errors"] = sum(r["udp_sndbuf_errors"] for r in window)
     return out
 
 
@@ -131,7 +137,8 @@ def score_trial(report, tester, relay, n, base_us, bound_ms, nic_mbps):
 
     tester_stats = summarize_samples(tester, since_us)
     tester_limited = bool(tester_stats) and (
-        tester_stats["host_cpu_p95"] > 100 * TESTER_LIMIT or tester_stats["rx_mbps_p95"] > TESTER_LIMIT * nic_mbps)
+        tester_stats["host_cpu_p95"] > 100 * TESTER_LIMIT or tester_stats["rx_mbps_p95"] > TESTER_LIMIT * nic_mbps
+        or tester_stats["udp_rcvbuf_errors"] > 0)
     viewers = report["viewers"]
     return {
         "n": n,

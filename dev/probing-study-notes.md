@@ -28,9 +28,12 @@ As of 2026-12-04.
   the deck, the technical report and the draft corrected.
 - **Probes' delay cost on trace D** fails criterion 3 and is accepted and stated (D14).
 - **A is built** (`experiment.sh --load`, `load_result.py`, `sample_host.py`, the client's
-  per-viewer load report) and smoke-tested (`load-smoke`).
-- **Next:** run A2; then the dash.js throughput and LoL+ rules for B1 while A runs.
-  The draft's change is on its PR branch, not pushed.
+  per-viewer load report). The first A2 pass (`a2-pass1`) was stopped: the load client on hp,
+  not the relay, sets the limit near 60 viewers (see findings).
+- **B's rules are built:** dash.js's throughput rule and LoL+ (`player/dashjs.ts`), on a base
+  shared with SWMA (`player/controller.ts`); `rules-smoke` checks them in the player.
+- **Next:** find why the load client slows past 40 viewers, then A2.
+- The draft's change is on its PR branch, not pushed.
 - **Running:** nothing.
 
 ## The final probe method
@@ -281,16 +284,18 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
 - [ ] Score `pilot6-base` against the pilot's criteria (plan, "Pilot"): time below fit, wrong
       ups, MOS, probe bytes, live delay p95 while probing against not. Compare with
       `pilot5-base` and `pilot4-base`.
-- [ ] Check the LoL+ description against dash.js's `LoLpRule`, and that its playback-rate control
-      can be turned off on its own.
-- [ ] Check that dash.js's low-latency throughput mode measures per object as the plan says
-      (`ThroughputController`).
-- [ ] Open decisions: B's run budget; the relay host's desktop Chrome during A; a second client
-      host for A2.
+- [ ] Open decision: B's run budget.
 
 ### Part 2 work
 
 - [ ] Work items 1 to 8 of `dev/probing-study-2-plan.md`.
+- [ ] The load client's scaling (A): its CPU grows faster than its viewers (29 % of a core at
+      40, 74 % at 60, 88 % at 70, 104 % at 80) and every viewer's p99 rises together (4.5 ms at
+      40, 39 ms at 60), while the relay grows linearly (7, 10, 12, 14 % of a core) with its
+      processing p99 under 1.3 ms. Profile the client (`perf` needs perf_event_paranoid
+      lowered on hp), or split the viewers over several client processes and compare. Trials
+      now also count hp's UDP receive-buffer overflows as a tester limit (`UdpRcvbufErrors`:
+      74,812 since boot, none during the 70-viewer trial).
 
 ### Measurement
 
@@ -451,6 +456,15 @@ stalled s; mean Mbps.
   relay's low priority can't prevent it, as the queue is on the link. `live-smoke` on D showed
   only +50–75 ms (2 sessions, before the backoff fix). Accepted and stated (D14).
 
+### The first A2 pass (`a2-pass1`, stopped)
+
+Cubic, default limits, no probes: 10, 20, 40 and 60 viewers passed; 80 failed (75 late) and 70
+failed (23 late). Every viewer's live p99 rose together (4.5 ms at 40, 39 ms at 60, up to
+520 ms at 80), not with its position, so the relay's fan-out isn't serializing them. The relay
+used 7 to 14 % of one core with processing p99 under 1.3 ms; the load client's CPU grew faster
+than its viewers. So the limit is the tester's, and the pass was stopped after the no-probe
+cell. hp's NIC carried 82 Mbps against the relay's 89 at 80 viewers: something was resent.
+
 ### The load test smoke run (`load-smoke`)
 
 Cubic, default limits, no probes and aligned probes, 10 and 20 viewers, 40 s trials (10 s
@@ -538,4 +552,5 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   report and the draft. Part 1's headline: track probes are as good as FETCH, not much better
   (D13); deck and report restated. Probes' delay cost on D accepted and stated (D14). Relay cost
   reference model (D15); hp's NIC measured at 934 Mbps. Built the load test
-  (A) and smoke-tested it (`load-smoke`).
+  (A) and smoke-tested it (`load-smoke`). First A2 pass stopped: the load client is the limit
+  near 60 viewers. Built dash.js's throughput rule and LoL+ for B (`dashjs.ts`).

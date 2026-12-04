@@ -1,6 +1,7 @@
 // Self-check of swma.ts's pure rules: npx tsx scripts/probing/player/swma.check.ts
 import assert from 'node:assert/strict'
-import { arrivalRate, delayTrend, highestWithin, probeRate, probeVerdict, SlidingAverage } from './swma'
+import { arrivalRate, delayTrend, probeRate, probeVerdict } from './controller'
+import { highestWithin, SlidingAverage } from './swma'
 
 const average = new SlidingAverage(2)
 assert.ok(Number.isNaN(average.next(4e6))) // one value: the demo's NaN
