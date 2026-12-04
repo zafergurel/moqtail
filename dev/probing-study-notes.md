@@ -35,9 +35,9 @@ As of 2026-12-04.
   on the player's short live buffer; kept as dash.js (D16).
 - **The relay host's ACPI interrupt storm is stopped** (GPE 0x69 disabled until the next
   reboot; see findings). It was the load test's limit, not the client or the relay.
-- **A2 is blocked by the tester:** past about 40 viewers, packets to hp's load client are lost
-  after the relay host's NIC, uncounted, while the relay itself serves 80 viewers over
-  loopback with no loss at 1.7 ms. Waiting on the user: how to run A's viewers.
+- **A2 is blocked by hp's USB adapter:** its 100-packet receive ring overflows past about 40
+  viewers (`rx_missed` matches QUIC's lost packets), while the relay itself serves 80 viewers
+  over loopback with no loss at 1.7 ms. Waiting on the user: raise the ring to 4,096.
 - After a reboot of the relay host, disable GPE 0x69 again first.
 - The draft's change is on its PR branch, not pushed.
 - **Running:** nothing.
@@ -531,8 +531,13 @@ was stopped. By hand (scratchpad `loss.sh`, `quic.sh`, `quic30.sh`):
   event and a p99 of 1.7 ms. So the relay and its QUIC stack are clean; the loss is after the
   relay host's NIC (the wire, hp's USB adapter, or hp's receive path), and nothing counts it.
   hp's client also uses about a core at 80 viewers (a 1 GHz laptop CPU); the relay host's
-  client used far less for the same load. `ethtool` isn't installed on hp, so the USB
-  adapter's own drop counters can't be read.
+  client used far less for the same load.
+- The cause: hp's USB adapter (Realtek RTL8153, `r8152` driver v1.12.13, firmware
+  rtl8153a-4 v2) drops them. With `ethtool` installed on hp (the user's call), its `rx_missed`
+  counter follows QUIC's lost packets: 3,589 against 3,541 at 30 s, 20,969 against 20,828 at
+  60 s, 38,494 against 38,450 at 90 s. Its receive ring is 100 packets (the maximum is
+  4,096); the relay's bursts to 80 connections overflow it. `rx_missed` isn't in
+  `/sys/class/net/*/statistics`, which is why no host counter saw it.
 
 The root HTB on the relay host's NIC also has a 7 Mbit class (1:1) for packets marked 1; it
 isn't this harness's (mark 42), and the relay's traffic doesn't use it.
