@@ -30,9 +30,23 @@ Checked against the source on 2026-12-02.
 
 **The player's ABR** (`libs/moqtail-ts/src/player/plugins/abr`). `abr()` is a small neural network
 that picks Down, Stay, Up or Probe every 500 ms; hand-written rules decide which actions are
-legal. With `probe: 'track'` a probe subscribes to `.session/.probe/d1000-r<rate>` at priority
-255, where the rate fills the link up to the next bitrate over a 0.9 margin, and passes at 0.95 of
-that rate. The live buffer (`liveBuffer()`) holds a 1 s target latency by default.
+legal. With `probe: 'track'` a probe subscribes to `.session/.probe/d1000-r<rate>-g1` at
+priority 255, where the rate fills the link up to the next bitrate over a 0.9 margin. The live
+buffer (`liveBuffer()`) holds a 1 s target latency by default.
+
+**The probe method** changed after part 1, before any part 2 run. Part 2 uses it everywhere: in
+the library and in every harness controller. The decisions and their evidence are in
+`dev/probing-study-notes.md` (D1 to D6, D10).
+
+| Part      | Part 1                        | Part 2                                                                                                            |
+| --------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Layout    | the whole probe on one stream | one object per group, so one stream per object (`-g1`)                                                            |
+| Judge     | rate: 0.95 of the probe rate  | at least 0.9 of the bytes, then the one-way delay trend against 1 / 0.95 - 1, by two standard errors; else unsure |
+| Refusal   | a failed probe                | waits out the relay's retry interval, no failure                                                                  |
+| Evidence  | three passes (as FETCH)       | two passes in a row, each fresh for 10 s                                                                          |
+| Up-switch | the model decides             | on that evidence, without the model; SWMA re-probes on its next tick after a first pass                           |
+
+An unsure probe records nothing and doesn't back off.
 
 Any plugin can supply its own controller: `definePlugin` and the `AbrController` interface
 (`attach`, `detach`) are public, and the player takes the first `abr-controller` feature. So new
@@ -48,8 +62,9 @@ library's API.
   highest rendition whose bitrate times 2.3 is within the estimate.
 - Down: the estimate is under 1.5 times the current bitrate on 3 events within 5 s. It goes to
   the highest rendition whose bitrate times 1.5 is within the estimate.
-- Congestion: 5 skipped groups within 5 s on the current track send it to the lowest rendition
-  and reset the estimate.
+- Congestion: 5 skipped groups within 5 s send it to the lowest rendition and reset the
+  estimate. The port counts skips from every media request's `orderinggap`, not only the
+  playing track's, and takes one sample per group (its keyframe).
 - 15 s cool-off after a switch or a congestion event; ABR starts 5 s after the first estimate.
 
 **dash.js** v5.3.0 (`src/core/Settings.js`, `src/streaming/controllers/AbrController.js`):
@@ -175,8 +190,10 @@ below 1.2 Mbps, so its runs barely played the low rungs.
 | **Climbing one rung at a time.** After a rise, each rung costs a cool-off                                                           | Trace A at 40 s (2 to 5 Mbps); trace B's rises              | **Chain (C).** After an up that S, R or U caused, probe the next rung at once, until one fails                                                                                                                                                |
 | **Wrong up.** A burst after a queue drains, or a short spike, reads as capacity                                                     | Loss; the competing flow; trace B's drops                   | **Gate (G).** An up the rule wants waits for a passing probe for its target. A fail vetoes it and starts the backoff                                                                                                                          |
 
-Every probe is `d1000-r<rate>` with `r = N / 0.9 - L`, and passes at 0.95, as part 1. A probe
-starts only while the live latency is at its target, and never at the top rung.
+Every probe is `d1000-r<rate>-g1` with `r = N / 0.9 - L`, judged as above. An up on probe
+evidence needs two passes in a row for its target; after a first pass the controller probes again
+as soon as the relay allows. A probe starts only while the live latency is at its target, and
+never at the top rung.
 
 The full probe mode is G + S + R + U + C. The player logs the trigger behind every probe and
 every up, and every vetoed up.
@@ -198,17 +215,23 @@ These are predictions to check, not assumptions:
 ### Conditions
 
 Every condition uses part 1's ladder (0.5, 1, 2, 4, 8 Mbps). No ladder is made for part 2: a
-ladder chosen to make probes look good would prove nothing. Each condition changes one thing from
-the baseline (BBR, 1 s live buffer, no loss, no competing flow). Traces A, B and D: A and B have the rises, drops and
+ladder chosen to make probes look good would prove nothing. Every session starts at the lowest
+rung, so the climb is measured. Each condition changes one thing from the baseline (BBR, 1 s live
+buffer, no loss, no competing flow). Traces A, B and D: A and B have the rises, drops and
 recoveries the triggers target, D is the case where probes can only cost. Trace C tested a step
 during a probe, which part 1 settled.
 
-| Condition      | Change                                                                                                                                                                               | Targets                                                                                |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
-| Baseline       | None                                                                                                                                                                                 | Part 1's setup                                                                         |
-| Low capacity   | Traces with a 1 Mbps reference instead of 2 or 4 Mbps (RFC 8867 leaves the reference open): A runs 1, 2.5, 0.6, 1 Mbps; B 2, 1, 1.75, 0.5, 1 Mbps; D sits just under the 1 Mbps rung | Stuck low: the player lives on the 0.5 to 2 Mbps rungs, whose frames are a few packets |
-| Loss           | 1 % random loss on the shaped link                                                                                                                                                   | Wrong ups, and false probe fails                                                       |
-| Competing flow | One TCP Cubic flow on the shaped link (part 1 phase 5's harness)                                                                                                                     | Wrong ups from a moving share                                                          |
+| Condition      | Change                                                           | Targets                          |
+| -------------- | ---------------------------------------------------------------- | -------------------------------- |
+| Baseline       | None                                                             | Part 1's setup                   |
+| Loss           | 1 % random loss on the shaped link                               | Wrong ups, and false probe fails |
+| Competing flow | One TCP Cubic flow on the shaped link (part 1 phase 5's harness) | Wrong ups from a moving share    |
+
+The pilot dropped the low-capacity condition (traces with a 1 Mbps reference). There the rung
+that fits is mostly the lowest, so SWMA has nowhere to be stuck: trace D spent 0 s below fit with
+and without probes, trace A 20 s of 98 with and without (`pilot3-low`). Starting at the lowest
+rung gives the baseline traces the stuck-low case instead: without probes, SWMA spent 68 % of
+trace A and 99 % of trace D below fit (`pilot4-base`). `experiment.sh --trace-reference` stays.
 
 ### Pilot
 
@@ -229,18 +252,42 @@ Before building three rules and five triggers, one small run checks that the app
 The criteria are set before the run. A failed criterion says what to change before B1: the
 conditions (1), the triggers (2) or the backoff (3).
 
+**Pilot runs** (BBR, part 1's ladder, 3 sessions a cell; seconds below fit, of about 99 s on A
+and 119 s on D, and wrong ups a session):
+
+| Run           | Change from the run before                                                  | A, no probes | A, S + G  | D, no probes | D, S + G  |
+| ------------- | --------------------------------------------------------------------------- | ------------ | --------- | ------------ | --------- |
+| `pilot-base`  | first build; sessions start at 2 Mbps                                       | 58.7, 0      | 29.3, 1.3 | 0, 0         | 13.9, 1.0 |
+| `pilot2-base` | the judge waits for the last probe objects; congestion from `orderinggap`   | 55.2, 0      | 31.1, 1.3 | 0.3, 0       | 13.4, 1.0 |
+| `pilot3-base` | sessions start at the lowest rung; probes sized from the measured live rate | 61.1, 0      | 37.1, 0.7 | 118.6, 0     | 33.2, 0.3 |
+| `pilot4-base` | the judge counts probe and live bytes together; live delay logged           | 67.5, 0      | 36.1, 1.0 | 118.0, 0     | 36.9, 0   |
+
+Against the criteria (`pilot4-base`): (1) holds: 68 % of trace A and 99 % of trace D below fit;
+(2) half holds: time below fit drops 47 % on A and 69 % on D, MOS rises 2.12 to 2.34 on A and
+3.60 to 4.00 on D, but A gets 1 wrong up a session against none and stalls rise from 20.9 to
+30.2 s; (3) half measured: probes cost 3.5 to 10.7 % of media bytes, one session just over the
+10 % limit; the live delay measure didn't work (group numbers don't follow the wall clock). Of
+the pilot's four wrong ups, two were the judge and two timing (a right pass, then the link
+dropped before the switch landed).
+
+After the pilot the probe changed again (`dev/probing-study-notes.md`, D1 to D6): back to the
+probe's own bytes with a byte check and nominal sizes, then the delay-trend judge, one stream per
+object, refusals waited out and two passes in a row. `pilot5-base` reruns the pilot with that
+method, on traces A, B and D, 5 sessions a cell. Splitting wrong ups into probe errors and timing
+is an open item.
+
 ### Stages
 
 B runs in stages after the pilot, each deciding the next.
 
 | Stage | Runs                                                                                                                                                   | Sessions | Hours |
 | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- | ----- |
-| B1    | No probes: Throughput, LoL+, SWMA × 4 conditions × 3 traces × 5 reps; ML the same, for reference                                                       | 180 + 60 | 19    |
-| B2    | Full probe mode: the three rules × 4 conditions × 3 traces × 5 reps                                                                                    | 180      | 14    |
+| B1    | No probes: Throughput, LoL+, SWMA × 3 conditions × 3 traces × 5 reps; ML the same, for reference                                                       | 135 + 45 | 14    |
+| B2    | Full probe mode: the three rules × 3 conditions × 3 traces × 5 reps                                                                                    | 135      | 11    |
 | B3    | Leave one trigger out of the full mode (no G, no S, no R + U + C), the three rules, the two conditions where B2 differs most from B1, 3 traces, 3 reps | 162      | 13    |
-| B4    | Stuck timer T at 5 and 20 s against B2's 10 s: Throughput and SWMA, low capacity, 3 traces, 3 reps                                                     | 36       | 3     |
+| B4    | Stuck timer T at 5 and 20 s against B2's 10 s: Throughput and SWMA, baseline, 3 traces, 3 reps                                                         | 36       | 3     |
 
-About 618 sessions and 49 hours. B1 alone answers where each rule fails, from its logs, before
+About 513 sessions and 41 hours. B1 alone answers where each rule fails, from its logs, before
 any probe runs: if a rule never gets stuck, S has nothing to fix for it, and B3 can drop it.
 
 ### Scoring
@@ -277,13 +324,13 @@ cost. The boundary between "probes help" and "probes only cost" is the finding.
 | 4   | Harness player: Throughput, LoL+ and SWMA controllers as plugins in `scripts/probing/player`, with the probe triggers (G, S, R, U, C) as switches; log each probe's and up's trigger | Each controller's rules have in-source tests; a smoke session per mode |
 | 5   | Reuse the track prober from `plugins/abr/probe.ts` in those controllers                                                                                                              | A probe-mode session logs probe verdicts                               |
 | 6   | Harness: `--controllers`, `--abr-mode none,full,no-g,no-s,no-ruc`, `--stuck-after`, `--loss`; K players for A3                                                                       | A B cell and an A3 cell run end to end                                 |
-| 7   | Harness: `--trace-reference` for the low-capacity traces                                                                                                                             | A low-capacity trace A plays the 0.5 to 2 Mbps rungs                   |
+| 7   | Harness: `--trace-reference` for the low-capacity traces (done for the pilot; the condition was dropped)                                                                             | A low-capacity trace A plays the 0.5 to 2 Mbps rungs                   |
 | 8   | Scoring: extend `player_result.py` and the part 1 scoring scripts with controller, mode, switch metrics and relay stats                                                              | Part 1's phase 4 numbers come out unchanged                            |
 
 Order: 1 to 3, then run A1 and A2 while 4 to 8 are built; then A3 and B.
 
 ## Open decisions
 
-- B's run budget: about 49 hours over four stages; B3 and B4 can shrink after B1 and B2.
+- B's run budget: about 41 hours over four stages; B3 and B4 can shrink after B1 and B2.
 - The relay host's desktop Chrome during A: close it, or record an idle baseline and subtract.
 - A second client host if hp saturates before the relay does in A2.

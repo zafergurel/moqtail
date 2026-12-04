@@ -22,8 +22,10 @@ As of 2026-12-04.
   passes, and the player's FETCH-trained model deciding. See D1 and D7 for how to state that.
 - **The probe method** is final for part 2 (see "The final probe method" below). One choice is
   open: the confirming probe (D9).
-- **Next:** part 2 with the final method: rerun the pilot, then update the part 2 plan.
-- **Running:** nothing.
+- **Part 2** has started: the plan is updated with the pilot and the final method, and
+  `pilot5-base` (SWMA with and without probes, traces A, B, D, 5 sessions a cell) is running.
+- **Next:** score `pilot5-base` against the pilot criteria; then work items 1 to 8.
+- **Running:** `pilot5-base`, queued 2026-12-04 10:27 on build `3058b748`.
 
 ## The final probe method
 
@@ -204,6 +206,14 @@ waits out the retry interval (D4). The effective gap is the relay's 1 s. A 1 s w
 only save an occasional refused request (one round trip) and would hard-code the relay's setting
 in the client. Not measured: how often SWMA's second probe is refused.
 
+### D12. Part 2: no low-capacity condition; start at the lowest rung
+
+From the pilot, written into the part 2 plan on 2026-12-04. At low capacity the rung that fits is
+mostly the lowest, so SWMA has nowhere to be stuck (`pilot3-low`: trace D 0 s below fit with and
+without probes, trace A 20 s of 98 with and without). Starting every session at the lowest rung
+gives the baseline traces the stuck-low case instead (`pilot4-base`: 68 % of A, 99 % of D below
+fit without probes). B shrinks from about 618 sessions and 49 h to 513 and 41 h.
+
 ### D11. Constant-rate probes for measurement
 
 Frame-shaped probes imitate a video stream but don't measure bandwidth. Of 1030 (`-f30-g30-k5`),
@@ -219,12 +229,8 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
 ### Before part 2
 
 - [ ] D9: the confirming probe, the user's decision.
-- [ ] Write the pilot's results and changes into `dev/probing-study-2-plan.md`: drop the
-      low-capacity condition (SWMA can't get stuck below the lowest rung); start every session at
-      the lowest rung; congestion from `orderinggap`; the probe method above; the four pilot
-      runs. Rerun the pilot rows the plan quotes (D2).
-- [ ] Document the SWMA port's departures from the demo: skips counted from every media
-      request's `orderinggap`, not only the playing track's; one sample per group (its keyframe).
+- [ ] Score `pilot5-base` against the pilot's criteria (plan, "Pilot"): time below fit,
+      wrong ups, MOS, probe bytes. Compare with `pilot4-base`.
 - [ ] Check the LoL+ description against dash.js's `LoLpRule`, and that its playback-rate control
       can be turned off on its own.
 - [ ] Check that dash.js's low-latency throughput mode measures per object as the plan says
@@ -370,4 +376,5 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   (`p4d-fix-*`, D4).
 - 2026-12-04: two passes (`p4d-two-*`, D5); the model replay and the up rule (`p4d-up-*`, D6);
   FETCH expiry; skipped the phase 4 and 5 reruns (D7); the judge rationale (D1); this file
-  replaces `dev/probing-study-todo.md`.
+  replaces `dev/probing-study-todo.md`. Part 2 started: plan updated with the pilot and the
+  final method (D12); `pilot5-base` queued.
