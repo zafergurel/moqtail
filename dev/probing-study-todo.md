@@ -81,9 +81,14 @@ when done. Plans: `dev/probing-plan.md` (part 1), `dev/probing-study-2-plan.md` 
       floor at the probe's ends does, but fails far more probes with room under jitter (ends
       q1/4: 535 wrong fails at 30 ms against 211). Look at more of these in the jitter runs
       before changing the judge. Script: scratchpad `ends.py`.
-- [ ] Phases 4 and 5 can't be re-judged offline: the player logged no probe objects then. Rerun
-      their `track` cells with the trend judge to show the results hold (phase 4 track: 120
-      sessions, about 4 h; phase 5 more). Only when agreed.
+- [x] Phases 4 and 5 can't be re-judged offline: the player logged no probe objects then. Rerun
+      their `track` cells with the trend judge to show the results hold. Skipped (user,
+      2026-12-04): with the model deciding, two passes and three are the same within noise on
+      trace D (pooled 55.2 against 53.8 s below fit, 95 % interval of the difference -22 to
+      +25 s; sessions are bimodal, 0 or about 118 s), and the final method with the model gave no
+      wrong up-switch there either (`p4d-fix-*`, `p4d-two-*`). Part 1 stands, stated as: track
+      probes judged by rate, with the FETCH-trained model; traces A to C weren't checked with the
+      final method.
 
 - [ ] Paper and draft: a probe for bandwidth estimation sends each object on its own stream
       (`g1`), not a group's objects on one stream. On one stream a lost packet holds up every
@@ -192,7 +197,7 @@ when done. Plans: `dev/probing-plan.md` (part 1), `dev/probing-study-2-plan.md` 
       two track passes in a row, then up without the model, in the library and in SWMA (done,
       1d4edc87; SWMA logs the first pass as cause `confirm`); check it on trace D, `p4d-up-*`,
       queued by a chain after `p4d-two-*`; (3) rerun phases 4 and 5 track once with the final
-      method to confirm part 1; (4) part 2 with the final method.
+      method to confirm part 1 (skipped, see above); (4) part 2 with the final method.
 
 - [ ] The up rule on trace D (`p4d-up-j0/j30/j90/l1`, 10 sessions each). Time below fit
       21/40/72/53 s, against three passes 40/70/92/14 and two passes with the model 59/47/69/46.
