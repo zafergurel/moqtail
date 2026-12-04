@@ -33,7 +33,8 @@ As of 2026-12-04.
 - **B's rules are built:** dash.js's throughput rule and LoL+ (`player/dashjs.ts`), on a base
   shared with SWMA (`player/controller.ts`), and run in the player (`rules-smoke2`). LoL+ flaps
   on the player's short live buffer; kept as dash.js (D16).
-- **Next:** find why the load client slows past 40 viewers, then A2.
+- **Next:** fix the relay host's ACPI interrupt storm (needs the user's approval), confirm the
+  80-viewer check, then A2.
 - The draft's change is on its PR branch, not pushed.
 - **Running:** nothing.
 
@@ -300,6 +301,12 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
 ### Part 2 work
 
 - [ ] Work items 1 to 8 of `dev/probing-study-2-plan.md`.
+- [ ] The relay host's ACPI interrupt storm (A, and jitter in every run): GPE 0x69 has fired
+      2.37 billion times (about 4,100 a second, all on CPU 0, IRQ 9), and `kacpi_notify`
+      kernel workers take about 30 % of CPU 0. The NIC's interrupt (IRQ 145) moves between
+      cores; on CPU 0 its packets wait behind the storm. Fix with the user's approval: disable
+      the GPE (`echo disable > /sys/firmware/acpi/interrupts/gpe69`, root, until reboot) or
+      keep the NIC interrupt and the relay off CPU 0. Then rerun the 80-viewer check.
 - [ ] The load client's scaling (A): its CPU grows faster than its viewers (29 % of a core at
       40, 74 % at 60, 88 % at 70, 104 % at 80) and every viewer's p99 rises together (4.5 ms at
       40, 39 ms at 60), while the relay grows linearly (7, 10, 12, 14 % of a core) with its
@@ -475,6 +482,24 @@ failed (23 late). Every viewer's live p99 rose together (4.5 ms at 40, 39 ms at 
 used 7 to 14 % of one core with processing p99 under 1.3 ms; the load client's CPU grew faster
 than its viewers. So the limit is the tester's, and the pass was stopped after the no-probe
 cell. hp's NIC carried 82 Mbps against the relay's 89 at 80 viewers: something was resent.
+
+### Where the load test's delay comes from (2026-12-04)
+
+80 viewers, Cubic, no probes, by hand (scripts `split.sh`, `where.sh` in the scratchpad):
+
+| Setup                                   | p99, median viewer | p99, worst viewer |
+| --------------------------------------- | ------------------ | ----------------- |
+| hp, one client process                  | 44.5 ms            | 322 ms            |
+| hp, 2 processes of 40                   | 179 ms             | 1,029 ms          |
+| hp, 4 processes of 20                   | 272 ms             | 4,112 ms          |
+| relay host itself, loopback             | 1.6 ms             | 1.7 ms            |
+| hp, one process, 8 tokio workers, later | 4.4 ms             | 33 ms             |
+| hp, one process, 2 tokio workers        | 11.6 ms            | 52 ms             |
+
+No object was lost. The relay is fine over loopback, and splitting the client makes it worse,
+so neither the relay's fan-out nor a lock in the client is the cause. The same load varies
+tenfold from run to run. The relay host's ACPI interrupt storm on CPU 0 fits that: the NIC's
+interrupt moves between cores (on CPU 10 during the good run). Not yet confirmed by moving it.
 
 ### The load test smoke run (`load-smoke`)
 
