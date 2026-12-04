@@ -1,0 +1,373 @@
+# Probe tracks study: project notes
+
+The study's journal: where it stands, what was decided and why, what's open, and what each run
+found. Plans: `dev/probing-plan.md` (part 1), `dev/probing-study-2-plan.md` (part 2).
+
+How to keep it:
+
+- **Status** is rewritten whenever it changes.
+- **Decisions** get a new entry for every choice of method, with the reason and the evidence.
+  An entry that's overturned stays, marked as replaced, with a pointer to the newer one.
+- **Open items** get anything open as soon as it comes up. A finished item moves to
+  **Findings** or **Decisions**.
+- **Findings** hold what the runs showed, by topic, with the run names.
+- **Journal** gets one line per day of work.
+
+## Status
+
+As of 2026-12-04.
+
+- **Part 1** is done, tagged `probing-study-1` on the `zafergurel` fork, and its raw results are
+  backed up. Its reported results stand as run: one stream per probe, the rate judge, three
+  passes, and the player's FETCH-trained model deciding. See D1 and D7 for how to state that.
+- **The probe method** is final for part 2 (see "The final probe method" below). One choice is
+  open: the confirming probe (D9).
+- **Next:** part 2 with the final method: rerun the pilot, then update the part 2 plan.
+- **Running:** nothing.
+
+## The final probe method
+
+What part 2 uses, in the library (`abr({ probe: 'track' })`) and in SWMA (`swma.ts`):
+
+| Part          | Choice                                                                                                                                         | Decision |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| Track         | `.session/.probe/d1000-r<rate>-g1`, priority 255                                                                                               |          |
+| Rate          | next / 0.9 − current: fills the link to the next bitrate over the up margin                                                                    | D2       |
+| Layout        | one object per group, so one stream per object, 20 ms pacing                                                                                   | D3       |
+| Judge         | at least 0.9 of the bytes, then the one-way delay trend over the relay's send stamps, against 1 / 0.95 − 1 with two standard errors; or unsure | D1, D2   |
+| Refusals      | a refusal with a retry interval waits it out: no estimate, no failure                                                                          | D4       |
+| Evidence      | two passes in a row, each fresh for 10 s                                                                                                       | D5       |
+| Up-switch     | on that evidence, without asking the model                                                                                                     | D6       |
+| Backoff       | a fail backs off (5, 10, 15 s in the library); unsure and refused don't                                                                        | D1, D4   |
+| FETCH backend | unchanged: three fresh estimates, the model decides                                                                                            | D8       |
+
+## Decisions
+
+### D1. Judge track probes by delay trend, not by rate
+
+Decided before part 2 (built in the library and `swma.ts`: `trackProbeVerdict`, `probeVerdict`).
+A probe passes when at least 0.9 of its bytes arrive and the slope of its one-way delay (arrival
+minus the relay's send stamp, fitted over send time), plus two standard errors, stays under the
+0.95 limit. It fails when the slope minus two standard errors is over the limit. Otherwise it's
+unsure: it records nothing and doesn't back off.
+
+Why:
+
+1. **Part 2 runs where the rate judge breaks.** Part 1 ran in a clean lab: fixed delay, no
+   jitter, loss only in phase 2. Part 2 adds 1 % loss and a competing TCP flow, and any real path
+   has jitter. The rate judge fails there in three ways:
+   - A probe cut short reads as fast: the rate is computed over the bytes that did arrive (pilot
+     run 4, trace A: 4.37 Mbps on a 1.2 Mbps link). That's why the byte check came first (D2).
+   - Under jitter, arrival times scatter, so any window-based judge either fails probes with room
+     or passes ones without (synthetic 30 ms jitter on `p1c-*` arrivals: the 1 s window passed
+     only 171 of 200 probes with room).
+   - In the player on trace D, the rate judge with the byte check (`p4d-bytes`) passed 7 of 28
+     probes from 2 Mbps, where 4 Mbps doesn't fit. The delay-trend judge (`p4d-trend-*`): 1 of
+     22 with no jitter, 2 of 29 at 30 ms, 2 of 19 at 90 ms.
+2. **It measures the cause, not a symptom.** A link without room builds a queue, so each object's
+   delay grows over the probe. The trend judge fits that growth directly, so jitter averages out
+   over the probe's 50 objects instead of moving a window's edge. The two-standard-error bound
+   gives an honest "unsure" when the scatter is too large to tell, where the rate judge has to
+   pick pass or fail.
+3. **In part 2 a wrong pass costs more.** In part 1's phases 1–3 a verdict was only scored. In
+   part 2 every up-switch of the dash.js default, LoL+ and SWMA rules waits for a passing probe,
+   so a wrong pass becomes a wrong up-switch and probably a stall. The judge with the fewest wrong
+   passes matters most there.
+4. **It doesn't overturn part 1.** Re-judging phases 1–3 offline from their logs keeps part 1's
+   conclusion that pacing works, and makes it stronger: over 4416 plain paced probes, 1 wrong
+   pass instead of 20, 92 wrong fails instead of 299, 359 unsure (8 %)
+   (`scripts/probing/analysis/rejudge_trend.py`, f47cab9f). The re-judge is an offline analysis
+   only: part 1's reported results still use the rate judge. So the change refines the method,
+   and part 1 still counts.
+
+Weak spots to state in the paper:
+
+- The closed-loop jitter evidence is trace D only, 10 sessions per condition: 7 of 28 against
+  1–2 per condition is small.
+- No real jittery path (Wi-Fi) has been tested yet (open item).
+- The one-object-per-group layout (D3) and two passes (D5) are separate changes, each with its own
+  evidence. Name them apart so the judge doesn't get credit for what they fixed: the wrong passes
+  left in `p4d-trend-*` all had the head-of-line shape that D3 removes.
+
+Rejected along the way:
+
+- A pacing-window judge (pass if 0.95 of the bytes arrive within first object + 1 s + a grace).
+  On `p1c-*`, probes with room had 95 % of their bytes by +0.97 s at the latest, but lateness
+  grows with the shortfall, so the grace sets the pass ratio (about 0.95 / (1 + grace)): 0.1 s
+  passes probes 14 % short. No grace holds under jitter.
+- Skipping the probe's start before the fit: lets many short links pass (139 wrong passes).
+- Judging against the planned pacing schedule instead of the stamps: same verdicts as the stamps
+  on part 1's plain probes, so the stamps stay (they also catch a relay that falls behind).
+- Lower-envelope trend and comparing the floor at the probe's ends: open items below.
+
+### D2. Judge a probe on its own bytes, with a byte check
+
+From the pilot. Pass only if at least 0.9 of the probe's bytes arrived, so a probe cut short by a
+link drop can't read as fast. Count only the probe's bytes, not live media: probing exists to
+measure the room, and from 1 Mbps to 2 Mbps the probe must show 1 Mbps free by itself. Counting
+live bytes failed 8 of 43 probes from 0.5 Mbps on a 3.8 Mbps link (`p4d-judge`; the old judge 2
+of 18). Probe size went back to the nominal bitrates (next over the margin minus current), as in
+the library; the pilot's runs 3 and 4 used the measured live rate and need rerunning.
+
+### D3. One object per group (`g1`)
+
+Each probe object goes on its own stream. On one stream, a lost packet holds up every later
+object (head-of-line blocking): they arrive late together and the delay saw-tooths, hiding the
+queue or faking one.
+
+- `g1` against one stream per probe, trace D, 10 sessions each (`p4d-obj-*` against
+  `p4d-trend-*`): wrong passes from 2 Mbps, no jitter / 30 ms / 90 ms / 1 % loss, 1/0/1/0 against
+  1/2/2/2. Fail or unsure with room 0/1/15/3 against 0/1/18/15; under loss, unsure drops from 15
+  to 1. No wrong up-switch with either.
+- `g4` (4 objects per stream) against `g1`, 90 ms and 1 % loss (`p4d-g4-j90`, `p4d-g4-l1`, built
+  with `-g4`, not committed): wrong passes from 2 Mbps, one stream per probe 2/2, `g1` 1/0, `g4`
+  1/1; fail or unsure with room 18/15, 15/3, 14/12. Under loss `g4` is close to one stream: 3
+  objects behind a loss are enough to hide the queue's trend.
+- The relay's send stamps keep the 20 ms schedule with `g1` (lag over a probe at most 1 ms in all
+  four `p4d-obj-*` runs), so waiting for stream credit doesn't hide a queue.
+- Datagrams also avoid head-of-line blocking, but quinn writes DATAGRAM frames before STREAM
+  frames, so a datagram probe would take its room from live media instead of what live leaves
+  over.
+
+Part 1 never used `g1` (open item below).
+
+### D4. A refusal with a retry interval is no failure
+
+The relay allows one probe per session at a time and 1 s from the end of the last one
+(`session_min_gap`). A probe sent sooner gets "too soon after the last probe" with a retry
+interval. The library used to count that as a failed probe and back off: in `p4d-obj-j0`, 6 of
+12 misses from 0.5 Mbps were refusals. Now the probe stays in flight until the interval is over,
+then ends with no estimate and no failure; a refusal never to retry still fails (c283c490,
+library and SWMA). The relay has no bug.
+
+### D5. Two passes for track probes, not three
+
+The three came from FETCH, whose estimate is one noisy burst of cached objects, so the median of
+three filters outliers. A track verdict is already a test with confidence, so fewer are needed.
+Three are also slow: with the model probing every 7–15 s, three passes span 8.5–45 s and often
+outlive the 10 s a pass stays fresh. Forcing three probes closer together would burst the link
+(three in about 4 s), so the count went down instead.
+
+Evidence, 120 trace D sessions (fail resets, unsure and refused skipped): from 2 Mbps (no room)
+one pass happened 13 times, two in a row once, three never; from 0.5 and 1 Mbps (room) 124, 98
+and 82 times. One pass alone passes wrongly about once in 17; two in a row about once in 120
+sessions. For the paper: a judge with confidence needs fewer probes, so less probe traffic and a
+faster climb. FETCH keeps three (D8). Commit 1d4edc87 (`TRACK_CONFIRMING = 2`, the lower of the
+two counts).
+
+### D6. Go up on track evidence without asking the model
+
+The model blocks track up-switches. Replaying it over decisions where up was allowed
+(`p4d-two-j0` from 1 Mbps, 91 decisions at a mean buffer of 0.91 s): 0 ups taken, 0.6 expected.
+A track pass is recorded as just enough for the next rendition (2.2x the playing bitrate), while
+a FETCH estimate is what the link carried (3.8x at 1 Mbps on trace D). At a 1 s buffer the
+model's odds of Up are 0.7 % a decision at 2.2x, 16 % at 3.8x, 74 % at 6x. The buffer matters
+less (0.7 % at 1 s, 1.7 % at 2 s, 7.6 % at 5 s) and the live target keeps it near 1 s. The model
+learned "a small margin means wait", and every track pass looks like one.
+
+So with two fresh track passes the controller goes up without the model (1d4edc87); SWMA does the
+same, logging the first pass as cause `confirm`. Retraining the model with track probes was the
+alternative.
+
+### D7. Skip the phase 4 and 5 track reruns; part 1 stands
+
+2026-12-04, the user. Phases 4 and 5 can't be re-judged offline (no probe-object logs). With the
+model deciding, two passes and three are the same within noise on trace D: pooled 55.2 against
+53.8 s below fit, 95 % interval of the difference −22 to +25 s, and sessions are bimodal (0 or
+about 118 s). The final method with the model gave no wrong up-switch either (`p4d-fix-*`,
+`p4d-two-*`). The up rule (D6) does better (46.6 s pooled), but that's partly a change to the
+controller, not the probe.
+
+State part 1 as: paced probes on one stream, judged by rate, with the FETCH-trained model. Its
+phase 4 and 5 track time below fit is biased against track by the model (D6). Traces A to C
+weren't checked with the final method.
+
+### D8. FETCH stays as part 1 had it
+
+FETCH keeps three fresh estimates and the model's up decision. It has the same expiry problem as
+track (see findings), but it works as part 1 showed, and the model was trained on it. The
+comparison then credits track partly for rules FETCH didn't get; state that.
+
+### D9. The confirming probe: open
+
+After a lone track pass, probe again as soon as the relay's gap allows, instead of waiting for the
+model. In the up-rule runs, 83 of 132 first passes expired before the model probed again. Cost:
+two probes about a second apart. Library only; SWMA already does this (D10). Waiting for the
+user's decision.
+
+### D10. SWMA re-probes on its tick and lets the relay enforce the gap
+
+SWMA checks every 0.5 s tick whether it may probe, and a pass adds nothing to its backoff, so it
+tries again on the next tick. It judges a probe 0.5 s after the relay ends it (`PROBE_QUIET`), so
+the next request leaves 0.5–1 s after the end, and the relay refuses one that's too soon; SWMA
+waits out the retry interval (D4). The effective gap is the relay's 1 s. A 1 s wait in SWMA would
+only save an occasional refused request (one round trip) and would hard-code the relay's setting
+in the client. Not measured: how often SWMA's second probe is refused.
+
+### D11. Constant-rate probes for measurement
+
+Frame-shaped probes imitate a video stream but don't measure bandwidth. Of 1030 (`-f30-g30-k5`),
+the rate judge failed 353 with room and the trend judge passed 138 without. Each keyframe is a
+burst the relay can't write out at once, so the objects after it are written and stamped late
+(stamped send rate 0.77 to 0.88 of the target; plain probes within 0.03 %). The wait comes before
+the stamp, so a short link looks flat. Judging against the pacing schedule still passes 98: the
+bursts make the delay jump within each group. The player uses only constant-rate probes; the
+draft should say a probe track for bandwidth estimation is sent at a constant rate.
+
+## Open items
+
+### Before part 2
+
+- [ ] D9: the confirming probe, the user's decision.
+- [ ] Write the pilot's results and changes into `dev/probing-study-2-plan.md`: drop the
+      low-capacity condition (SWMA can't get stuck below the lowest rung); start every session at
+      the lowest rung; congestion from `orderinggap`; the probe method above; the four pilot
+      runs. Rerun the pilot rows the plan quotes (D2).
+- [ ] Document the SWMA port's departures from the demo: skips counted from every media
+      request's `orderinggap`, not only the playing track's; one sample per group (its keyframe).
+- [ ] Check the LoL+ description against dash.js's `LoLpRule`, and that its playback-rate control
+      can be turned off on its own.
+- [ ] Check that dash.js's low-latency throughput mode measures per object as the plan says
+      (`ThroughputController`).
+- [ ] Open decisions: B's run budget; the relay host's desktop Chrome during A; a second client
+      host for A2.
+
+### Part 2 work
+
+- [ ] Work items 1 to 8 of `dev/probing-study-2-plan.md`.
+
+### Measurement
+
+- [ ] A working live delay measure in the play page. Group numbers don't follow the wall clock,
+      so the pilot's `group` event gave meaningless delays. Time live media on the client as part
+      1's Rust client did, or use LOC timestamps.
+- [ ] Split wrong up-switches into probe errors and timing (the link dropped between the decision
+      and the switch landing).
+- [ ] Find why recomputing wrong up-switches from the logs gave fewer than `player_result.py` on
+      some low-capacity sessions.
+- [ ] Move the pilot scoring (`pilot_sessions.py` and the P.1203 run) into the repo's scoring
+      scripts (part 2 work item 8).
+- [ ] Move the replay scripts (scratchpad `replay.mts`, `pup.mts`, `fetch_expiry.py`) into
+      `scripts/probing/analysis` if they're used again.
+
+### The judge
+
+- [ ] Validate the trend judge on a real jittery path (Wi-Fi).
+- [ ] Find why `p4d-bytes` passed 7 of 28 probes from 2 Mbps on the 3.8 Mbps link (`p4m-bbr`,
+      same rate rule without the byte check: 1 of 28). Its logs can't tell: a pass records
+      next / 0.9, not what the probe measured. The play page now logs every probe object
+      (`probe_object`), so later runs can be judged offline.
+- [ ] Lower-envelope trend (minimum delay in 8 slices, then the same fit): with synthetic 30 ms
+      jitter, 11 wrong passes and 151 wrong fails against 27 and 211 for the fit through every
+      object, but more unsure (1623 against 1293). It doesn't fix the loss and Cubic cases.
+      Decide with the real jitter runs (`p4d-trend-j30/90`), which have run. Script: scratchpad
+      `envelope.py`.
+- [ ] A probe that stalls, then bursts: `p4d-trend-j0` rep 5, from 2 Mbps on 3.8 Mbps (no room).
+      5 objects on time, nothing for about 550 ms, the held objects together, then a delay that
+      drains (546 ms down to 92 ms). The fit falls (slope −0.26), so it passed. Likely the
+      head-of-line shape that `g1` removes (D3); check whether any `g1` run shows it. Comparing
+      the floor at the probe's ends catches it but fails far more probes with room under jitter
+      (535 wrong fails at 30 ms against 211). Script: scratchpad `ends.py`.
+- [ ] One unexplained `g1` wrong pass remains.
+- [ ] If the judge changes again, update the draft's probe rule.
+
+### Part 1
+
+- [ ] Part 1 never used `g1`: its probe names carry no `-g`, so each probe was one group on one
+      stream (phase 0 `b…-d…`, phases 1 and 2 `d…-r…`, phase 4 `d1000-r…`; phase 3 not
+      recorded). `g1` changes what goes over the link, so it can't be re-judged offline: showing
+      it for part 1 means rerunning cells, the loss cells first (`p2-loss`, 241 sessions, under an
+      hour). Only when agreed.
+- [ ] Put the re-judged verdicts into part 1's phase 1–3 tables, if wanted (minutes, from the
+      logs). A full part 1 rerun would take about 37 h (phases 1–3 about 18 h, 4–5 about 19.5 h).
+- [ ] Update the technical report artifact with the 1 → 2 Mbps phase 1 results.
+- [ ] Tag the paper and the draft at the part 1 state. Only when asked.
+
+### Paper and draft
+
+- [ ] Write the story: pacing works (part 1); the rate judge's failures (a probe cut short reads
+      as fast; live counted in passes; no window or grace holds on jittery paths); the
+      delay-trend judge with a confidence bound and an unsure answer (D1); one stream per object
+      (D3); refusals (D4); two passes as a confident judge (D5); the model misreading track
+      passes (D6); frame-shaped probes (D11). Results: the `p4d-*` runs, the jitter runs and the
+      part 1 re-judge.
+
+### Housekeeping
+
+- [ ] `spread` is public API: run `npm run docs:build` and check the generated reference.
+
+## Findings
+
+### Part 1 checks
+
+- The final phase 4 and 5 runs (`p4m-*`, `p5-*`) have no `track` wrong up-switch. The 0.4 to 0.6
+  on trace D came from the superseded first phase 4 run (`p4-bbr`, `p4-cubic`). With the new
+  judge on trace D (`p4d-judge`, 10 sessions): still none.
+- Byte-check judge on trace D (`p4d-bytes`, 10 sessions): no wrong up; from 0.5 Mbps 25 pass, 2
+  fail (part 1's `p4m-bbr` 14 / 2).
+- Wrong fails left with the trend judge, `p2-delay` (45) and `p2-loss` (47), come from the
+  transport, not the judge, and both fail safe. `p2-delay`: all Cubic at 300 and 600 ms RTT (BBR
+  passes every one); the delay jumps about 110 ms while Cubic's window grows, then drains, so the
+  link has room the transport can't use within the probe. The rate judge failed these too.
+  `p2-loss`: a lost packet holds up the probe's stream for about an RTT, so objects arrive late
+  in a run and the delay saw-tooths; Cubic at 5 % loss delivered no probe data (60 of 60).
+- Part 1 run times: phase 0 0.25 h, 1 6.8 h, 2 4.6 h, 3 6.2 h, 4 8.4 h, 5 11.1 h.
+
+### The probe method on trace D
+
+All 10 sessions per condition, BBR, no jitter / 30 ms / 90 ms / 1 % loss.
+
+- `p4d-trend-j0/j30/j90` (trend judge, one stream per probe): no wrong up-switch. Wrong passes
+  from 2 Mbps 1 of 22, 2 of 29, 2 of 19. From 0.5 and 1 Mbps: fail 1 / unsure 1, 0 / 1, 5 / 17.
+  Time below fit 39, 41, 79 s. All 5 wrong passes have the head-of-line shape: the stream stalls
+  (up to 400 ms between arrivals), then its objects come at once, faster than the link can carry.
+- `p4d-fix-*` (`g1`, refusal fix, three passes, model): no wrong up-switch. Wrong passes from
+  2 Mbps 2/1/0/2 of 27/14/16/39. Fail or unsure with room 2/1/11/0. Refusals 2/3/9/1, waited out.
+  Time below fit 40/70/92/14 s, bimodal (0 or about 118 s). Passes rarely line up: in `fix-j30`
+  rep 1, passes at 9, 16.5, 25.5 s age out; passes at 30, 33, 37.5 s go up. Judge probing by
+  verdicts, not time below fit.
+- `p4d-two-*` (two passes, model): no wrong up-switch. Time below fit 59/47/69/46 s. Passes from
+  0.5 Mbps fall from 38/67/90/15 to 11/6/17/13: the player leaves 0.5 sooner, then waits at
+  1 Mbps where the model holds it (20–29 passes from 1 Mbps a run). Wrong passes from 2 Mbps
+  5/2/2/1 of 92 decided.
+- `p4d-up-*` (two passes, up without the model): no wrong up-switch, and no decision with up
+  allowed that didn't go up. Time below fit 21/40/72/53 s. What's left is the probe cadence, still
+  the model's: 83 of 132 first passes expired before the next probe; median gap 20/22/7.5/14.5 s.
+  One 1 % loss session: pass at 31.5 s, next probes at 52.5 s and 98 s.
+
+### FETCH expiry
+
+Part 1's `p4m-bbr`, 10 sessions per trace (scratchpad `fetch_expiry.py`; wall-clock 10 s, so
+slightly pessimistic, as estimates don't age while a switch settles). The model probes every
+7–8 s on traces A–C and 15.5 s on D (median), so three estimates within 10 s rarely line up:
+estimates with room that never joined three fresh ones, A/B/C/D 51/58/51/18; sets of three
+19/16/10/2. Once three lined up, FETCH went up within 10 s 42 of 47 times; part 1's track (then
+three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
+
+### Part 1 reproducibility
+
+- Part 1's analysis scripts are in `scripts/probing/analysis` (`p1c_compare.py`, `p1203_run.py`,
+  `p4_report.py`, `p5_extract.py`, `p5_fill.py`, `p5_score.py`, `p5_score_lib.py`,
+  `rejudge_trend.py`), with how to install `itu-p1203` (non-commercial licence).
+- Raw results (`~/projects/moqtail-probing/results` on hp) are backed up off the hosts.
+- To go back: check out `probing-study-1`, build the library and the player pages
+  (`player/dist` isn't in git), deploy, and use the `probing-study-1-relay-bbr3` relay for BBRv3
+  runs. quinn-perf's `perf-no-gso` branch is pushed and tagged.
+- The pilot code is committed on `feat/probe-tracks`: `spread` on `DataObjectEvent`, `swma.ts`,
+  `swma.check.ts`, `play.ts`, `experiment.sh` (`swma`, `swma-probe`, `--trace-reference`).
+
+## Journal
+
+- 2026-11-25: part 1 phases 0–2 (`phase0-*`, `phase1-*`, `p0b-*`, `p1b-*`, `p2-*`).
+- 2026-11-26: phase 3 (`p3-*`); first phase 4 run (`p4-*`, superseded).
+- 2026-11-27: phase 4 (`p4s-*`, `p4m-bbr`, `p4m-cubic`).
+- 2026-11-28: phase 0 v3; phase 4 with BBRv3 (`p4m-bbr3`).
+- 2026-11-30: phase 5 (`p5-quic-bbr3`, `p5-tcp`).
+- 2026-12-01: phase 1 again (`p1c-*`).
+- 2026-12-02: part 2 pilot (`pilot*`); the byte check and own-bytes judge (D2).
+- 2026-12-03: library judge on trace D (`p4d-judge`, `p4d-bytes`); the trend judge under jitter
+  (`p4d-trend-*`, D1); one stream per object (`p4d-obj-*`, `p4d-g4-*`, D3); the refusal fix
+  (`p4d-fix-*`, D4).
+- 2026-12-04: two passes (`p4d-two-*`, D5); the model replay and the up rule (`p4d-up-*`, D6);
+  FETCH expiry; skipped the phase 4 and 5 reruns (D7); the judge rationale (D1); this file
+  replaces `dev/probing-study-todo.md`.
