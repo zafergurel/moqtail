@@ -73,7 +73,8 @@ def score(log, link, ladder, share=1.0):
     stalls = [(e["at_us"], n["at_us"] if n else end) for e, n in zip(states, states[1:] + [None]) if e["state"] == "stalled"]
     stalled = sum(u - t for t, u in stalls) / 1e6
     decisions = [e for e in log if e["event"] == "decision" and e["at_us"] >= started]
-    ups = [(a["at_us"], b["bitrate"]) for a, b in zip([{"at_us": started, "bitrate": first}] + renditions, renditions)
+    # Each up is judged when it lands (b), not when the rung before it did
+    ups = [(b["at_us"], b["bitrate"]) for a, b in zip([{"at_us": started, "bitrate": first}] + renditions, renditions)
            if b["bitrate"] > a["bitrate"]]
 
     return {
@@ -278,6 +279,8 @@ def self_test():
     assert s["stalls"] == 1 and s["stalled_s"] == 1 and s["rebuffer_ratio"] == 0.1, s
     assert s["probes"] == 1 and s["mean_buffer_s"] == 0.5, s
     assert score(log, [(0, 4.2), (6_000_000, 6)], ladder, share=0.5)["below_s"] == 2
+    # The up to 4 lands at 7 s, after the link rose to 5 at 6 s: right, though the link was 2.1 at 3 s
+    assert score(log, [(0, 2.1), (6_000_000, 5)], ladder)["wrong_up_switches"] == 0
 
     assert jain([2, 2]) == 1 and jain([4, 0]) == 0.5 and jain([0, 0]) is None
     probe_log = log[:2] + [

@@ -22,12 +22,12 @@ As of 2026-12-04.
   passes, and the player's FETCH-trained model deciding. See D1 and D7 for how to state that.
 - **The probe method** is final for part 2 (see "The final probe method" below). One choice is
   open: the confirming probe (D9).
-- **Part 2** has started: the plan has the pilot and the final method. `pilot5-base` (the final
-  method) ran; it found a SWMA bug (a pass didn't end the backoff), fixed in de6a781f.
-- **Next:** score `pilot6-base` (the fix, and the first run with live delay) against the
-  pilot's criteria; then work items 1 to 8.
-- **Running:** `pilot6-base` (30 sessions, build c1e89281 with the SWMA fix and live delay),
-  queued 2026-12-04 11:39.
+- **Part 2** has started. `pilot6-base` (the final method, SWMA's backoff fix, live delay) is
+  scored. It found a scorer bug that miscounted wrong up-switches in every browser-player run,
+  part 1's phases 4 and 5 included (fixed in the scorer; stored results not rewritten yet).
+- **Waiting on the user:** whether to rewrite the stored results and part 1's tables with the
+  fixed count; and what to do about probes' delay cost on trace D (criterion 3 fails).
+- **Running:** nothing.
 
 ## The final probe method
 
@@ -255,8 +255,11 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
       D only, or as p95 while probing against the seconds around it, excluding congestion.
 - [ ] Split wrong up-switches into probe errors and timing (the link dropped between the decision
       and the switch landing).
-- [ ] Find why recomputing wrong up-switches from the logs gave fewer than `player_result.py` on
-      some low-capacity sessions.
+- [ ] Rewrite the stored `player_result.py` results with the fixed wrong-up count, and correct
+      part 1's phase 4 and 5 tables in `dev/probing-plan.md` and the paper. Only when agreed.
+- [ ] Probes' live delay cost on trace D fails criterion 3 (see findings). Decide: accept it as
+      the price of a probe that finds no room (state it), or shorten/lower the probe, or score
+      delay per probe rather than per session.
 - [ ] Move the pilot scoring (`pilot_sessions.py` and the P.1203 run) into the repo's scoring
       scripts (part 2 work item 8).
 - [ ] Move the replay scripts (scratchpad `replay.mts`, `pup.mts`, `fetch_expiry.py`) into
@@ -348,6 +351,43 @@ lowest rung. Seconds below fit; wrong ups a session; mean Mbps.
 - SWMA without probes sometimes climbs on D now (26 and 50 s below fit in two sessions),
   unlike `pilot4-base` (117–119 s every time).
 
+### Scorer bug: wrong up-switches judged at the wrong time
+
+`player_result.py` judged each up-switch at the time of the switch before it, not its own
+(`ups` took `a["at_us"]`). An up made after the link rose was judged against the lower link
+before it, and the reverse. Fixed: each up is judged when it lands, with a test the old code
+fails. Recounted from the logs (old → new wrong ups):
+
+- Part 1 final phase 4 (`p4m-bbr`, `p4m-cubic`, `p4m-bbr3`): FETCH 2/4/5 → 0/0/0; track 0 → 0.
+- Part 1 phase 5 (`p5-quic-bbr3`, `p5-tcp`): FETCH 10/2 → 2/0; track 0 → 0.
+- Superseded first phase 4 (`p4-bbr`, `p4-cubic`): 54/48 → 37/30; track still has most.
+- Pilots: `pilot4-base` 3 → 1; `pilot5-base` 6 → 0; `pilot6-base` 10 → 0.
+- `p4d-*`: 0 before and after.
+
+So part 1's "track has fewer wrong up-switches than FETCH" mostly goes away in the final runs:
+both are near 0 (FETCH 2 of 480 sessions). This was the open item where a recount from the logs
+gave fewer than the scorer.
+
+### The pilot with the backoff fix (`pilot6-base`)
+
+SWMA without and with probes, 5 sessions a cell. Seconds below fit; wrong ups (fixed scorer);
+stalled s; mean Mbps.
+
+| Trace | No probes           | Probes              |
+| ----- | ------------------- | ------------------- |
+| A     | 68.7, 0, 21.2, 1.09 | 47.2, 0, 16.8, 1.13 |
+| B     | 94.4, 0, 1.8, 1.44  | 71.9, 0, 12.3, 1.76 |
+| D     | 99.2, 0, 1.7, 1.14  | 41.8, 0, 1.1, 1.61  |
+
+- Probes now help on all three traces (time below fit −31 %, −24 %, −58 %), with no wrong up.
+- B's stalls rise (1.8 → 12.3 s) with time above fit (2.5 → 14.8 s): the player is higher when
+  B drops from 7 to 2 Mbps at 75 s, and SWMA's down takes time. Not a probe error.
+- Live delay on D: p95 while probing 414–726 ms against 190–219 ms otherwise (all 5 sessions);
+  session p95 240–290 ms against 149–195 ms without probes. Criterion 3 (at most 100 ms of p95)
+  fails. A probe that finds no room fills the bottleneck queue (300 ms here) until it ends; the
+  relay's low priority can't prevent it, as the queue is on the link. `live-smoke` on D showed
+  only +50–75 ms (2 sessions, before the backoff fix).
+
 ### The live delay measure (`live-smoke`)
 
 Works (build e0ddc802, SWMA with probes, 2 sessions on A and D). Trace D: p50 110–117 ms on the
@@ -416,3 +456,5 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   final method (D12); `pilot5-base` queued. Live delay measured from the publisher's send
   stamps (e0ddc802). `pilot5-base`: probes help on D, not on A and B, because SWMA kept its
   backoff after a pass (fixed, de6a781f); `pilot6-base` queued after `live-smoke`.
+  `pilot6-base`: probes help on A, B and D; found the wrong-up scorer bug (fixed); probes'
+  delay cost on D fails criterion 3.
