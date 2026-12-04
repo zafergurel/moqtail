@@ -37,8 +37,8 @@ As of 2026-12-04.
   reboot; see findings). It was the load test's limit, not the client or the relay.
 - **hp's adapter drops are explained and fixed:** hp's CPU deep sleep (C2, C3) wakes too late
   for the relay's bursts to 80 connections. With C2 and C3 off (`cpupower idle-set -D 10`,
-  until hp's next reboot), 80 viewers had no loss and a 4.5 ms p99. Next: make the load test
-  set this on the client host, then run A2 from hp.
+  until hp's next reboot), 80 viewers had no loss and a 4.5 ms p99. The load test now sets
+  this for its run (32aec294). `a2-pass2` (Cubic, default limits, four schedules) is running.
 
 ## Open items
 
@@ -402,3 +402,4 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   on the relay host's CPU 0; GPE 0x69 disabled, 80 viewers now within 12 ms at p99. Then:
   QUIC loss on the LAN path (iperf3 UDP: 0.11 % at 90 Mbps) limits A2 at 80 viewers.
   The loss is hp's CPU deep sleep: with C2 and C3 off, 80 viewers lose nothing (4.5 ms p99).
+  The load test now keeps hp's CPU out of deep sleep (32aec294); `a2-pass2` started.
