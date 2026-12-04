@@ -42,7 +42,7 @@ const NAMESPACE: &str = ".session/.probe";
 /// the media leaves over.
 const SUBSCRIBER_PRIORITY: u8 = 255;
 /// Request IDs of probes start here, clear of the ones the subscriptions use.
-const FIRST_REQUEST_ID: u64 = 100;
+pub(crate) const FIRST_REQUEST_ID: u64 = 100;
 /// A probe whose objects stopped arriving for this long after the relay ended it
 /// has delivered all it will.
 const QUIET: Duration = Duration::from_secs(1);
@@ -63,6 +63,10 @@ pub struct ProbeConfig {
   pub count: u64,
   /// The CSV file of objects; the probe summaries go beside it as `<file>.probes.jsonl`.
   pub log: Option<String>,
+  /// When the first probe starts, in place of `after`; a load test sets it per viewer.
+  pub start_at: Option<Instant>,
+  /// The load-test viewer whose probes these are, to count them.
+  pub session: Option<Arc<crate::perf::SessionRecorder>>,
 }
 
 /// Where arriving objects are written, and where the samples of the probe in
@@ -217,7 +221,10 @@ pub async fn run(
     0 => config.names.len() as u64,
     count => count,
   };
-  tokio::time::sleep(Duration::from_secs(config.after)).await;
+  match config.start_at {
+    Some(at) => tokio::time::sleep_until(at.into()).await,
+    None => tokio::time::sleep(Duration::from_secs(config.after)).await,
+  }
 
   for index in 0..count {
     let started = Instant::now();
@@ -230,6 +237,9 @@ pub async fn run(
     summary["name"] = json!(name);
     summary["request_id"] = json!(request_id);
     recorder.summary(&summary);
+    if let Some(session) = &config.session {
+      session.probe(&summary);
+    }
 
     if index + 1 < count {
       tokio::time::sleep(Duration::from_secs(config.every).saturating_sub(started.elapsed())).await;

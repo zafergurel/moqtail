@@ -56,6 +56,15 @@ pub enum CliFilter {
   NextObject,
 }
 
+/// When the probing sessions of a load test start their first probe.
+#[derive(Debug, Clone, Copy, PartialEq, ValueEnum)]
+pub enum ProbeSchedule {
+  /// One after another, spread over one probe interval
+  Staggered,
+  /// All at once, as after a congestion event every viewer saw
+  Aligned,
+}
+
 /// How a switch stops the subscription it suspends.
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum CliSwitchMode {
@@ -249,6 +258,20 @@ pub struct Cli {
   /// gaps and the latency of Objects that carry a send time (subscribe only).
   #[arg(long)]
   pub report: Option<String>,
+
+  /// In a load test, the first sessions that play without --probe, so the report
+  /// shows what viewers who don't probe get (subscribe only)
+  #[arg(long, default_value_t = 0)]
+  pub controls: u32,
+
+  /// In a load test, when each session's first --probe starts: all --probe-after
+  /// seconds into the run, or spread evenly over one --probe-every from then
+  #[arg(long, value_enum, default_value = "staggered")]
+  pub probe_schedule: ProbeSchedule,
+
+  /// In a load test, seconds of warm-up before objects are counted (subscribe only)
+  #[arg(long, default_value_t = 0)]
+  pub measure_from: u64,
 
   /// Send an End of Group object after each group's last Object (publish and
   /// publish-namespace).

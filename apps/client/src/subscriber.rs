@@ -222,7 +222,7 @@ pub struct SubscribeConfig {
   pub update_range_filters: Vec<MessageParameter>,
   pub ignore_filter_limit: bool,
   /// Counts what arrives for a load test; `None` outside one.
-  pub perf: Option<Arc<crate::perf::PerfRecorder>>,
+  pub perf: Option<Arc<crate::perf::SessionRecorder>>,
   /// Probe tracks to run beside the subscription; `None` runs none.
   pub probe: Option<ProbeConfig>,
   /// Switches along a ladder of renditions, starting on the subscribed track;
@@ -440,16 +440,17 @@ pub async fn run(moq: MoqConnection, config: SubscribeConfig) -> Result<()> {
 
   // A session that runs probes is over once they are: a probe on a slow link can
   // take far longer than its duration to drain, and --duration only caps the wait.
+  // A load test's viewer keeps playing to the end of the run, probing or not.
+  let load_test = config.perf.is_some();
   let all_done = async move {
-    match probes {
-      Some(probes) => {
-        let _ = probes.await;
+    if let Some(probes) = probes {
+      let _ = probes.await;
+      if !load_test {
+        return;
       }
-      None => {
-        for subscription in subscriptions {
-          let _ = subscription.await;
-        }
-      }
+    }
+    for subscription in subscriptions {
+      let _ = subscription.await;
     }
   };
   match config.delivery_mode {
@@ -534,7 +535,7 @@ async fn receive_datagrams(
   router: Arc<Mutex<Router>>,
   duration: u64,
   all_done: impl std::future::Future<Output = ()>,
-  perf: Option<Arc<crate::perf::PerfRecorder>>,
+  perf: Option<Arc<crate::perf::SessionRecorder>>,
 ) -> Result<()> {
   info!("Listening for datagrams...");
 
@@ -591,7 +592,7 @@ async fn receive_datagrams(
                 let sequence_ok = status == "OK";
                 if let Some(perf) = &perf {
                   let payload = obj.payload.as_ref().map_or(0, |p| p.len());
-                  perf.record(payload, obj.properties.as_ref(), status == "GAP");
+                  perf.record(*owner, &location, payload, obj.properties.as_ref());
                 }
 
                 // Where a group or the track ends is always worth seeing.
@@ -646,7 +647,7 @@ async fn receive_streams(
   router: Arc<Mutex<Router>>,
   duration: u64,
   all_done: impl std::future::Future<Output = ()>,
-  perf: Option<Arc<crate::perf::PerfRecorder>>,
+  perf: Option<Arc<crate::perf::SessionRecorder>>,
   recorder: Option<Arc<Recorder>>,
 ) -> Result<()> {
   info!("Listening for incoming streams...");
@@ -723,7 +724,7 @@ async fn receive_streams(
                   let sequence_ok = matches!(status, "OK" | "FILL");
                   if let Some(perf) = &perf {
                     let payload = obj.payload.as_ref().map_or(0, |p| p.len());
-                    perf.record(payload, obj.properties.as_ref(), status == "GAP");
+                    perf.record(*owner, &obj.location, payload, obj.properties.as_ref());
                   }
                   if let Some(recorder) = &task_recorder {
                     recorder.object(

@@ -124,8 +124,8 @@ A, so the relay host runs only the relay, the publisher and the samplers.
 **A viewer is served** in a trial when, over the measured window:
 
 1. it loses no objects (each object of each group it subscribed to arrives), and
-2. its live delay p99 (send stamp to arrival) is within 50 ms of the same viewer's p99 in the
-   one-viewer trial.
+2. its live delay p99 (send stamp to arrival) is within 50 ms of the baseline: the median p99
+   of the five control viewers alone, once per relay start.
 
 A trial passes when every viewer is served. RFC 2544 allows no loss; the delay bound is ours,
 because a live viewer fails on delay before it loses objects. 50 ms is about one frame interval

@@ -56,6 +56,26 @@
 #   --ladder <list>     Rendition bitrates, lowest first (default
 #                       500000,1000000,2000000,4000000,8000000)
 #   --probe-ms <ms>     Duration of the paced probes (default 1000)
+#   --load              The relay load test (part 2, A): a cell is one capacity search,
+#                       the most viewers the relay serves with no lost object and live
+#                       p99 within --delay-bound of a baseline, on an unshaped link. It
+#                       takes --cc, --reps, --live and the options below, not the others
+#   --schedules <list>  Probes in a load test: none, staggered (every --probe-every s,
+#                       spread out), aligned (all at once) and/or every2 (every 2 s,
+#                       spread out) (default none,staggered,aligned,every2)
+#   --limits <list>     Relay probe limits in a load test: default, c8 (relay_concurrent
+#                       8) and/or off (default default)
+#   --load-probe <name> The probe each viewer runs (default d1000-r1222223-g1: from 1 to
+#                       2 Mbps over the 0.9 up margin)
+#   --probe-every <s>   Seconds between a viewer's probes (default 10)
+#   --controls <n>      Viewers in every trial that never probe (default 5)
+#   --viewers <n>       The first trial's viewers; the search doubles from it (default 10)
+#   --max-viewers <n>   The most viewers a trial has (default 700)
+#   --trial-s <s>       Seconds per trial (default 120)
+#   --measure-from <s>  Seconds of warm-up per trial, not counted (default 20)
+#   --precision <pct>   The search stops when the bracket is this close (default 5)
+#   --delay-bound <ms>  A viewer's live p99 may exceed the baseline's by this (default 50)
+#   --nic-mbps <n>      What this host's NIC carries, for the tester's limit (default 934)
 #   --build             Build the binaries on both hosts first
 #   --output <dir>      Results directory (default results/probing_<time>)
 #   --resume            Continue an existing --output directory
@@ -78,6 +98,9 @@ REPS=10; LIVE=1000000; NEXT=4000000; FPS=30; WARMUP=5; CROSS=none
 BUILD=false; RESUME=false; OUTPUT_DIR=""
 TRACES=""; TRACE_REFERENCE=""; METHODS="none,paced"; LADDER="500000,1000000,2000000,4000000,8000000"; PROBE_MS=1000
 VIDEO=""
+LOAD=false; SCHEDULES="none,staggered,aligned,every2"; LIMITS="default"; LOAD_PROBE="d1000-r1222223-g1"
+PROBE_EVERY=10; CONTROLS=5; VIEWERS_START=10; VIEWERS_MAX=700; TRIAL_S=120; MEASURE_FROM=20; PRECISION=5
+DELAY_BOUND=50; NIC_MBPS=934
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -100,10 +123,23 @@ while [ $# -gt 0 ]; do
     --ladder) LADDER="$2"; shift 2 ;;
     --probe-ms) PROBE_MS="$2"; shift 2 ;;
     --video) VIDEO="$2"; shift 2 ;;
+    --load) LOAD=true; shift ;;
+    --schedules) SCHEDULES="$2"; shift 2 ;;
+    --limits) LIMITS="$2"; shift 2 ;;
+    --load-probe) LOAD_PROBE="$2"; shift 2 ;;
+    --probe-every) PROBE_EVERY="$2"; shift 2 ;;
+    --controls) CONTROLS="$2"; shift 2 ;;
+    --viewers) VIEWERS_START="$2"; shift 2 ;;
+    --max-viewers) VIEWERS_MAX="$2"; shift 2 ;;
+    --trial-s) TRIAL_S="$2"; shift 2 ;;
+    --measure-from) MEASURE_FROM="$2"; shift 2 ;;
+    --precision) PRECISION="$2"; shift 2 ;;
+    --delay-bound) DELAY_BOUND="$2"; shift 2 ;;
+    --nic-mbps) NIC_MBPS="$2"; shift 2 ;;
     --build) BUILD=true; shift ;;
     --output) OUTPUT_DIR="$2"; shift 2 ;;
     --resume) RESUME=true; shift ;;
-    --help|-h) sed -n '16,65p' "$0"; exit 0 ;;
+    --help|-h) sed -n '16,85p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -126,6 +162,13 @@ if [[ ",$METHODS," =~ ,(fetch|track|swma|swma-probe), ]]; then
     || die "the browser player's methods don't mix with none and paced"
   [ -n "$VIDEO" ] || die "--video is required with a browser player method"
   PLAYER=true
+fi
+if $LOAD; then
+  [ -z "$TRACES" ] || die "--load doesn't take --traces"
+  [[ "$SCHEDULES" =~ ^(none|staggered|aligned|every2)(,(none|staggered|aligned|every2))*$ ]] \
+    || die "--schedules are none, staggered, aligned or every2"
+  [[ "$LIMITS" =~ ^(default|c8|off)(,(default|c8|off))*$ ]] || die "--limits are default, c8 or off"
+  PROBES="$LOAD_PROBE"
 fi
 [ -n "$PROBES" ] || die "--probes is required"
 [[ "$CROSS" =~ ^(none|tcp|quic-bbr3)$ ]] || die "--cross is none, tcp or quic-bbr3"
@@ -158,6 +201,11 @@ CERT_HASH=""
 PLAYER_PIDS=""
 # Seconds without a rates line (posted every 5 s) after which the video publisher counts as down
 PUBLISHER_STALE_S=15
+# Extra relay config: the probe limits of a load test's --limits, and the relay's API,
+# whose object processing times a load trial keeps.
+PROBE_LIMITS_YAML=""
+RELAY_API_YAML=""
+API_PORT=4480
 
 OUTPUT_DIR="${OUTPUT_DIR:-$ROOT_DIR/results/probing_$(date +%Y%m%d_%H%M%S)}"
 RUN_ID="$(basename "$OUTPUT_DIR")"
@@ -231,6 +279,8 @@ congestion_control: $cc
 segmentation_offload: false
 probe:
   enable: true
+$PROBE_LIMITS_YAML
+$RELAY_API_YAML
 YAML
   # `;`, not `&&`: `a && b &` would background a subshell that keeps SSH waiting,
   # and $! would name the subshell instead of the relay.
@@ -606,6 +656,154 @@ run_cell() {
     --warmup "$WARMUP" $last_try
 }
 
+# ── Load test (part 2, A) ───────────────────────────────────────────────────────
+
+# The relay's probe limits for a --limits value, as lines of its probe section.
+limits_yaml() {
+  case "$1" in
+    default) ;;
+    c8) echo "  relay_concurrent: 8" ;;
+    off) printf '  relay_concurrent: 10000\n  relay_total_rate: 100000000000\n' ;;
+  esac
+}
+
+# One trial: n viewers for --trial-s seconds, with the relay and this host sampled
+# throughout. Exits as load_result.py does: 0 every viewer served, 1 not, 2 the tester
+# was the limit. A resumed run reads a trial that finished before.
+run_load_trial() {
+  local trial=$1 n=$2 schedule=$3 baseline_us=$4
+  local out="$OUTPUT_DIR/$trial"
+  if [ -f "$out.json" ]; then
+    python3 -c "import json, sys; t = json.load(open('$out.json')); sys.exit(2 if t['tester_limited'] else 0 if t['pass'] else 1)"
+    return
+  fi
+
+  local every=$PROBE_EVERY order=staggered
+  local probe_args=()
+  case "$schedule" in
+    aligned) order=aligned ;;
+    every2) every=2 ;;
+  esac
+  if [ "$schedule" != none ]; then
+    # The last probe starts before the trial ends, whatever a viewer's offset
+    probe_args=(--probe "$LOAD_PROBE" --probe-after "$MEASURE_FROM" --probe-every "$every"
+      --probe-schedule "$order" --probe-count $(( (TRIAL_S - MEASURE_FROM) / every - 1 )))
+  fi
+  # Every session starts within the first 15 s, before the measured window
+  local ramp=$(( (n + 14) / 15 ))
+  if [ "$ramp" -lt 50 ]; then
+    ramp=50
+  fi
+
+  log "Trial $trial: $n viewers"
+  ensure_running
+  relay "nohup python3 $RELAY_PROJECT/scripts/probing/sample_host.py --pid \$(cat $REMOTE_DIR/relay.pid) \
+    --iface $RELAY_IFACE > $REMOTE_DIR/sample.csv 2>/dev/null < /dev/null & echo \$! > $REMOTE_DIR/sample.pid"
+  RUST_LOG=warn "$CLIENT" --server "moqt://$RELAY_IP:$PORT" --no-cert-validation --command subscribe \
+    --namespace "$NAMESPACE" --track-name live --duration "$TRIAL_S" --sessions "$n" --controls "$CONTROLS" \
+    --ramp "$ramp" --measure-from "$MEASURE_FROM" --report "$out.report.json" "${probe_args[@]}" \
+    > "$out.client.log" 2>&1 &
+  local client_pid=$!
+  python3 "$SCRIPT_DIR/sample_host.py" --pid "$client_pid" --iface "$SUBSCRIBER_IFACE" > "$out.tester.csv" &
+  local sampler_pid=$!
+  # The client stops at --duration; this only ends a hang
+  ( sleep $(( TRIAL_S + 60 )); kill "$client_pid" 2>/dev/null ) &
+  local guard_pid=$!
+  wait "$client_pid" || log "client exited with $?"
+  kill "$guard_pid" "$sampler_pid" 2>/dev/null || true
+
+  relay "kill \$(cat $REMOTE_DIR/sample.pid) 2>/dev/null; cat $REMOTE_DIR/sample.csv" > "$out.relay.csv" || true
+  relay "curl -s 'http://127.0.0.1:$API_PORT/api/v1/latency?window=60s'" > "$out.relay-latency.json" || true
+  python3 "$SCRIPT_DIR/load_result.py" trial "$out" --n "$n" --baseline-us "$baseline_us" \
+    --bound-ms "$DELAY_BOUND" --nic-mbps "$NIC_MBPS"
+}
+
+# The capacity search of one cell (RFC 2544's): double the viewers from --viewers until a
+# trial fails, then bisect to within --precision percent.
+search_capacity() {
+  local cell=$1 cc=$2 limits=$3 schedule=$4 rep=$5 baseline_us=$6
+  local n=$VIEWERS_START lo=0 hi=0 rc tolerance
+  local trials=()
+
+  while true; do
+    rc=0
+    run_load_trial "${cell}_n$n" "$n" "$schedule" "$baseline_us" || rc=$?
+    trials+=("$OUTPUT_DIR/${cell}_n$n")
+    if [ "$rc" -eq 2 ]; then
+      log "The client host was the limit at $n viewers; stopping the search"
+      break
+    fi
+    if [ "$rc" -eq 0 ]; then
+      lo=$n
+    else
+      hi=$n
+    fi
+
+    if [ "$hi" -eq 0 ]; then
+      if [ "$n" -ge "$VIEWERS_MAX" ]; then
+        break
+      fi
+      n=$(( n * 2 > VIEWERS_MAX ? VIEWERS_MAX : n * 2 ))
+      continue
+    fi
+    tolerance=$(( lo * PRECISION / 100 ))
+    if [ "$tolerance" -lt 1 ]; then
+      tolerance=1
+    fi
+    if [ $(( hi - lo )) -le "$tolerance" ]; then
+      break
+    fi
+    n=$(( (lo + hi) / 2 ))
+    # A trial needs at least one viewer that probes
+    if [ "$n" -le "$CONTROLS" ]; then
+      break
+    fi
+  done
+
+  python3 "$SCRIPT_DIR/load_result.py" cell "$OUTPUT_DIR/$cell" --cc "$cc" --limits "$limits" \
+    --schedule "$schedule" --rep "$rep" --trials "${trials[@]}"
+}
+
+run_load() {
+  RELAY_IFACE=$(relay "ip route get $SUBSCRIBER_IP" | awk '{for(i=1;i<=NF;i++) if ($i=="dev") {print $(i+1); exit}}')
+  [ -n "$RELAY_IFACE" ] || die "no route from the relay host to $SUBSCRIBER_IP"
+  # The relay host's CPU is what A measures
+  if relay "pgrep -x chrome >/dev/null"; then
+    die "a desktop Chrome runs on the relay host; close it before a load test"
+  fi
+  RELAY_API_YAML=$(printf 'api:\n  enable: true\n  bind: 127.0.0.1:%s\n  features: [health, latency]' "$API_PORT")
+  clear_link
+
+  local cc limits schedule rep cell baseline baseline_us pending
+  IFS=, read -r -a LIMIT_LIST <<<"$LIMITS"
+  IFS=, read -r -a SCHEDULE_LIST <<<"$SCHEDULES"
+  for cc in "${CCS[@]}"; do for limits in "${LIMIT_LIST[@]}"; do
+    pending=false
+    for schedule in "${SCHEDULE_LIST[@]}"; do for rep in $(seq 1 "$REPS"); do
+      [ -f "$OUTPUT_DIR/${cc}_${limits}_${schedule}_rep$rep.json" ] || pending=true
+    done; done
+    if ! $pending; then
+      continue
+    fi
+
+    PROBE_LIMITS_YAML=$(limits_yaml "$limits")
+    start_relay "$cc"
+    # The baseline delay: the control viewers alone, nothing else on the relay
+    baseline="${cc}_${limits}_baseline"
+    run_load_trial "$baseline" "$CONTROLS" none 1000000000 || true
+    baseline_us=$(python3 "$SCRIPT_DIR/load_result.py" baseline "$OUTPUT_DIR/$baseline") \
+      || die "no baseline: $(tail -3 "$OUTPUT_DIR/$baseline.client.log")"
+    log "Baseline live p99 ($cc, limits $limits): $(( baseline_us / 1000 )) ms"
+
+    for schedule in "${SCHEDULE_LIST[@]}"; do for rep in $(seq 1 "$REPS"); do
+      cell="${cc}_${limits}_${schedule}_rep$rep"
+      [ -f "$OUTPUT_DIR/$cell.json" ] && continue
+      log "--- $cell ---"
+      search_capacity "$cell" "$cc" "$limits" "$schedule" "$rep" "$baseline_us"
+    done; done
+  done; done
+}
+
 write_metadata() {
   python3 - "$OUTPUT_DIR/experiment-metadata.json" <<PYEOF
 import json, sys
@@ -627,6 +825,12 @@ json.dump({
   "ladder": [int(b) for b in "$LADDER".split(",")], "probe_ms": $PROBE_MS,
   "methods": "$METHODS".split(","), "video": "$VIDEO",
   "trace_reference_bps": int("$TRACE_REFERENCE") if "$TRACE_REFERENCE" else None,
+  "load": {
+    "schedules": "$SCHEDULES".split(","), "limits": "$LIMITS".split(","), "probe": "$LOAD_PROBE",
+    "probe_every_s": $PROBE_EVERY, "controls": $CONTROLS, "viewers_start": $VIEWERS_START,
+    "viewers_max": $VIEWERS_MAX, "trial_s": $TRIAL_S, "measure_from_s": $MEASURE_FROM,
+    "precision_pct": $PRECISION, "delay_bound_ms": $DELAY_BOUND, "nic_mbps": $NIC_MBPS,
+  } if "$LOAD" == "true" else None,
 }, open(sys.argv[1], "w"), indent=2)
 PYEOF
 }
@@ -637,6 +841,15 @@ IFS=, read -r -a DELAY_LIST <<<"$DELAYS"
 IFS=, read -r -a QUEUE_LIST <<<"$QUEUES"
 IFS=, read -r -a LOSS_LIST <<<"$LOSSES"
 IFS=, read -r -a PROBE_LIST <<<"$PROBES"
+
+if $LOAD; then
+  log "Run $RUN_ID: load test, subscriber $SUBSCRIBER_IP on $SUBSCRIBER_IFACE, relay $RELAY_IP"
+  write_metadata
+  run_load
+  python3 "$SCRIPT_DIR/load_result.py" --summarize "$OUTPUT_DIR" > "$OUTPUT_DIR/results.md"
+  log "Done: $OUTPUT_DIR/results.md"
+  exit 0
+fi
 
 TOTAL=$(( ${#CCS[@]} * ${#RATE_LIST[@]} * ${#DELAY_LIST[@]} * ${#QUEUE_LIST[@]} * ${#LOSS_LIST[@]} * ${#PROBE_LIST[@]} * REPS ))
 log "Run $RUN_ID: subscriber $SUBSCRIBER_IP on $SUBSCRIBER_IFACE, relay $RELAY_IP"

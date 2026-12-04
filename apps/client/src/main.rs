@@ -235,6 +235,8 @@ async fn run_command(moq_conn: Option<MoqConnection>, cli: Cli) -> Result<(), an
           every: cli.probe_every,
           count: cli.probe_count,
           log: cli.probe_log.clone(),
+          start_at: None,
+          session: None,
         }),
         abr,
       };
@@ -246,6 +248,9 @@ async fn run_command(moq_conn: Option<MoqConnection>, cli: Cli) -> Result<(), an
           sessions: cli.sessions,
           ramp: cli.ramp,
           report: cli.report,
+          controls: cli.controls,
+          schedule: cli.probe_schedule,
+          measure_from: cli.measure_from,
         };
         perf::run(load, config).await
       } else {

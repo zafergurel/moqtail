@@ -83,6 +83,26 @@ its hash. A browser publisher that restarts restarts the relay with it: after a 
 the relay delivered no objects of its tracks, even to a new subscriber.
 `player_result.py` scores the cells.
 
+## Relay load test
+
+`--load` measures the relay's capacity (part 2, A; see `dev/probing-study-2-plan.md`, "The
+reference model"): the most viewers it serves on an unshaped link, each losing no object and
+with its live p99 within `--delay-bound` ms of a baseline trial of the control viewers alone.
+A cell is one capacity search: trials of `--trial-s` seconds, doubling the viewers from
+`--viewers` until one fails, then bisecting. All viewers come from one client process on hp
+(`--sessions`), playing the 1 Mbps `live` track; all but `--controls` of them probe with
+`--load-probe` on each of `--schedules`.
+
+```bash
+scripts/expctl/expctl start --name a2-cubic -- --load --cc cubic --reps 3 --limits default,c8,off
+```
+
+`sample_host.py` samples the relay process and its host on the relay host, and the client and
+its host on hp, every second. A trial counts only while hp stays under 80 % of its CPU and its
+NIC (`--nic-mbps`). The relay runs its API on 127.0.0.1 so each trial keeps its object
+processing times. Close the desktop Chrome on the relay host first: the run refuses to start
+while one runs. `load_result.py` scores trials and cells, and summarizes the run.
+
 ## Files of a run
 
 In `results/<id>/` on hp:
@@ -98,6 +118,10 @@ In `results/<id>/` on hp:
 | `<cell>.relay.jsonl`        | The relay's record of the probe                                      |
 | `<cell>.client.log`         | The client's log                                                     |
 | `<cell>.link.csv`           | With `--traces`: each link rate step, by hp's clock                  |
+| `<cell>_n<N>.report.json`   | With `--load`: the client's report of a trial of N viewers           |
+| `<cell>_n<N>.relay.csv`     | With `--load`: the relay process and host, every second              |
+| `<cell>_n<N>.tester.csv`    | With `--load`: the client process and hp, every second               |
+| `<cell>_n<N>.json`          | With `--load`: the trial's verdict; `<cell>.json` holds the capacity |
 | `<cell>.csv.switches.jsonl` | With `--traces`: each switch the client made, and why                |
 | `<cell>.player.jsonl`       | With `fetch` or `track`: what the browser player logged              |
 | `<cell>.chrome.log`         | With `fetch` or `track`: headless Chrome's own output                |

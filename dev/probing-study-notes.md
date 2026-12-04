@@ -27,9 +27,9 @@ As of 2026-12-04.
   part 1's phases 4 and 5 included. Fixed, the stored results rescored, and part 1's tables,
   the deck, the technical report and the draft corrected.
 - **Probes' delay cost on trace D** fails criterion 3 and is accepted and stated (D14).
-- **Next:** A, the relay's cost (D15): load mode with probes in the Rust client, relay
-  sampling, `experiment.sh --load` with the capacity search; then the dash.js throughput and
-  LoL+ rules for B1 while A runs.
+- **A is built** (`experiment.sh --load`, `load_result.py`, `sample_host.py`, the client's
+  per-viewer load report) and smoke-tested (`load-smoke`).
+- **Next:** run A2; then the dash.js throughput and LoL+ rules for B1 while A runs.
   The draft's change is on its PR branch, not pushed.
 - **Running:** nothing.
 
@@ -222,8 +222,9 @@ Written into the part 2 plan ("The reference model"):
   without failure), draft-evens-moq-bench (MOQ relays: how many subscribers a relay supports;
   objects lost, receive variance, bits per second) and the KITE comparison of WebRTC SFUs
   (André et al., IPTComm 2018: load up until quality fails, client quality beside server CPU).
-- A viewer is served when it loses no object and its live p99 is within 50 ms of the one-viewer
-  trial; a trial passes when every viewer is served. The 50 ms bound is ours.
+- A viewer is served when it loses no object and its live p99 is within 50 ms of the baseline
+  (the control viewers alone); a trial passes when every viewer is served. The 50 ms bound is
+  ours.
 - Probing's cost is the capacity it takes (1 − with probes / without), plus CPU and delay below
   capacity. A1 adds `-g1` against one group a probe, since one stream per object is likely the
   probe's main relay cost; A2 uses the final rate (≈ 1.22 Mbps for 1 → 2 Mbps).
@@ -450,6 +451,20 @@ stalled s; mean Mbps.
   relay's low priority can't prevent it, as the queue is on the link. `live-smoke` on D showed
   only +50–75 ms (2 sessions, before the backoff fix). Accepted and stated (D14).
 
+### The load test smoke run (`load-smoke`)
+
+Cubic, default limits, no probes and aligned probes, 10 and 20 viewers, 40 s trials (10 s
+warm-up). Every trial passed with no lost object; baseline live p99 1.5 ms (median 1.1 ms: the
+hosts' clocks agree). At 20 viewers the relay used 4 % of one core and sent 21 Mbps (22 Mbps
+with probes, 39 Mbps p95 when 15 probes ran at once); the client on hp used 10 % of one core.
+
+Expectation for A2: at about 0.2 % of a core and 1 Mbps a viewer, the 1 GbE link reaches hp's
+80 % limit (about 750 Mbps) near 700 viewers, long before the relay's CPU. Capacity would then
+be set by the link, not the relay, and probes would cost capacity mostly by their bytes. If
+the first A2 cells show that, drop the viewers' rendition to 0.5 Mbps (or lower) so the object
+rate, not the bytes, loads the relay. A1 runs on the same harness as single trials
+(`--viewers N --max-viewers N`): relay CPU against Mbps with and without probes.
+
 ### The live delay measure (`live-smoke`)
 
 Works (build e0ddc802, SWMA with probes, 2 sessions on A and D). Trace D: p50 110–117 ms on the
@@ -514,12 +529,13 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   (`p4d-fix-*`, D4).
 - 2026-12-04: two passes (`p4d-two-*`, D5); the model replay and the up rule (`p4d-up-*`, D6);
   FETCH expiry; skipped the phase 4 and 5 reruns (D7); the judge rationale (D1); this file
-  replaces `dev/probing-study-todo.md`. Part 2 started: plan updated with the pilot and the
-  final method (D12); `pilot5-base` queued. Live delay measured from the publisher's send
-  stamps (e0ddc802). `pilot5-base`: probes help on D, not on A and B, because SWMA kept its
-  backoff after a pass (fixed, de6a781f); `pilot6-base` queued after `live-smoke`.
-  `pilot6-base`: probes help on A, B and D; found the wrong-up scorer bug (fixed); probes'
-  delay cost on D fails criterion 3. Rescored every stored run with the fixed scorer and
-  corrected part 1's tables, the deck, the report and the draft. Part 1's headline: track probes are as good as FETCH,
-  not much better (D13); deck and report restated. Probes' delay cost on D accepted and
-  stated (D14). Relay cost reference model (D15); hp's NIC measured at 934 Mbps.
+  replaces `dev/probing-study-todo.md`. Part 2 started: plan updated with the pilot and the final
+  method (D12); `pilot5-base` queued. Live delay measured from the publisher's send stamps
+  (e0ddc802). `pilot5-base`: probes help on D, not on A and B, because SWMA kept its backoff after
+  a pass (fixed, de6a781f); `pilot6-base` queued after `live-smoke`. `pilot6-base`: probes help on
+  A, B and D; found the wrong-up scorer bug (fixed); probes' delay cost on D fails criterion 3.
+  Rescored every stored run with the fixed scorer and corrected part 1's tables, the deck, the
+  report and the draft. Part 1's headline: track probes are as good as FETCH, not much better
+  (D13); deck and report restated. Probes' delay cost on D accepted and stated (D14). Relay cost
+  reference model (D15); hp's NIC measured at 934 Mbps. Built the load test
+  (A) and smoke-tested it (`load-smoke`).
