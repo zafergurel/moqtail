@@ -35,7 +35,10 @@ As of 2026-12-04.
   on the player's short live buffer; kept as dash.js (D16).
 - **The relay host's ACPI interrupt storm is stopped** (GPE 0x69 disabled until the next
   reboot; see findings). It was the load test's limit, not the client or the relay.
-- **Next:** A2. After a reboot of the relay host, disable the GPE again first.
+- **A2 is blocked by the LAN:** the path from the relay host to hp drops 0.1 to 0.2 % of UDP
+  packets even when smooth, and up to about 6 % under the relay's fan-out bursts. No host
+  counter sees it. Waiting on the user: which network path to use for A.
+- After a reboot of the relay host, disable GPE 0x69 again first.
 - The draft's change is on its PR branch, not pushed.
 - **Running:** nothing.
 
@@ -504,6 +507,27 @@ of 1.5 to 2.4 ms. Part 1 had one subscriber of at most about 10 Mbps behind a 10
 queue link, so the storm added at most a few ms of jitter there, within the clock offset
 between the hosts, and hit every method alike.
 
+### The load test's limit after the storm: packet loss on the LAN (2026-12-04)
+
+With the ACPI storm stopped, `a2-pass1b` still failed 80 viewers (74 late; 10 to 40 passed) and
+was stopped. By hand (scratchpad `loss.sh`, `quic.sh`, `quic30.sh`):
+
+- The relay's API (`state`) shows real QUIC loss: about 470 lost packets a second over 80
+  viewers in a 120 s run (about 6 %), about 3 congestion events a second per viewer, the
+  congestion window held near 6 KB (under two 4 KB objects) and an RTT of 2 to 4 ms on a LAN.
+  In 25 s runs, 446 and 711 packets: the rate varies run to run, and so does the p99 (6.8 to
+  114 ms for the median viewer).
+- No counter on either host sees the drops: not the relay host's root qdisc (an HTB with a
+  1,000-packet direct queue, whose 3.1 million drops didn't move), its NIC, hp's NIC, hp's UDP
+  buffers or hp's input backlog (`softnet_stat`).
+- A smooth iperf3 UDP stream from the relay host to hp loses 0.11 % at 90 Mbps and 0.22 % at
+  300 Mbps. So the path itself (the relay host's NIC, the cable and switch, or hp's USB
+  adapter) drops packets; the relay's fan-out bursts to 80 connections make it worse.
+- The relay alone, over loopback on its own host, served 80 viewers at 1.6 ms p99.
+
+The root HTB on the relay host's NIC also has a 7 Mbit class (1:1) for packets marked 1; it
+isn't this harness's (mark 42), and the relay's traffic doesn't use it.
+
 ### The load test smoke run (`load-smoke`)
 
 Cubic, default limits, no probes and aligned probes, 10 and 20 viewers, 40 s trials (10 s
@@ -595,4 +619,5 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   near 60 viewers. Built dash.js's throughput rule and LoL+ for B (`dashjs.ts`); `rules-smoke2`:
   the throughput rule as expected, LoL+ flaps on the short live buffer, kept as dash.js (D16).
   Reviewed and fixed the rules (ff08b858). The load test's limit was an ACPI interrupt storm
-  on the relay host's CPU 0; GPE 0x69 disabled, 80 viewers now within 12 ms at p99.
+  on the relay host's CPU 0; GPE 0x69 disabled, 80 viewers now within 12 ms at p99. Then:
+  QUIC loss on the LAN path (iperf3 UDP: 0.11 % at 90 Mbps) limits A2 at 80 viewers.
