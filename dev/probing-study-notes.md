@@ -40,8 +40,8 @@ As of 2026-12-04.
   missed packets as the tester's limit (9e57d58c).
 - **`a2-pass2` measured the test bed, not the relay:** 390 to 400 viewers for every schedule,
   set by the 1,000-packet direct queue of the root HTB on the relay host's NIC (see findings).
-  The relay used under 1 % of a core per 10 viewers, spread over 12 threads. A2 waits on the
-  user's decision about that qdisc.
+  The relay used under 1 % of a core per 10 viewers, spread over 12 threads. On the user's
+  decision, a load test now takes the root HTB off for its run and puts it back (D17).
 
 ## Open items
 
@@ -332,6 +332,17 @@ recovers it (no object lost) but late. A host without the HTB would use its defa
 (`fq_codel`, 10,240 packets) instead. Part 1 isn't affected: its traffic was shaped in the
 harness's own class, and one viewer's burst is a few packets.
 
+With the HTB off (`fq_codel`, 10,240 packets, ECN on), by hand:
+
+| Viewers | hp `rx_missed` | Qdisc drops | QUIC lost | Congestion events | Viewer p99, median / max |
+| ------: | -------------: | ----------: | --------: | ----------------: | -----------------------: |
+|     420 |              0 |           2 |         0 |             5,480 |           13.8 / 16.4 ms |
+|     640 |            304 |           8 |        26 |            18,766 |           19.7 / 56.7 ms |
+
+The congestion events without loss are `fq_codel`'s ECN marks. At 640 hp's adapter drops
+again, now with its CPU out of deep sleep: hp, not the relay, will bound A2 near 640 viewers
+(about 670 Mbps), and the tester check flags it.
+
 The root HTB on the relay host's NIC also has a 7 Mbit class (1:1) for packets marked 1; it
 isn't this harness's (mark 42), and the relay's traffic doesn't use it.
 
@@ -432,3 +443,4 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   The load test now keeps hp's CPU out of deep sleep (32aec294); `a2-pass2` started.
   The tester check counts the NIC's missed packets; the post outline is `dev/post-load-test-outline.md`.
 - 2026-12-05: `a2-pass2` done (390 to 400 viewers); the limit is the relay host's HTB direct queue.
+  A load test takes the relay host's root HTB off for its run (D17).

@@ -202,6 +202,8 @@ VIDEO_NAMESPACE=probing/video
 CERT_HASH=""
 # Set once a load test limits this host's CPU idle states, for cleanup.
 CPU_IDLE_LIMITED=
+# The commands that put back the relay host's root HTB a load test took off, for cleanup.
+HTB_RESTORE=
 # The page server and Chrome of the player cell in progress, for cleanup.
 PLAYER_PIDS=""
 # Seconds without a rates line (posted every 5 s) after which the video publisher counts as down
@@ -506,6 +508,9 @@ cleanup() {
   teardown_cross
   clear_link
   stop_relay
+  if [ -n "$HTB_RESTORE" ]; then
+    restore_root_htb
+  fi
   if [ -n "$CPU_IDLE_LIMITED" ]; then
     sudo -n cpupower idle-set -E >/dev/null || log "WARNING: could not re-enable this host's CPU idle states"
   fi
@@ -784,6 +789,55 @@ check_interrupt_storm() {
   fi
 }
 
+# The shaping scripts leave a root HTB on the relay host's NIC. A load test runs unshaped, so
+# all the relay's traffic is unclassified and goes through HTB's 1,000-packet direct FIFO, which
+# drops a frame's fan-out burst past about 350 viewers. The load test takes the HTB off for the
+# run, so the host's default qdisc carries it, and puts it back on exit: the root, its classes
+# and their fw filters. It refuses to when the HTB holds more than it can put back.
+remove_root_htb() {
+  local qdiscs classes filters
+  qdiscs=$(relay "tc qdisc show dev $RELAY_IFACE")
+  if ! grep -q '^qdisc htb 1: root ' <<<"$qdiscs"; then
+    return 0
+  fi
+  grep -q '^qdisc htb 1: root .* default 0 ' <<<"$qdiscs" \
+    || die "the relay host's root HTB has a default class; take it off by hand before a load test"
+  if grep -v '^qdisc htb 1: root \|^qdisc ingress \|^qdisc clsact ' <<<"$qdiscs" | grep -q .; then
+    die "the relay host's root HTB has leaf qdiscs; take them off by hand before a load test"
+  fi
+  classes=$(relay "tc -d class show dev $RELAY_IFACE")
+  filters=$(relay "tc filter show dev $RELAY_IFACE parent 1:")
+  if grep 'handle' <<<"$filters" | grep -vq ' fw '; then
+    die "the relay host's root HTB has filters other than fw; take it off by hand before a load test"
+  fi
+
+  HTB_RESTORE="tc qdisc add dev $RELAY_IFACE root handle 1: htb default 0"
+  HTB_RESTORE+=$(awk -v dev="$RELAY_IFACE" '$1 == "class" && $2 == "htb" {
+      for (i = 4; i < NF; i++) f[$i] = $(i + 1)
+      sub(/\/.*/, "", f["burst"])
+      printf "; tc class add dev %s parent 1: classid %s htb rate %s ceil %s prio %s burst %s quantum %s",
+        dev, $3, f["rate"], f["ceil"], f["prio"], f["burst"], f["quantum"]
+    }' <<<"$classes")
+  HTB_RESTORE+=$(awk -v dev="$RELAY_IFACE" '/handle/ {
+      for (i = 1; i < NF; i++) f[$i] = $(i + 1)
+      printf "; tc filter add dev %s parent 1: protocol ip prio 0 handle %s fw flowid %s", dev, f["handle"], f["classid"]
+    }' <<<"$filters")
+  # Kept with the results, to put it back by hand if cleanup can't
+  printf '%s\n' "$qdiscs" "$classes" "$filters" "# restore: $HTB_RESTORE" > "$OUTPUT_DIR/relay-htb.txt"
+
+  relay "sudo tc qdisc del dev $RELAY_IFACE root" || die "could not take the root HTB off the relay host"
+  log "Root HTB off the relay host's $RELAY_IFACE for the run (restore: $OUTPUT_DIR/relay-htb.txt)"
+}
+
+restore_root_htb() {
+  if relay "sudo bash -c '$HTB_RESTORE'" && relay "tc qdisc show dev $RELAY_IFACE" | grep -q '^qdisc htb 1: root '; then
+    log "Root HTB back on the relay host's $RELAY_IFACE"
+    HTB_RESTORE=
+  else
+    log "WARNING: could not put the root HTB back on the relay host; see $OUTPUT_DIR/relay-htb.txt"
+  fi
+}
+
 run_load() {
   RELAY_IFACE=$(relay "ip route get $SUBSCRIBER_IP" | awk '{for(i=1;i<=NF;i++) if ($i=="dev") {print $(i+1); exit}}')
   [ -n "$RELAY_IFACE" ] || die "no route from the relay host to $SUBSCRIBER_IP"
@@ -801,6 +855,7 @@ run_load() {
 
   RELAY_API_YAML=$(printf 'api:\n  enable: true\n  bind: 127.0.0.1:%s\n  features: [health, latency]' "$API_PORT")
   clear_link
+  remove_root_htb
 
   local cc limits schedule rep cell baseline baseline_us pending
   IFS=, read -r -a LIMIT_LIST <<<"$LIMITS"

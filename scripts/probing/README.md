@@ -102,32 +102,37 @@ its host on hp, every second. A trial counts only while hp stays under 80 % of i
 NIC (`--nic-mbps`), and neither its NIC nor its UDP sockets drop a packet. The relay runs its API on 127.0.0.1 so each trial keeps its object
 processing times. For the run, hp keeps only the CPU idle states that wake within 10 µs
 (`cpupower idle-set -D 10`, re-enabled on exit): from deeper sleep it collects the relay's
-bursts to every viewer too late, and its USB NIC drops them. Close the desktop Chrome on the relay host first: the run refuses to start
+bursts to every viewer too late, and its USB NIC drops them. The run also takes the root HTB
+the shaping scripts leave off the relay host's NIC, and puts it back on exit: the relay's
+unshaped traffic would otherwise go through HTB's 1,000-packet direct queue, which drops a
+frame's burst to a few hundred viewers. `relay-htb.txt` in the results keeps the commands that
+put it back. Close the desktop Chrome on the relay host first: the run refuses to start
 while one runs. `load_result.py` scores trials and cells, and summarizes the run.
 
 ## Files of a run
 
 In `results/<id>/` on hp:
 
-| File                        | Holds                                                                |
-| --------------------------- | -------------------------------------------------------------------- |
-| `experiment-metadata.json`  | The source stamp, the subscriber's address and interface, the matrix |
-| `link.csv`                  | Every link change, with its time                                     |
-| `cross.log`                 | The iperf3 cross-traffic flow, with `--cross tcp`                    |
-| `<cell>.json`               | The cell's measurements; its presence marks the cell done            |
-| `<cell>.csv`                | Every object received, live and probe                                |
-| `<cell>.csv.probes.jsonl`   | The client's summary of the probe                                    |
-| `<cell>.relay.jsonl`        | The relay's record of the probe                                      |
-| `<cell>.client.log`         | The client's log                                                     |
-| `<cell>.link.csv`           | With `--traces`: each link rate step, by hp's clock                  |
-| `<cell>_n<N>.report.json`   | With `--load`: the client's report of a trial of N viewers           |
-| `<cell>_n<N>.relay.csv`     | With `--load`: the relay process and host, every second              |
-| `<cell>_n<N>.tester.csv`    | With `--load`: the client process and hp, every second               |
-| `<cell>_n<N>.json`          | With `--load`: the trial's verdict; `<cell>.json` holds the capacity |
-| `<cell>.csv.switches.jsonl` | With `--traces`: each switch the client made, and why                |
-| `<cell>.player.jsonl`       | With `fetch` or `track`: what the browser player logged              |
-| `<cell>.chrome.log`         | With `fetch` or `track`: headless Chrome's own output                |
-| `results.md`                | `summarize.py` output, written when the run ends                     |
+| File                        | Holds                                                                     |
+| --------------------------- | ------------------------------------------------------------------------- |
+| `experiment-metadata.json`  | The source stamp, the subscriber's address and interface, the matrix      |
+| `link.csv`                  | Every link change, with its time                                          |
+| `cross.log`                 | The iperf3 cross-traffic flow, with `--cross tcp`                         |
+| `<cell>.json`               | The cell's measurements; its presence marks the cell done                 |
+| `<cell>.csv`                | Every object received, live and probe                                     |
+| `<cell>.csv.probes.jsonl`   | The client's summary of the probe                                         |
+| `<cell>.relay.jsonl`        | The relay's record of the probe                                           |
+| `<cell>.client.log`         | The client's log                                                          |
+| `<cell>.link.csv`           | With `--traces`: each link rate step, by hp's clock                       |
+| `<cell>_n<N>.report.json`   | With `--load`: the client's report of a trial of N viewers                |
+| `<cell>_n<N>.relay.csv`     | With `--load`: the relay process and host, every second                   |
+| `<cell>_n<N>.tester.csv`    | With `--load`: the client process and hp, every second                    |
+| `<cell>_n<N>.json`          | With `--load`: the trial's verdict; `<cell>.json` holds the capacity      |
+| `relay-htb.txt`             | With `--load`: the relay host's root HTB, and the commands to put it back |
+| `<cell>.csv.switches.jsonl` | With `--traces`: each switch the client made, and why                     |
+| `<cell>.player.jsonl`       | With `fetch` or `track`: what the browser player logged                   |
+| `<cell>.chrome.log`         | With `fetch` or `track`: headless Chrome's own output                     |
+| `results.md`                | `summarize.py` output, written when the run ends                          |
 
 ## Sharing the relay host
 
