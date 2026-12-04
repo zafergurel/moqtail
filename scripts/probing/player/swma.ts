@@ -496,6 +496,9 @@ export class SwmaController implements AbrController {
       return
     }
 
+    // A pass ends the backoff, as in the library's prober, so the confirming probe can follow at once
+    this.#probeFailures = 0
+
     // One pass alone is wrong about once in 17, two in a row hardly ever
     const passed = this.#passed
     if (passed === undefined || passed.target !== probe.target || now - passed.at >= PASS_FRESH) {
