@@ -38,7 +38,9 @@ As of 2026-12-04.
 - **hp's adapter drops are explained and fixed:** hp's CPU deep sleep (C2, C3) wakes too late
   for the relay's bursts to 80 connections. With C2 and C3 off (`cpupower idle-set -D 10`,
   until hp's next reboot), 80 viewers had no loss and a 4.5 ms p99. The load test now sets
-  this for its run (32aec294). `a2-pass2` (Cubic, default limits, four schedules) is running.
+  this for its run (32aec294), and a trial is tester-limited if the tester's NIC misses any packet
+  (`sample_host.py` reads `ethtool -S`; deploy after `a2-pass2`). `a2-pass2` (Cubic, default
+  limits, four schedules) is running without that check.
 
 ## Open items
 
@@ -403,3 +405,4 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   QUIC loss on the LAN path (iperf3 UDP: 0.11 % at 90 Mbps) limits A2 at 80 viewers.
   The loss is hp's CPU deep sleep: with C2 and C3 off, 80 viewers lose nothing (4.5 ms p99).
   The load test now keeps hp's CPU out of deep sleep (32aec294); `a2-pass2` started.
+  The tester check counts the NIC's missed packets; the post outline is `dev/post-load-test-outline.md`.

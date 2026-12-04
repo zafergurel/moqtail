@@ -37,6 +37,7 @@ import json
 import re
 import statistics
 import sys
+import tempfile
 from collections import defaultdict
 from pathlib import Path
 
@@ -81,6 +82,8 @@ def read_samples(path):
             # Linux also counts frames of protocols it doesn't handle as receive drops
             "rx_drops": b["rx_dropped"] - a["rx_dropped"],
             "tx_drops": b["tx_dropped"] - a["tx_dropped"],
+            # The NIC had no buffer for them: on the client host, the tester collected them too late
+            "nic_rx_missed": b.get("nic_rx_missed", 0) - a.get("nic_rx_missed", 0),
             # A full socket buffer drops the packet: on the client host, the tester fell behind
             "udp_rcvbuf_errors": b.get("udp_rcvbuf_errors", 0) - a.get("udp_rcvbuf_errors", 0),
             "udp_sndbuf_errors": b.get("udp_sndbuf_errors", 0) - a.get("udp_sndbuf_errors", 0),
@@ -102,6 +105,7 @@ def summarize_samples(rates, since_us):
     out["threads_max"] = max(r["threads"] for r in window)
     out["rx_drops"] = sum(r["rx_drops"] for r in window)
     out["tx_drops"] = sum(r["tx_drops"] for r in window)
+    out["nic_rx_missed"] = sum(r["nic_rx_missed"] for r in window)
     out["udp_rcvbuf_errors"] = sum(r["udp_rcvbuf_errors"] for r in window)
     out["udp_sndbuf_errors"] = sum(r["udp_sndbuf_errors"] for r in window)
     return out
@@ -138,7 +142,7 @@ def score_trial(report, tester, relay, n, base_us, bound_ms, nic_mbps):
     tester_stats = summarize_samples(tester, since_us)
     tester_limited = bool(tester_stats) and (
         tester_stats["host_cpu_p95"] > 100 * TESTER_LIMIT or tester_stats["rx_mbps_p95"] > TESTER_LIMIT * nic_mbps
-        or tester_stats["udp_rcvbuf_errors"] > 0)
+        or tester_stats["udp_rcvbuf_errors"] > 0 or tester_stats["nic_rx_missed"] > 0)
     viewers = report["viewers"]
     return {
         "n": n,
@@ -259,6 +263,16 @@ def self_test():
     report = {"viewers": [viewer, {**viewer, "control": False, "latency_us": {"p99": 90_000}}]}
     t = score_trial(report, [], [], 2, 30_000, 50, 934)
     assert not t["pass"] and t["not_served"] == {"late": 1} and t["served"] == 1, t
+
+    # A tester whose NIC missed packets limits the trial, whatever its CPU and rate
+    columns = "t_us,proc_utime,proc_stime,rss_kb,threads,cpu_total,cpu_idle,cpu_softirq,rx_bytes,rx_packets," \
+              "rx_dropped,tx_bytes,tx_packets,tx_dropped,nic_rx_missed,udp_rcvbuf_errors,udp_sndbuf_errors"
+    with tempfile.TemporaryDirectory() as tmp:
+        for missed, limited in ((0, False), (3, True)):
+            path = Path(tmp, f"{missed}.csv")
+            path.write_text(f"# clk_tck=100 cpus=8\n{columns}\n0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0\n"
+                            f"1000000,0,0,0,1,800,700,0,0,0,0,0,0,0,{missed},0,0\n")
+            assert score_trial(report, read_samples(path), [], 2, 30_000, 50, 934)["tester_limited"] is limited
 
     trials = [{"n": 10, "pass": True, "tester_limited": False}, {"n": 20, "pass": False, "tester_limited": False},
               {"n": 15, "pass": True, "tester_limited": False}, {"n": 18, "pass": False, "tester_limited": False}]

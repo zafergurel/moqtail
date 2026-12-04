@@ -17,17 +17,19 @@
 
 Prints CSV of cumulative counters from /proc, which load_result.py turns into rates: the
 process's CPU ticks and memory, the host's CPU ticks, the interface's bytes, packets and
-drops, and the host's UDP socket buffer overflows. The first line is a comment with the clock
+drops, the NIC's missed packets, and the host's UDP socket buffer overflows. The first line is a comment with the clock
 ticks per second and the CPU count.
 """
 import argparse
 import os
+import re
+import subprocess
 import sys
 import time
 
 COLUMNS = ["t_us", "proc_utime", "proc_stime", "rss_kb", "threads", "cpu_total", "cpu_idle",
            "cpu_softirq", "rx_bytes", "rx_packets", "rx_dropped", "tx_bytes", "tx_packets", "tx_dropped",
-           "udp_rcvbuf_errors", "udp_sndbuf_errors"]
+           "nic_rx_missed", "udp_rcvbuf_errors", "udp_sndbuf_errors"]
 
 
 def process(pid):
@@ -50,6 +52,16 @@ def interface(iface):
     return [int(open(f"{base}/{name}").read()) for name in names]
 
 
+def nic_missed(iface):
+    # Packets the NIC dropped for want of a buffer, before the driver saw them. Some drivers
+    # (r8152) count them only in ethtool -S, not in /sys/class/net/*/statistics.
+    try:
+        stats = subprocess.run(["ethtool", "-S", iface], capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return int(open(f"/sys/class/net/{iface}/statistics/rx_missed_errors").read())
+    return sum(int(m[1]) for m in re.finditer(r"^\s*rx_missed(?:_errors)?: (\d+)$", stats, re.M))
+
+
 def udp_buffer_errors():
     # The Udp lines of /proc/net/snmp: names, then values
     names, values = [line.split() for line in open("/proc/net/snmp") if line.startswith("Udp:")][:2]
@@ -68,7 +80,8 @@ def main():
     print(",".join(COLUMNS), flush=True)
     while True:
         try:
-            row = [time.time_ns() // 1000, *process(a.pid), *host_cpu(), *interface(a.iface), *udp_buffer_errors()]
+            row = [time.time_ns() // 1000, *process(a.pid), *host_cpu(), *interface(a.iface), nic_missed(a.iface),
+                   *udp_buffer_errors()]
         except (FileNotFoundError, ProcessLookupError):
             return 0
         print(",".join(str(x) for x in row), flush=True)

@@ -99,7 +99,7 @@ scripts/expctl/expctl start --name a2-cubic -- --load --cc cubic --reps 3 --limi
 
 `sample_host.py` samples the relay process and its host on the relay host, and the client and
 its host on hp, every second. A trial counts only while hp stays under 80 % of its CPU and its
-NIC (`--nic-mbps`). The relay runs its API on 127.0.0.1 so each trial keeps its object
+NIC (`--nic-mbps`), and neither its NIC nor its UDP sockets drop a packet. The relay runs its API on 127.0.0.1 so each trial keeps its object
 processing times. For the run, hp keeps only the CPU idle states that wake within 10 µs
 (`cpupower idle-set -D 10`, re-enabled on exit): from deeper sleep it collects the relay's
 bursts to every viewer too late, and its USB NIC drops them. Close the desktop Chrome on the relay host first: the run refuses to start
