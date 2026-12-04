@@ -86,42 +86,94 @@ library's API.
 | Client (hp)                  | i5-1035G1, 4 cores, 8 threads | 8 GB   | 1 GbE |
 
 The relay host has `pidstat`, `mpstat`, `sar` and `perf`. The client host has `perf`. The user's
-desktop Chrome runs on the relay host and adds CPU noise.
+desktop Chrome on the relay host is closed during A. hp's NIC carries 934 Mbps (iperf3,
+2026-12-04).
 
 ## A: relay cost
 
+### The reference model
+
+A measures probes against the relay's capacity for plain media, by the method the IETF's
+benchmarking working group uses for network devices, and as WebRTC media servers are load
+tested:
+
+- **RFC 2544** (benchmarking methodology) and **RFC 1242** (its terms). Throughput is the
+  highest load the device under test forwards with no loss, found by a binary search over the
+  offered load. Each trial runs for at least 60 s, and latency is measured at that load.
+- **RFC 7502** (benchmarking SIP devices) applies RFC 2544 to a session protocol: the benchmark
+  is the highest session rate the device sustains over an extended period without failures.
+- **draft-evens-moq-bench** (benchmarking MOQ relays; an expired individual draft) applies the
+  same idea to MOQ: one publisher, a relay, and N subscribers, and the benchmark is how many
+  subscribers the relay supports. Its per-subscriber metrics are objects sent and received, lost
+  objects, receive variance against the publishing interval, and bits per second. Its example
+  results accept a load with no lost objects and relay CPU under 95 % of a core.
+- **WebRTC media servers** (the KITE comparison of open-source SFUs, André et al., IPTComm
+  2018): load rises one client at a time until quality fails, with each server on identical
+  hardware, and client-side quality (bitrate, RTT, frozen video) beside server CPU, memory and
+  bandwidth.
+
+So A measures **capacity**: the most viewers the relay serves while every viewer gets every
+object on time, first with media alone, then with probes. The cost of probing is the capacity
+it takes away, and the CPU and delay it adds below that point.
+
+**Device under test:** the relay process on ubuntu, with its default config, `congestion_control`
+Cubic, probing on. **Tester:** the Rust client on hp, one process with N sessions. The publisher
+runs on ubuntu beside the relay, as in part 1. The user's desktop Chrome on ubuntu is closed for
+A, so the relay host runs only the relay, the publisher and the samplers.
+
+**A viewer is served** in a trial when, over the measured window:
+
+1. it loses no objects (each object of each group it subscribed to arrives), and
+2. its live delay p99 (send stamp to arrival) is within 50 ms of the same viewer's p99 in the
+   one-viewer trial.
+
+A trial passes when every viewer is served. RFC 2544 allows no loss; the delay bound is ours,
+because a live viewer fails on delay before it loses objects. 50 ms is about one frame interval
+plus clock error between the hosts.
+
+**Trials:** 120 s, the first 20 s discarded as warm-up, so the 100 s measured meet RFC 2544's 60 s
+minimum. The capacity search doubles N from 10 until a trial fails, then bisects to within 5 %
+(RFC 2544's binary search). Each capacity is found 3 times; report the median and the range.
+
+**Tester calibration** (our rule, so the tester's limits aren't read as the relay's): before A, hp
+runs N sessions against a relay on hp itself (loopback), to find where hp's CPU limits it. A trial
+counts only if hp stays under 80 % CPU and under 80 % of its NIC (934 Mbps measured with iperf3,
+2026-12-04). With 1 Mbps viewers, hp's NIC allows about 750 before probes; if hp's CPU limits
+first, the viewers' rendition drops to 0.5 Mbps.
+
 ### A1: cost of one probe
 
-One session plays one rendition and probes on a schedule. Compare the relay's CPU per second of
-probe with its CPU per second of serving the same bytes as media to a second subscriber.
+One viewer plays one rendition and probes on a schedule. The relay's CPU per second of probe is
+set against its CPU per second of serving the same bytes as media to a second subscriber.
 
-| Factor      | Values                                                            |
-| ----------- | ----------------------------------------------------------------- |
-| Probe rate  | 1, 3, 8, 20 Mbps (`d1000-r<rate>`)                                |
-| Object rate | 30 and 120 objects per second (`f30`, `f120`), at the 3 Mbps rate |
-| Link        | Unshaped                                                          |
-| Repetitions | 30 probes per cell                                                |
+| Factor      | Values                                                                                    |
+| ----------- | ----------------------------------------------------------------------------------------- |
+| Probe rate  | 1, 3, 8, 20 Mbps (`d1000-r<rate>-g1`)                                                     |
+| Layout      | `-g1` (one object per group, one stream each; the final method) against one group a probe |
+| Object rate | 50 a second (the final method's 20 ms pacing) and 120, at 3 Mbps                          |
+| Link        | Unshaped                                                                                  |
+| Repetitions | 30 probes a cell                                                                          |
 
-Output: CPU microseconds per probe byte and per probe object, against the same for media. This
-separates the probe track's own cost (generation and pacing) from the cost of sending bytes.
+Output: relay CPU microseconds per probe byte, per probe object and per probe stream, against
+the same for media. This separates generating and pacing a probe from sending its bytes, and
+shows what one stream per object costs.
 
-### A2: many viewers probing
+### A2: capacity with viewers probing
 
-N sessions from the client host, each playing a 1 Mbps rendition through the Rust client's
-`--sessions` load mode and probing for 2 Mbps (`d1000-r1000000`). Five control sessions in every
-cell play without probing, to show what other viewers feel.
+N viewers, each playing the 1 Mbps rendition and probing for the 2 Mbps one at the final
+method's rate (2 / 0.9 − 1 ≈ 1.22 Mbps, `d1000-r1222223-g1`). Five control viewers play without
+probing in every trial; they are counted in N and must be served like the rest.
 
-| Factor         | Values                                                                     |
-| -------------- | -------------------------------------------------------------------------- |
-| Viewers N      | 1, 10, 25, 50, 100, 200                                                    |
-| Probe schedule | None (baseline); every 10 s, staggered; every 10 s, all at once; every 2 s |
-| Relay limits   | Defaults; `relay_concurrent` 8; limits off (`relay_concurrent` 10000)      |
-| Link           | Unshaped                                                                   |
-| Duration       | 120 s per cell, the first 20 s discarded                                   |
+| Factor         | Values                                                                          |
+| -------------- | ------------------------------------------------------------------------------- |
+| Probe schedule | None (the reference); every 10 s, staggered; every 10 s, all at once; every 2 s |
+| Relay limits   | Defaults; `relay_concurrent` 8; limits off (`relay_concurrent` 10000)           |
+| Link           | Unshaped                                                                        |
+| Search         | Capacity search per cell, as above, 3 times                                     |
 
-At 200 viewers the media alone is 200 Mbps and probes add up to 200 Mbps more, within the 1 GbE
-NIC. "All at once" is the flash crowd: every viewer probes in the same second, as after a shared
-congestion event.
+"All at once" is the flash crowd: every viewer probes in the same second, as after a shared
+congestion event. The probe a viewer asks for is the same whether or not the relay refuses it;
+refusals are counted, and a refused viewer still has to be served.
 
 Measured every second:
 
@@ -130,11 +182,17 @@ Measured every second:
 - NIC: transmit Mbps and packets per second, drops and errors (`sar -n DEV,EDEV`, `ethtool -S`).
 - Relay: object processing time (relay-api `latency_report`, `slowlog`) and probe refusals by
   limit.
-- Control viewers: end-to-end live latency p50, p95 and p99, and gaps.
-- Client host: CPU, so a saturated load generator is not mistaken for a saturated relay.
+- Every viewer: objects received and lost, live delay p50, p95 and p99, receive variance against
+  the 1/30 s publishing interval, and bits per second (draft-evens-moq-bench's metrics).
+- Client host: CPU and NIC, to discard trials where the tester was the limit.
 
-Output: relay CPU, memory and NIC load against N for each schedule, the point where the control
-viewers' latency rises, and whether the relay limits keep it below that point.
+Output, per schedule and limit setting:
+
+- **Capacity**: viewers served, against the no-probe reference. The cost of probing is the
+  share of capacity it takes (1 − capacity with probes / capacity without).
+- Relay CPU, memory and NIC load against N, below capacity.
+- The control viewers' delay against N, and whether the relay limits keep the relay below its
+  capacity under the flash crowd.
 
 ### A3: viewers sharing one bottleneck
 
@@ -330,7 +388,7 @@ cost. The boundary between "probes help" and "probes only cost" is the finding.
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
 | 1   | Rust client: probes in `--sessions` load mode (`--probe-every`, staggered or aligned), control sessions, a probe log per session                                                     | 200 sessions probing from hp, with per-session logs                    |
 | 2   | Harness: sample relay CPU, memory and NIC at 1 s (`pidstat`, `mpstat`, `sar`, `ethtool -S`) and snapshot the relay-api report                                                        | A smoke cell writes `<cell>.relay-stats.csv`                           |
-| 3   | Harness: `experiment.sh --load` for A1 and A2, with relay limit overrides                                                                                                            | One A2 cell end to end                                                 |
+| 3   | Harness: `experiment.sh --load` for A1 and A2, with relay limit overrides and the capacity search                                                                                    | One A2 cell end to end                                                 |
 | 4   | Harness player: Throughput, LoL+ and SWMA controllers as plugins in `scripts/probing/player`, with the probe triggers (G, S, R, U, C) as switches; log each probe's and up's trigger | Each controller's rules have in-source tests; a smoke session per mode |
 | 5   | Reuse the track prober from `plugins/abr/probe.ts` in those controllers                                                                                                              | A probe-mode session logs probe verdicts                               |
 | 6   | Harness: `--controllers`, `--abr-mode none,full,no-g,no-s,no-ruc`, `--stuck-after`, `--loss`; K players for A3                                                                       | A B cell and an A3 cell run end to end                                 |
@@ -342,5 +400,3 @@ Order: 1 to 3, then run A1 and A2 while 4 to 8 are built; then A3 and B.
 ## Open decisions
 
 - B's run budget: about 41 hours over four stages; B3 and B4 can shrink after B1 and B2.
-- The relay host's desktop Chrome during A: close it, or record an idle baseline and subtract.
-- A second client host if hp saturates before the relay does in A2.
