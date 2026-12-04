@@ -26,7 +26,8 @@ As of 2026-12-04.
   scored. It found a scorer bug that miscounted wrong up-switches in every browser-player run,
   part 1's phases 4 and 5 included. Fixed, the stored results rescored, and part 1's tables,
   the deck, the technical report and the draft corrected.
-- **Waiting on the user:** what to do about probes' delay cost on trace D (criterion 3 fails).
+- **Probes' delay cost on trace D** fails criterion 3 and is accepted and stated (D14).
+- **Next:** build the dash.js throughput and LoL+ rules for B1.
   The draft's change is on its PR branch, not pushed.
 - **Running:** nothing.
 
@@ -209,6 +210,18 @@ waits out the retry interval (D4). The effective gap is the relay's 1 s. A 1 s w
 only save an occasional refused request (one round trip) and would hard-code the relay's setting
 in the client. Not measured: how often SWMA's second probe is refused.
 
+### D14. Accept probes' live delay cost on trace D, and state it
+
+The user's call, 2026-12-04. `pilot6-base` fails criterion 3 on trace D: while a probe runs,
+live p95 is 414–726 ms against 190–219 ms otherwise, where the plan allowed 100 ms more. The
+cost is accepted, not tuned away. A probe that finds no room has to load the link past capacity
+to show it, so it fills the bottleneck queue (300 ms here) until it ends; the relay's low
+priority orders only its own send queue. Part 1 found the same floor (at least 45 ms in phase 1,
+571 ms under BBR for a 6 Mbps probe on a 4 Mbps link in phase 0). Shorter probes would cut the
+cost but gave false fits at 500 ms in part 1. The backoff bounds how often it happens. Part 2
+reports delay while probing beside session delay, on trace D, and states this cost as the
+price of probing; the criterion stays as written and is reported as failed.
+
 ### D13. Part 1's headline: track probes are as good as FETCH, not much better
 
 The user's call, 2026-12-04, after the wrong-up recount. With the same up rule, the viewer sees no
@@ -266,9 +279,6 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
       D only, or as p95 while probing against the seconds around it, excluding congestion.
 - [ ] Split wrong up-switches into probe errors and timing (the link dropped between the decision
       and the switch landing).
-- [ ] Probes' live delay cost on trace D fails criterion 3 (see findings). Decide: accept it as
-      the price of a probe that finds no room (state it), or shorten/lower the probe, or score
-      delay per probe rather than per session.
 - [ ] Move the pilot scoring (`pilot_sessions.py` and the P.1203 run) into the repo's scoring
       scripts (part 2 work item 8).
 - [ ] Move the replay scripts (scratchpad `replay.mts`, `pup.mts`, `fetch_expiry.py`) into
@@ -416,7 +426,7 @@ stalled s; mean Mbps.
   session p95 240–290 ms against 149–195 ms without probes. Criterion 3 (at most 100 ms of p95)
   fails. A probe that finds no room fills the bottleneck queue (300 ms here) until it ends; the
   relay's low priority can't prevent it, as the queue is on the link. `live-smoke` on D showed
-  only +50–75 ms (2 sessions, before the backoff fix).
+  only +50–75 ms (2 sessions, before the backoff fix). Accepted and stated (D14).
 
 ### The live delay measure (`live-smoke`)
 
@@ -489,4 +499,5 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   `pilot6-base`: probes help on A, B and D; found the wrong-up scorer bug (fixed); probes'
   delay cost on D fails criterion 3. Rescored every stored run with the fixed scorer and
   corrected part 1's tables, the deck, the report and the draft. Part 1's headline: track probes are as good as FETCH,
-  not much better (D13); deck and report restated.
+  not much better (D13); deck and report restated. Probes' delay cost on D accepted and
+  stated (D14).

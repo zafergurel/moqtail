@@ -278,6 +278,14 @@ object, refusals waited out and two passes in a row. `pilot5-base` reruns the pi
 method, on traces A, B and D, 5 sessions a cell. Splitting wrong ups into probe errors and timing
 is an open item.
 
+`pilot6-base` (SWMA's backoff fixed, live delay from the publisher's send stamps), 5 sessions a
+cell: time below fit falls 31 % on A, 24 % on B and 58 % on D with probes, with no wrong up.
+Criterion 3 fails on D: while a probe runs, live p95 is 414–726 ms against 190–219 ms otherwise.
+It is accepted, not tuned away: a probe that finds no room must fill the bottleneck queue to
+show it, and the relay's priority can't keep live media ahead of a queue on the link. Shorter
+probes gave false fits in part 1. B reports live delay while probing beside session delay and
+states the cost; the backoff bounds how often it is paid (`dev/probing-study-notes.md`, D14).
+
 ### Stages
 
 B runs in stages after the pilot, each deciding the next.
