@@ -48,7 +48,8 @@ when done. Plans: `dev/probing-plan.md` (part 1), `dev/probing-study-2-plan.md` 
 - [x] Part 1 re-judged offline with the trend judge (`scripts/probing/analysis/rejudge_trend.py`,
       every Rust-client run with paced probes). Plain paced probes (4416): rate judge 20 wrong
       passes, 299 wrong fails; trend judge 1 wrong pass, 92 wrong fails, 359 unsure (8 %). Part 1's
-      conclusion that pacing works holds and gets stronger. Truth bands: room >= the probe rate
+      conclusion that pacing works holds and gets stronger. An offline analysis only: part 1's
+      reported results still use the rate judge. Truth bands: room >= the probe rate
       should pass, < 0.9 of it should fail.
 - [ ] Paper and draft: frame-shaped probes imitate a video stream but don't measure bandwidth.
       Of 1030 (`-f30-g30-k5`): the rate judge failed 353 with room, the trend judge passed 138
