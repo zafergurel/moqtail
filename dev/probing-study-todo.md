@@ -203,6 +203,16 @@ when done. Plans: `dev/probing-plan.md` (part 1), `dev/probing-study-2-plan.md` 
       pass, probe again as soon as the relay's gap allows, without asking the model. Needs the
       user's go-ahead (it adds a probe right after each pass).
 
+- [ ] FETCH has the same expiry problem (part 1 `p4m-bbr`, 10 sessions per trace; scratchpad
+      `fetch_expiry.py`, wall-clock 10 s, so slightly pessimistic: estimates don't age while a
+      switch settles). The model probes every 7-8 s on traces A-C and 15.5 s on D (median), so
+      three estimates within 10 s rarely line up: estimates with room for the next rendition that
+      never joined three fresh ones, A/B/C/D 51/58/51/18; sets of three, 19/16/10/2. Once three
+      lined up, FETCH went up within 10 s 42 of 47 times; part 1's track (then three passes) 17
+      of 43, the model reading passes as small margins. So both backends climb slowly because
+      of the probe cadence, and a confirming probe would help FETCH too. Changing FETCH changes
+      part 1's baseline; decide with the phase 4 and 5 reruns.
+
 ## Keeping part 1 reproducible
 
 - [x] Move part 1's analysis scripts out of the session scratchpad into the repo
