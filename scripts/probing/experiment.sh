@@ -767,6 +767,18 @@ search_capacity() {
     --schedule "$schedule" --rep "$rep" --trials "${trials[@]}"
 }
 
+# An ACPI interrupt storm on the relay host (as GPE 0x69 on its HP ZBook firmware) takes CPU 0,
+# and the NIC's packets wait behind it whenever their interrupt lands there.
+check_interrupt_storm() {
+  local per_second
+  per_second=$(relay "a=\$(awk '/ acpi\$/ {s=0; for (i=2; i<NF-2; i++) s+=\$i; print s}' /proc/interrupts); sleep 1; \
+    b=\$(awk '/ acpi\$/ {s=0; for (i=2; i<NF-2; i++) s+=\$i; print s}' /proc/interrupts); echo \$(( b - a ))")
+  if [ "${per_second:-0}" -gt 500 ]; then
+    log "WARNING: $per_second ACPI interrupts a second on the relay host: an interrupt storm adds jitter"
+    return 1
+  fi
+}
+
 run_load() {
   RELAY_IFACE=$(relay "ip route get $SUBSCRIBER_IP" | awk '{for(i=1;i<=NF;i++) if ($i=="dev") {print $(i+1); exit}}')
   [ -n "$RELAY_IFACE" ] || die "no route from the relay host to $SUBSCRIBER_IP"
@@ -774,6 +786,8 @@ run_load() {
   if relay "pgrep -x chrome >/dev/null"; then
     die "a desktop Chrome runs on the relay host; close it before a load test"
   fi
+  check_interrupt_storm || die "stop the ACPI interrupt storm on the relay host first (dev/probing-study-notes.md)"
+
   RELAY_API_YAML=$(printf 'api:\n  enable: true\n  bind: 127.0.0.1:%s\n  features: [health, latency]' "$API_PORT")
   clear_link
 
@@ -845,6 +859,7 @@ IFS=, read -r -a QUEUE_LIST <<<"$QUEUES"
 IFS=, read -r -a LOSS_LIST <<<"$LOSSES"
 IFS=, read -r -a PROBE_LIST <<<"$PROBES"
 
+check_interrupt_storm || true
 if $LOAD; then
   log "Run $RUN_ID: load test, subscriber $SUBSCRIBER_IP on $SUBSCRIBER_IFACE, relay $RELAY_IP"
   write_metadata

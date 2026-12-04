@@ -33,8 +33,9 @@ As of 2026-12-04.
 - **B's rules are built:** dash.js's throughput rule and LoL+ (`player/dashjs.ts`), on a base
   shared with SWMA (`player/controller.ts`), and run in the player (`rules-smoke2`). LoL+ flaps
   on the player's short live buffer; kept as dash.js (D16).
-- **Next:** fix the relay host's ACPI interrupt storm (needs the user's approval), confirm the
-  80-viewer check, then A2.
+- **The relay host's ACPI interrupt storm is stopped** (GPE 0x69 disabled until the next
+  reboot; see findings). It was the load test's limit, not the client or the relay.
+- **Next:** A2. After a reboot of the relay host, disable the GPE again first.
 - The draft's change is on its PR branch, not pushed.
 - **Running:** nothing.
 
@@ -301,22 +302,6 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
 ### Part 2 work
 
 - [ ] Work items 1 to 8 of `dev/probing-study-2-plan.md`.
-- [ ] The relay host's ACPI interrupt storm (A, and jitter in every run): GPE 0x69 has fired
-      2.37 billion times (about 4,100 a second, all on CPU 0, IRQ 9), and `kacpi_notify`
-      kernel workers take about 30 % of CPU 0. The NIC's interrupt (IRQ 145) moves between
-      cores; on CPU 0 its packets wait behind the storm. Fix with the user's approval: disable
-      the GPE (`echo disable > /sys/firmware/acpi/interrupts/gpe69`, root, until reboot) or
-      keep the NIC interrupt and the relay off CPU 0. Then rerun the 80-viewer check.
-- [ ] The load client's scaling (A): its CPU grows faster than its viewers (29 % of a core at
-      40, 74 % at 60, 88 % at 70, 104 % at 80) and every viewer's p99 rises together (4.5 ms at
-      40, 39 ms at 60), while the relay grows linearly (7, 10, 12, 14 % of a core) with its
-      processing p99 under 1.3 ms. Profile the client (`perf` needs perf_event_paranoid
-      lowered on hp), or split the viewers over several client processes and compare. Trials
-      now also count hp's UDP receive-buffer overflows as a tester limit (`UdpRcvbufErrors`:
-      74,812 since boot, none during the 70-viewer trial).
-
-### Measurement
-
 - [ ] Live delay on trace A's drop: in `live-smoke` A rep 1, the link falls from 5 to 1.2 Mbps at
       60 s while SWMA plays 2 Mbps; SWMA goes down only at 80.8 s (the 15 s cool-off after its
       up at 50.2 s), stalling all along, and the 2 Mbps track's delay grows to 10 s: nothing
@@ -497,9 +482,27 @@ cell. hp's NIC carried 82 Mbps against the relay's 89 at 80 viewers: something w
 | hp, one process, 2 tokio workers        | 11.6 ms            | 52 ms             |
 
 No object was lost. The relay is fine over loopback, and splitting the client makes it worse,
-so neither the relay's fan-out nor a lock in the client is the cause. The same load varies
-tenfold from run to run. The relay host's ACPI interrupt storm on CPU 0 fits that: the NIC's
-interrupt moves between cores (on CPU 10 during the good run). Not yet confirmed by moving it.
+so neither the relay's fan-out nor a lock in the client is the cause. The same load varied
+tenfold from run to run.
+
+The cause: an ACPI interrupt storm on the relay host (an HP ZBook 17 G5, BIOS Q70 01.25.00 of
+2023-06-26). GPE 0x69, handled by a `_L69`/`_E69` method in its DSDT, fired about 4,100 times
+a second on CPU 0 (2.37 billion in all), and `kacpi_notify` workers took about 30 % of that
+core. The NIC's interrupt moves between cores; when it lands on CPU 0 its packets wait behind
+the storm. With the user's approval the GPE was disabled on 2026-12-04
+(`echo disable > /sys/firmware/acpi/interrupts/gpe69`, until the next reboot): ACPI
+interrupts fell to about 10 a second, and 80 viewers from hp went to a p99 of 11.0 ms for the
+median viewer and 11.8 ms for the worst (the tail of 33 to 322 ms is gone). The median moved
+from about 2 to 8.6 ms with no spread, which is the hosts' clock offset; each relay start's
+baseline absorbs it. `experiment.sh` now measures the ACPI interrupt rate at the start of
+every run: it warns over 500 a second, and a load test refuses to start.
+
+Part 1: at 2.37 billion interrupts and about 4,100 a second, the storm had run for about 6.7
+days, so it likely started around 2026-11-27, during phase 4, if its rate was steady (not
+known). It needs many connections at once to show: with it running, 5 to 20 viewers had a p99
+of 1.5 to 2.4 ms. Part 1 had one subscriber of at most about 10 Mbps behind a 100 ms, 300 ms
+queue link, so the storm added at most a few ms of jitter there, within the clock offset
+between the hosts, and hit every method alike.
 
 ### The load test smoke run (`load-smoke`)
 
@@ -591,3 +594,5 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   (A) and smoke-tested it (`load-smoke`). First A2 pass stopped: the load client is the limit
   near 60 viewers. Built dash.js's throughput rule and LoL+ for B (`dashjs.ts`); `rules-smoke2`:
   the throughput rule as expected, LoL+ flaps on the short live buffer, kept as dash.js (D16).
+  Reviewed and fixed the rules (ff08b858). The load test's limit was an ACPI interrupt storm
+  on the relay host's CPU 0; GPE 0x69 disabled, 80 viewers now within 12 ms at p99.
