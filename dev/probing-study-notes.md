@@ -22,10 +22,12 @@ As of 2026-12-04.
   passes, and the player's FETCH-trained model deciding. See D1 and D7 for how to state that.
 - **The probe method** is final for part 2 (see "The final probe method" below). One choice is
   open: the confirming probe (D9).
-- **Part 2** has started: the plan is updated with the pilot and the final method, and
-  `pilot5-base` (SWMA with and without probes, traces A, B, D, 5 sessions a cell) is running.
-- **Next:** score `pilot5-base` against the pilot criteria; then work items 1 to 8.
-- **Running:** `pilot5-base`, queued 2026-12-04 10:27 on build `3058b748`.
+- **Part 2** has started: the plan has the pilot and the final method. `pilot5-base` (the final
+  method) ran; it found a SWMA bug (a pass didn't end the backoff), fixed in de6a781f.
+- **Next:** score `pilot6-base` (the fix, and the first run with live delay) against the
+  pilot's criteria; then work items 1 to 8.
+- **Running:** `live-smoke` (4 sessions, checks the live delay measure), then a chain deploys
+  de6a781f and queues `pilot6-base` (30 sessions).
 
 ## The final probe method
 
@@ -229,8 +231,9 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
 ### Before part 2
 
 - [ ] D9: the confirming probe, the user's decision.
-- [ ] Score `pilot5-base` against the pilot's criteria (plan, "Pilot"): time below fit,
-      wrong ups, MOS, probe bytes. Compare with `pilot4-base`.
+- [ ] Score `pilot6-base` against the pilot's criteria (plan, "Pilot"): time below fit, wrong
+      ups, MOS, probe bytes, live delay p95 while probing against not. Compare with
+      `pilot5-base` and `pilot4-base`.
 - [ ] Check the LoL+ description against dash.js's `LoLpRule`, and that its playback-rate control
       can be turned off on its own.
 - [ ] Check that dash.js's low-latency throughput mode measures per object as the plan says
@@ -324,6 +327,29 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
   in a run and the delay saw-tooths; Cubic at 5 % loss delivered no probe data (60 of 60).
 - Part 1 run times: phase 0 0.25 h, 1 6.8 h, 2 4.6 h, 3 6.2 h, 4 8.4 h, 5 11.1 h.
 
+### The pilot with the final method (`pilot5-base`)
+
+SWMA without and with probes (S + G), 5 sessions a cell, BBR, part 1's ladder, start at the
+lowest rung. Seconds below fit; wrong ups a session; mean Mbps.
+
+| Trace | No probes       | Probes          |
+| ----- | --------------- | --------------- |
+| A     | 69.7, 0, 1.06   | 56.3, 0.6, 1.07 |
+| B     | 73.0, 0.2, 1.69 | 76.0, 0.4, 1.47 |
+| D     | 86.2, 0, 1.25   | 45.2, 0, 1.58   |
+
+- Probes helped on D (time below fit −48 %, no wrong up) but hardly on A (−19 %) and not on B.
+  `pilot4-base` (the looser judge) had −47 % on A, with 1 wrong up a session.
+- The judge was right: every veto on A and B came where the link carried the next rung but
+  not with the 0.9 up margin (A 7 + 3 with no room, B 15 + 1); only one wrong veto, on D.
+  Truth bands: room when the link is at least next / 0.9, none under next.
+- The cause was SWMA: a pass didn't reset the failure count, so after earlier fails the
+  confirming probe waited out the backoff (10 s after two fails) and the first pass expired.
+  Trace A rep 3: fails at 29 and 36 s, a pass at 48 s, the next probe at 58 s. The library
+  resets the count on a pass (`probe.ts`); SWMA now does too (de6a781f). `pilot6-base` reruns.
+- SWMA without probes sometimes climbs on D now (26 and 50 s below fit in two sessions),
+  unlike `pilot4-base` (117–119 s every time).
+
 ### The probe method on trace D
 
 All 10 sessions per condition, BBR, no jitter / 30 ms / 90 ms / 1 % loss.
@@ -382,4 +408,6 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
 - 2026-12-04: two passes (`p4d-two-*`, D5); the model replay and the up rule (`p4d-up-*`, D6);
   FETCH expiry; skipped the phase 4 and 5 reruns (D7); the judge rationale (D1); this file
   replaces `dev/probing-study-todo.md`. Part 2 started: plan updated with the pilot and the
-  final method (D12); `pilot5-base` queued.
+  final method (D12); `pilot5-base` queued. Live delay measured from the publisher's send
+  stamps (e0ddc802). `pilot5-base`: probes help on D, not on A and B, because SWMA kept its
+  backoff after a pass (fixed, de6a781f); `pilot6-base` queued after `live-smoke`.
