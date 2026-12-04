@@ -100,6 +100,13 @@ when done. Plans: `dev/probing-plan.md` (part 1), `dev/probing-study-2-plan.md` 
       (`p4d-trend-*` one stream per group, against the same runs with `g1`); write it up with the
       results either way.
 
+- [ ] Part 1 never used `g1`. Its probe names carry no `-g`, so each probe was one group on
+      one stream (phase 0 `b…-d…`, phases 1 and 2 `d…-r…`, phase 4 `d1000-r…`). `g1` was tested
+      only in the player on trace D (`p4d-obj-*`, `p4d-g4-*`). It changes what the link does
+      (one stream per object), so it can't be re-judged offline: showing it for part 1 means
+      rerunning cells, the loss cells first (phase 2 `p2-loss`, 241 sessions, under an hour).
+      Only when agreed.
+
 - [x] `g1` against one stream per group, trace D, 10 sessions each (`p4d-obj-*` against
       `p4d-trend-*`; refused probes counted apart). Wrong passes from 2 Mbps, no jitter / 30 ms /
       90 ms / 1 % loss: 1/0/1/0 against 1/2/2/2 (7 in all against 2). Fail or unsure with room
