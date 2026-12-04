@@ -36,11 +36,12 @@ As of 2026-12-04.
 - **The relay host's ACPI interrupt storm is stopped** (GPE 0x69 disabled until the next
   reboot; see findings). It was the load test's limit, not the client or the relay.
 - **hp's adapter drops are explained and fixed:** hp's CPU deep sleep (C2, C3) wakes too late
-  for the relay's bursts to 80 connections. With C2 and C3 off (`cpupower idle-set -D 10`,
-  until hp's next reboot), 80 viewers had no loss and a 4.5 ms p99. The load test now sets
-  this for its run (32aec294), and a trial is tester-limited if the tester's NIC misses any packet
-  (`sample_host.py` reads `ethtool -S`; deploy after `a2-pass2`). `a2-pass2` (Cubic, default
-  limits, four schedules) is running without that check.
+  for the relay's bursts. The load test keeps hp out of deep sleep (32aec294) and counts NIC
+  missed packets as the tester's limit (9e57d58c).
+- **`a2-pass2` measured the test bed, not the relay:** 390 to 400 viewers for every schedule,
+  set by the 1,000-packet direct queue of the root HTB on the relay host's NIC (see findings).
+  The relay used under 1 % of a core per 10 viewers, spread over 12 threads. A2 waits on the
+  user's decision about that qdisc.
 
 ## Open items
 
@@ -307,6 +308,30 @@ was stopped. By hand (scratchpad `loss.sh`, `quic.sh`, `quic30.sh`):
 
   Part 1 isn't affected: one viewer's bursts are a few KB.
 
+### `a2-pass2` and the relay host's qdisc (2026-12-05)
+
+`a2-pass2` (Cubic, default limits, hp out of deep sleep): capacity 400 with no probes, 400
+staggered, 390 aligned, 390 every2 (cost 0 to 3 %, within the search's 5 %). Every failure was
+"late", never lost objects. At 400 viewers the relay used 66 to 96 % of one core, spread evenly
+over its 12 tokio workers (about 7 % each at 320), on a 12-CPU host; hp's client used about 16 %
+of each of its 8 workers. So neither CPU was the limit.
+
+By hand (scratchpad `edge.sh`, 80 s, 20 s warm-up, hp out of deep sleep):
+
+| Viewers | hp `rx_missed` | Relay qdisc drops | QUIC lost | Congestion events | Viewer p99, median / max |
+| ------: | -------------: | ----------------: | --------: | ----------------: | -----------------------: |
+|     360 |              0 |             1,859 |       337 |               182 |           13.4 / 13.9 ms |
+|     420 |              0 |            88,282 |    16,623 |             7,231 |           49.8 / 84.5 ms |
+
+The relay host's NIC has a root HTB (`tc_qdisc.sh` adds it, `default 0`, and the harness's
+purge removes only its own class). Unclassified traffic, which is all of the relay's in a load
+test, goes to HTB's direct queue: a FIFO of `direct_qlen 1000` packets. Each frame is one
+4,125-byte object to every viewer, about 3 packets each, sent back to back: past about 350
+viewers a frame's burst no longer fits in 1,000 packets, and the tail is dropped. QUIC
+recovers it (no object lost) but late. A host without the HTB would use its default qdisc
+(`fq_codel`, 10,240 packets) instead. Part 1 isn't affected: its traffic was shaped in the
+harness's own class, and one viewer's burst is a few packets.
+
 The root HTB on the relay host's NIC also has a 7 Mbit class (1:1) for packets marked 1; it
 isn't this harness's (mark 42), and the relay's traffic doesn't use it.
 
@@ -406,3 +431,4 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   The loss is hp's CPU deep sleep: with C2 and C3 off, 80 viewers lose nothing (4.5 ms p99).
   The load test now keeps hp's CPU out of deep sleep (32aec294); `a2-pass2` started.
   The tester check counts the NIC's missed packets; the post outline is `dev/post-load-test-outline.md`.
+- 2026-12-05: `a2-pass2` done (390 to 400 viewers); the limit is the relay host's HTB direct queue.
