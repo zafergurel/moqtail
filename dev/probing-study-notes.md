@@ -26,8 +26,8 @@ As of 2026-12-04.
   method) ran; it found a SWMA bug (a pass didn't end the backoff), fixed in de6a781f.
 - **Next:** score `pilot6-base` (the fix, and the first run with live delay) against the
   pilot's criteria; then work items 1 to 8.
-- **Running:** `live-smoke` (4 sessions, checks the live delay measure), then a chain deploys
-  de6a781f and queues `pilot6-base` (30 sessions).
+- **Running:** `pilot6-base` (30 sessions, build c1e89281 with the SWMA fix and live delay),
+  queued 2026-12-04 11:39.
 
 ## The final probe method
 
@@ -247,14 +247,12 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
 
 ### Measurement
 
-- [ ] Check the new live delay measure on a real run (deployed after `pilot5-base`). The play
-      page logs a `live` event per media object: arrival minus the publisher's send stamp (its
-      `Date.now()` as a LOC timestamp, `publish.ts`). `player_result.py` scores p50 and p95, and
-      p95 while probing against not (the pilot's cost criterion 3). It replaces the `group` event,
-      which assumed group numbers follow the wall clock; they count from the publisher's start.
-      Clocks: both hosts are NTP-synced; the minimum probe one-way delay is 99–110 ms on a
-      100 ms path, so the offset is within about 10 ms, and the during/outside comparison is in
-      one session, where the offset cancels.
+- [ ] Live delay on trace A's drop: in `live-smoke` A rep 1, the link falls from 5 to 1.2 Mbps at
+      60 s while SWMA plays 2 Mbps; SWMA goes down only at 80.8 s (the 15 s cool-off after its
+      up at 50.2 s), stalling all along, and the 2 Mbps track's delay grows to 10 s: nothing
+      drops the backlog, and the player plays it out. Session p95 is then 8–10 s, set by this
+      drop, not by probes. Decide how to score delay cost: per the plan's criterion 3, on trace
+      D only, or as p95 while probing against the seconds around it, excluding congestion.
 - [ ] Split wrong up-switches into probe errors and timing (the link dropped between the decision
       and the switch landing).
 - [ ] Find why recomputing wrong up-switches from the logs gave fewer than `player_result.py` on
@@ -349,6 +347,13 @@ lowest rung. Seconds below fit; wrong ups a session; mean Mbps.
   resets the count on a pass (`probe.ts`); SWMA now does too (de6a781f). `pilot6-base` reruns.
 - SWMA without probes sometimes climbs on D now (26 and 50 s below fit in two sessions),
   unlike `pilot4-base` (117–119 s every time).
+
+### The live delay measure (`live-smoke`)
+
+Works (build e0ddc802, SWMA with probes, 2 sessions on A and D). Trace D: p50 110–117 ms on the
+100 ms path; p95 235–295 ms; p95 while probing 261 and 334 ms against 210 and 261 ms otherwise,
+so probes add about 50–75 ms of p95 there, within criterion 3's 100 ms. Trace A: see the open
+item on its drop.
 
 ### The probe method on trace D
 
