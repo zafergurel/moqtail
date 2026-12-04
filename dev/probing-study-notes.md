@@ -27,7 +27,9 @@ As of 2026-12-04.
   part 1's phases 4 and 5 included. Fixed, the stored results rescored, and part 1's tables,
   the deck, the technical report and the draft corrected.
 - **Probes' delay cost on trace D** fails criterion 3 and is accepted and stated (D14).
-- **Next:** build the dash.js throughput and LoL+ rules for B1.
+- **Next:** A, the relay's cost (D15): load mode with probes in the Rust client, relay
+  sampling, `experiment.sh --load` with the capacity search; then the dash.js throughput and
+  LoL+ rules for B1 while A runs.
   The draft's change is on its PR branch, not pushed.
 - **Running:** nothing.
 
@@ -209,6 +211,26 @@ the next request leaves 0.5–1 s after the end, and the relay refuses one that'
 waits out the retry interval (D4). The effective gap is the relay's 1 s. A 1 s wait in SWMA would
 only save an occasional refused request (one round trip) and would hard-code the relay's setting
 in the client. Not measured: how often SWMA's second probe is refused.
+
+### D15. Relay cost (A): measure capacity, by the benchmarking norms
+
+The user's call, 2026-12-04: A follows a reference model from accepted load-test practice.
+Written into the part 2 plan ("The reference model"):
+
+- The benchmark is capacity, as in RFC 2544 (the most load forwarded with no loss, by binary
+  search, trials of at least 60 s), RFC 7502 (its SIP version: the most sessions sustained
+  without failure), draft-evens-moq-bench (MOQ relays: how many subscribers a relay supports;
+  objects lost, receive variance, bits per second) and the KITE comparison of WebRTC SFUs
+  (André et al., IPTComm 2018: load up until quality fails, client quality beside server CPU).
+- A viewer is served when it loses no object and its live p99 is within 50 ms of the one-viewer
+  trial; a trial passes when every viewer is served. The 50 ms bound is ours.
+- Probing's cost is the capacity it takes (1 − with probes / without), plus CPU and delay below
+  capacity. A1 adds `-g1` against one group a probe, since one stream per object is likely the
+  probe's main relay cost; A2 uses the final rate (≈ 1.22 Mbps for 1 → 2 Mbps).
+- The user's desktop Chrome on ubuntu is closed during A.
+- hp alone is the tester: its NIC carries 934 Mbps (iperf3; a USB 3 gigabit adapter, not
+  100 Mbps). It is calibrated against a relay on itself first, and a trial counts only under
+  80 % of its CPU and NIC.
 
 ### D14. Accept probes' live delay cost on trace D, and state it
 
@@ -500,4 +522,4 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   delay cost on D fails criterion 3. Rescored every stored run with the fixed scorer and
   corrected part 1's tables, the deck, the report and the draft. Part 1's headline: track probes are as good as FETCH,
   not much better (D13); deck and report restated. Probes' delay cost on D accepted and
-  stated (D14).
+  stated (D14). Relay cost reference model (D15); hp's NIC measured at 934 Mbps.
