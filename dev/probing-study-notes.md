@@ -67,8 +67,8 @@ As of 2026-12-04.
 - [ ] The relay's scaling with cores, a model parameter (the user, 2026-12-05): one core cost
       0.088 % of a core per 1 Mbps viewer against 0.167 % on all 12 threads, so cores add
       capacity with diminishing returns. `--relay-cpu` takes a list of physical cores;
-      `a2-core2-100k30` (CPUs 3,4) and `a2-core3-100k30` (3,4,5) are queued after the 1 Mbps
-      single-core runs, to fit C(n) = n·C1·η(n) with C1 ≈ 1,415 viewers.
+      `a2-core2-100k30` (CPUs 3,4) is running and `a2-core3-100k30` (3,4,5) queued, to fit
+      C(n) = n·C1·η(n) with C1 ≈ 1,415 viewers (see findings, "The relay on one core").
 - [ ] Model of probing's share of relay load under an ABR: draft for the user's review in
       `dev/probing-abr-load-model.md` (λ measured from `pilot6-base`; its section 8 has the
       decisions). The first notes:
@@ -437,6 +437,28 @@ the same second), every 2 s for every2 (spread out).
   A correlation, not a controlled test: the single-core run checks it with small objects.
 - The tester check flags most 400- and 500-viewer trials: hp's adapter missed 12 to 1,299
   packets, most under every2's 836 Mbps.
+
+### The relay on one core (`a2-core-*`, 2026-12-05)
+
+Cubic, no probes, the relay pinned to CPU 3 (`--relay-cpu 3`), 3 reps, capacity search.
+
+| Run              | Track                  | Packets per object | Capacity                    | Relay CPU per viewer | CPU per object delivered |
+| ---------------- | ---------------------- | -----------------: | --------------------------- | -------------------: | -----------------------: |
+| `a2-core-100k30` | 100 kbps, 30 objects/s |                  1 | 1,415 [1,370–1,550]         |    0.053 % of a core |                  17.5 µs |
+| `a2-core-1m30`   | 1 Mbps, 30 objects/s   |                  3 | ≥ 640 (the link at 1,000)   |    0.085 % of a core |                  28.3 µs |
+| `a2-core-1m10`   | 1 Mbps, 10 objects/s   |                  9 | 320–640 (the link's bursts) |    0.070 % of a core |                    70 µs |
+
+- One core costs about half the CPU per viewer of all 12 threads (0.085 % against 0.167 % for
+  1 Mbps at 500 viewers): cores add capacity with diminishing returns. 2- and 3-core runs
+  (`a2-core2-100k30`, `a2-core3-100k30`) measure how much.
+- At 100 kbps viewers run late from 75–85 % of the core: the fan-out of an object has to finish
+  before the next is due, and the bursts don't fit before the average does.
+- The relay's cost is neither per byte nor per packet alone. `1m30` and `1m10` send the same bytes
+  and packets a second, and differ by 20 %; `100k30` and `1m30` send the same objects and differ
+  by 60 %. About 11 µs per object delivered to a viewer plus 6.5 µs per packet fits all three.
+- `1m10` fails at 640 viewers with the relay at 45 %: each 12.5 KB object goes to 640 viewers
+  as an 8 MB burst, 64 ms on the 1 Gbps link, over the 50 ms delay bound. The link's
+  serialization of a fan-out burst, not the relay.
 
 ### The load test smoke run (`load-smoke`)
 
