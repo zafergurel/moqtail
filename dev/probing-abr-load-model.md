@@ -1,0 +1,231 @@
+# What probing adds to a relay's load under an ABR: a model
+
+Draft for review, 2026-12-05. Numbers come from `a2-sweep`, `a2-sweep-off` and `pilot6-base`
+(see `dev/probing-study-notes.md`). Section 7 lists what the review found, and section 8 lists the
+decisions that are yours to make.
+
+## 1. The question and the short answer
+
+A viewer whose ABR uses track probes asks the relay for extra traffic now and then: a probe
+before an up-switch, and repeated probes while it sits below a rung it can't reach. The question
+is how much of the relay's load those probes are, for a given mix of viewers.
+
+The short answer: probing's share of the relay's CPU is about 1.8 times probing's share of the
+bytes it sends, and the bytes share depends almost entirely on how often viewers probe. With the
+player's current rules:
+
+| Viewers                                          | Probe bytes / media bytes | Relay CPU share of probing |
+| ------------------------------------------------ | ------------------------: | -------------------------: |
+| At the top rung                                  |                       0 % |                        0 % |
+| Stuck below a rung, backoff at its 40 s maximum  |                     2.9 % |                      4.9 % |
+| Stuck below a rung, measured (trace D, 60–120 s) |                    6–10 % |                    10–15 % |
+| Short, eventful sessions (`pilot6-base`, all)    |                    10.9 % |                     16.4 % |
+| A mix: 70 % top, 20 % stuck, 10 % climbing       |                     1.7 % |                      2.9 % |
+
+The mix is an example, not a measurement. What a real audience looks like is the open input
+(section 8).
+
+## 2. The model
+
+For N viewers, the relay's CPU is
+
+    CPU = N × (α · M + β · P)
+
+- M: a viewer's mean media rate, in Mbit/s.
+- P: a viewer's mean probe rate, in Mbit/s, averaged over the session (probe bits / session
+  time).
+- α: the relay's CPU per Mbit of media.
+- β: the relay's CPU per Mbit of probe.
+
+Probing's share of the relay's CPU is then
+
+    share = β·P / (α·M + β·P) = k·ρ / (1 + k·ρ),   with ρ = P / M and k = β / α
+
+ρ is probing's share of the bytes, measured per viewer or per audience. k is the relay's relative
+cost of a probe byte, measured once per relay build.
+
+P splits into how often a viewer probes and how big each probe is:
+
+    P = λ · b
+
+- λ: probes a viewer gets per second.
+- b: the bits of one probe. The player asks for 1 s at `next / 0.9 − current`, so with a
+  ladder that doubles, b ≈ 1.22 × M × 1 s. A probe is about 1.2 s of the viewer's own media.
+
+So, for a doubling ladder, ρ ≈ 1.22 · λ (λ in probes per second), whatever the bitrate.
+
+## 3. The relay's constants, from A2
+
+`a2-sweep` and `a2-sweep-off` ran 50 to 500 viewers of a 1 Mbps track (Cubic, 3 reps). The CPU
+figures repeat within about 1 point of a core between reps.
+
+| Constant | Value                                                         | From                                           |
+| -------- | ------------------------------------------------------------- | ---------------------------------------------- |
+| α        | 1.64 ms of CPU per Mbit of media (0.164 % of a core per Mbps) | no probes, 500 viewers: 83.7 % of a core       |
+| β        | 2.6–3.3 ms of CPU per Mbit of probe                           | staggered, aligned and every2, 300–500 viewers |
+| k = β/α  | 1.6–2.0; the examples use 1.8                                 |                                                |
+
+Per probe, β is 3.2–4.0 ms of CPU for one `d1000-r1222223` probe (1.22 Mbit):
+
+| Run                       | Viewers | Probes started a second | CPU per probe |
+| ------------------------- | ------: | ----------------------: | ------------: |
+| staggered, default limits |     300 |                      30 |        3.3 ms |
+| staggered, default limits |     500 |                      50 |        3.2 ms |
+| aligned, limits off       |     300 |                      30 |        3.5 ms |
+| aligned, limits off       |     400 |                      40 |        3.7 ms |
+| every2, limits off        |     300 |                     150 |        3.6 ms |
+| every2, limits off        |     500 |                     250 |        4.0 ms |
+
+A probe byte costs the relay about 1.8 media bytes. The likely reasons: a probe sets up a
+subscription and its own stream per object (`g1`), and a media byte is shared by a fan-out
+that's already set up. The data can't yet tell a cost per probe from a cost per byte, because
+every A2 probe had the same size (section 7.1).
+
+## 4. How often a viewer probes (λ), from the player's rules
+
+The player (`scripts/probing/player/controller.ts`) probes in two cases:
+
+- **gate:** the ABR rule wants to go up, and a probe has to pass first.
+- **stuck:** the viewer is below the top rung, nothing changed for 10 s (`STUCK_AFTER`: no up,
+  down or stall), and the backoff is over.
+
+A failed probe grows the backoff: 5, 10, 20, then 40 s (`BACKOFF`). A pass resets it. An
+up-switch needs two passes in a row (`PASS_FRESH` 10 s), so it costs at least two probes.
+
+That gives a viewer four states:
+
+| State                            | λ                                              | ρ (doubling ladder)       |
+| -------------------------------- | ---------------------------------------------- | ------------------------- |
+| At the top rung                  | 0                                              | 0                         |
+| Climbing (startup, after a drop) | 2 or more probes per rung climbed              | 2.44 s of media per rung  |
+| Stuck, probes always fail        | 1 per about 42.5 s once the backoff is at 40 s | 1.22 / 42.5 = 2.9 %       |
+| Stuck near the next rung         | higher: a probe that passes resets the backoff | measured 6–10 % (trace D) |
+
+The "stuck near the next rung" row matters most. On trace D (a constant 3.8 Mbps), viewers stuck
+at 2 Mbps keep probing for 4 Mbps (a 2.44 Mbps probe on top of 2 Mbps media is 4.44 Mbps, over
+the link). Most probes fail, but some pass. In 3 of 5 reps a viewer went up to 4 Mbps and came
+back down, and each pass reset the backoff. Its probes came 1 to 23 s apart, not 40.
+
+### Measured: `pilot6-base` (SWMA with probes, BBR, 5 reps per trace)
+
+| Trace                       |  Session | Probes started a minute (median) | ρ (median) |
+| --------------------------- | -------: | -------------------------------: | ---------: |
+| A: 2, 5, 1.2, 2 Mbps steps  |    100 s |                              8.5 |      9.6 % |
+| B: 8, 4, 7, 2, 4 Mbps steps |    125 s |                             10.6 |     13.4 % |
+| D: 3.8 Mbps constant        |    120 s |                              6.5 |      8.9 % |
+| All 15 sessions             | 28.6 min |                              8.8 |     10.9 % |
+
+- ρ is measured from the probe objects the player received, against the media bytes.
+- 69 of the 252 probe starts (27 %) delivered no bytes, and 65 of them were followed by a new
+  start within 1.5 s: refusals, most likely "too soon after the last probe" (the relay's 1 s
+  `session_min_gap`). They cost a control round trip, not bytes. Delivered probes: 6.4 a minute.
+- pilot6 ran a player that logged one decision per tick, so a probe's outcome was overwritten
+  when the next probe started in the same tick. The current player logs all of them (ff08b858).
+- These sessions are short and start at the lowest rung, so climbing dominates. None reached
+  the top rung (8 Mbps). They are the busy end of the range, not a typical session.
+
+## 5. Peaks: probes at once
+
+The mean doesn't size the relay; the peak does. The relay holds a probe for about its 1 s
+duration.
+
+**Independent viewers.** With N viewers stuck and probing once per 42.5 s, the probes running at
+once are about Poisson with mean N / 42.5. Against the default `relay_concurrent: 64`:
+
+| Viewers stuck | Mean probes at once | P(more than 64 at once) |
+| ------------: | ------------------: | ----------------------: |
+|           500 |                11.8 |                   1e-16 |
+|         1,000 |                23.5 |                   2e-12 |
+|         2,000 |                47.1 |                   0.8 % |
+|         3,000 |                70.6 |                    76 % |
+
+**Viewers in step.** An event that hits many viewers at once (a shared bottleneck dropping, a
+stream starting, the relay itself congesting) puts them in step. The player's timers then keep
+them in step: `STUCK_AFTER` counts from the same down-switch, and the backoff steps are fixed.
+So N viewers probe in the same second, 10 s after the event. That's the `aligned` schedule, and
+A2 measured it:
+
+- Limits off, 500 viewers of 1 Mbps: the probe second needs 1.12 Gbps, the link carries 977 Mbps,
+  and 171 to 198 viewers ran late in every rep.
+- Default limits, same load: 87 % of the probes refused, every viewer served.
+
+The worst case comes when the event is the relay's own congestion: viewers drop, then probe
+together 10 s later, and add load where there's least room. The limits are what stop that
+feedback, which is the case for having them (D19).
+
+## 6. Worked example
+
+A relay serving 2,000 viewers of a ladder topping at 8 Mbps, 70 % at the top, 20 % stuck, 10 %
+climbing:
+
+- ρ = 0.2 × 2.9 % + 0.1 × 10.9 % = 1.7 % (weighting each viewer equally; viewers at the top have
+  the highest M and no probes, so weighting by bitrate makes it lower).
+- CPU share = 1.8 × 1.7 % / (1 + 1.8 × 1.7 %) = 2.9 %.
+- With stuck viewers at trace D's measured 8 % instead of 2.9 %: ρ = 2.7 %, CPU share 4.6 %.
+- Peak: 400 stuck viewers average 9.4 probes at once; 64 is not reached unless an event puts
+  them in step.
+
+## 7. Review: what's uncertain or wrong
+
+### 7.1 The model
+
+- **β mixes a per-probe and a per-byte cost.** Every A2 probe was the same size, so the two can't
+  be separated. If most of β is per probe, short probes cost almost as much as long ones and the
+  model's `P = λ·b` form understates small probes. Fix: an A2 run with `--load-probe` at 0.5 s
+  and 2 s, same schedule.
+- **α and β follow packets, not bytes.** The relay's CPU was 19 to 22 µs per packet sent in every
+  A2 run, media or probe. The single-core runs started today test it with a 100 kbps track
+  (one small packet per object): early trials show 320 viewers at 17 % of one core, against 53 %
+  for 300 viewers of 1 Mbps on all cores. If it holds, α and β should be per packet, and the
+  model needs packets per object as an input. Small objects (audio, low rungs) then cost more
+  per bit than the table says.
+- **λ for stuck viewers is not set by the backoff alone.** Near a rung, false passes reset it
+  (section 4). λ_stuck needs the pass probability, which depends on how close the capacity is to
+  `next / 0.9`. Measure it on traces with capacity at, say, 0.8, 0.9 and 1.0 × `next / 0.9`.
+- **The pilot sessions are short.** 100–125 s from the lowest rung is mostly climbing. A
+  population estimate needs long sessions (10 min or more) per state, and a realistic share of
+  viewers at the top.
+- **CPU, not bytes, is the relay's limit only when the NIC has room.** On the 1 Gbps test bed,
+  the link failed first (aligned, 500 viewers). The model should carry both: relay CPU and egress
+  bits, with peaks for each.
+
+### 7.2 The player: timers that keep viewers in step
+
+`STUCK_AFTER` (10 s) and `BACKOFF` (5, 10, 20, 40 s) are fixed. Viewers that drop together probe
+together, and keep doing so. Random jitter (for example ±25 % on each wait) would spread a
+synchronized group over a few seconds after its first probe. This is a player change, not a
+relay change, and it would cut the aligned peak the limits now absorb.
+
+### 7.3 The relay: a fixed 1 s retry
+
+When the relay refuses a probe because too many are running or the total rate is used up, it
+says retry in `session_min_gap` (1 s), whatever the load (`libs/moqtail-probe/src/limits.rs`).
+The player waits exactly that. So refused viewers retry together each second: with 500 viewers
+in step and a limit of 64, about 1,700 refusals over 8 s. A retry time spread at random over a
+window, or scaled to the queue (`waiting / relay_concurrent` × probe duration), would cost fewer
+round trips.
+
+Separately, 27 % of `pilot6-base`'s probe starts delivered nothing and were retried about 1 s
+later, most likely refused as "too soon after the last probe": the player asks for its next
+probe before the relay's 1 s gap is over. Waiting `session_min_gap` in the player would save
+those round trips.
+
+### 7.4 What the A2 load test doesn't cover
+
+A2's viewers probe on fixed schedules and never retry a refusal. The player retries. So A2's
+default-limits results understate the control-message load under refusals, and overstate how
+evenly probes spread.
+
+## 8. Decisions for you
+
+1. **The audience mix.** The share is dominated by how many viewers sit stuck below a rung. Do we
+   take it from a published source (a CDN or player study), from the study's own traces, or
+   present the share as a function of the mix (a chart over % stuck)?
+2. **Validate with a replay test?** A load schedule where each viewer replays the probe times of
+   a recorded ABR session, then predicted CPU against measured. It needs a new `--schedules`
+   value that reads probe times from player logs.
+3. **The β split and the packet question.** Add a probe-duration run to A2 (section 7.1)?
+4. **Player jitter and the relay's retry time (7.2, 7.3).** Change them now, which changes the
+   method under test, or record them as findings and leave the method as part 1 had it?
+5. **Long sessions for λ.** Use part 2's B runs (if they're long enough), or add a few 10-minute
+   sessions per trace?

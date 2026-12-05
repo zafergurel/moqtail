@@ -64,8 +64,9 @@ As of 2026-12-04.
 
 ### Part 2 work
 
-- [ ] Model of probing's share of relay load under an ABR (the user's request, 2026-12-05),
-      to confirm with the user:
+- [ ] Model of probing's share of relay load under an ABR: draft for the user's review in
+      `dev/probing-abr-load-model.md` (λ measured from `pilot6-base`; its section 8 has the
+      decisions). The first notes:
   - Relay CPU = N × (α·r + κ·λ). r is a viewer's mean media rate; λ is its probes a second;
     α ≈ 0.164 % of a core per Mbps of media; κ ≈ 3.2–4.0 ms of CPU per `d1000-r1222223`
     probe, from `a2-sweep` and `a2-sweep-off`. A probe byte costs about 1.7–1.9 media bytes.
@@ -537,3 +538,6 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   fills the 1 Gbps link and fails at 500. The relay's CPU follows packets sent.
   `--relay-cpu` built (c032359d); `a2-core-100k30`, `a2-core-1m30` and `a2-core-1m10` queued
   (one core, no probes: packets, objects or bytes). Drafted the ABR probing-share model.
+  Measured λ from `pilot6-base`: 8.8 probe starts a minute, probe bytes 10.9 % of media; 27 % of
+  starts were refusals. Near a rung, false passes reset the backoff. The model is in
+  `dev/probing-abr-load-model.md` for review.
