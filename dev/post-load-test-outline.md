@@ -138,19 +138,32 @@ Working titles:
 
 ## 12. Results
 
-- `a2-sweep` (Cubic, default limits, 50 to 500 viewers, 3 reps): every probe schedule served
-  every load. Table from the notes ("`a2-sweep`: probe cost by load"): relay CPU without probes
-  and what each schedule adds.
-- The relay costs about 0.17 % of a core per 1 Mbps viewer; 500 viewers take 84 % of one core
-  on a 12-thread host. Viewer p99 stays within 9 ms of the baseline.
-- Probes at 500 viewers: aligned +3 points, staggered +16, every2 +28. The relay's default
-  limits refuse many aligned and every2 probes, which caps their cost.
-- The relay's probe limits at work: the default 64 probes at once refused up to 87 % of
-  aligned's probes and capped what probes cost. `a2-sweep-off` shows the cost without them.
-  The point for readers: a relay that serves probes needs those limits, or a flood of probe
-  requests is a cheap DoS.
+Two sweeps, Cubic, 50 to 500 viewers, 3 reps. Present them in this order.
+
+### 12.1 What a probe costs: limits off (`a2-sweep-off`)
+
+- The relay serves every probe. Fill in from the notes: relay CPU without probes, and what
+  aligned and every2 add at each load.
+- The baseline: the relay costs about 0.17 % of a core per 1 Mbps viewer; 500 viewers take
+  84 % of one core on a 12-thread host. Viewer p99 stays within 9 ms of the baseline.
+- Expect the tester (hp) to be the limit in the largest aligned trials: 500 probes of 2 Mbps at
+  once is more than the 1 Gbps link.
+
+### 12.2 Why a relay limits probes: default limits (`a2-sweep`)
+
+- The same loads with the relay's default probe limits (64 probes at once). Every schedule
+  served every load.
+- The limits refused up to 87 % of aligned's probes and 74 % of every2's at 500 viewers. At 500
+  viewers aligned added 3 points of CPU and every2 28, against what 12.1 shows without limits.
+- Staggered (about a tenth of the viewers probing at once) stayed under the limit: no
+  refusals, +16 points at 500 viewers. A well-spread schedule loses nothing to the limits.
+- The point for readers: the limits keep the relay scaling whatever its subscribers ask for. A
+  relay that serves probes without them turns a flood of probe requests into a cheap DoS.
+
+### 12.3 Caveats
+
 - At 400 and 500 viewers the tester (hp) missed a few hundred packets at most and is flagged.
-  The relay's own limit is still to come: one core, a low-rate track.
+- The relay's own limit is still to come: one core, a low-rate track.
 
 ## 13. Open questions for discussion
 
