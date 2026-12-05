@@ -1,13 +1,14 @@
 # Post outline: the relay load test whose limit was never the relay
 
-Source: `dev/probing-study-notes.md` (D15; "The first A2 pass"; "Where the load test's delay
-comes from"; "The load test's limit after the storm"). Numbers are from there; check them again
+Source: `dev/probing-study-notes.md` (D15, D17; "The first A2 pass"; "Where the load test's
+delay comes from"; "The load test's limit after the storm"; "`a2-pass2` and the relay host's
+qdisc"; "`a2-sweep`"). Numbers are from there; check them again
 before publishing.
 
 Working titles:
 
 - "Our MOQ relay topped out at 60 viewers. The relay was at 10 % CPU."
-- "Three bugs outside the relay: debugging a MOQ relay load test"
+- "Four bugs outside the relay: debugging a MOQ relay load test"
 - "The average rate lies: fan-out bursts, a sleepy laptop and an ACPI storm"
 
 ## 1. Hook
@@ -15,7 +16,7 @@ Working titles:
 - The load test said the relay serves about 60 viewers of a 1 Mbps stream. Past that, every
   viewer's p99 rose together, to 520 ms at 80.
 - The relay used 7 to 14 % of one core, and its object processing p99 stayed under 1.3 ms.
-- So the limit was somewhere else. Finding it took two days and three wrong turns. None of the
+- So the limit was somewhere else. Finding it took three days and three wrong turns. None of the
   causes was in the relay.
 
 ## 2. What we measure and why
@@ -100,7 +101,20 @@ Working titles:
 - The run-to-run variance (807 vs 14,681 drops) comes from how often a burst happens to catch
   the CPU in C3.
 
-## 9. What changed in the harness
+## 9. Culprit 4: a forgotten queue on the relay host
+
+- With hp fixed, `a2-pass2` stopped at 390 to 400 viewers for every probe schedule. The relay
+  used under 1 % of a core per 10 viewers.
+- The relay host's NIC had a root HTB from an earlier traffic-shaping script. Its `default 0`
+  sends unclassified traffic, which is all of the relay's, to a 1,000-packet direct FIFO.
+- The arithmetic: about 3 packets per viewer per frame, sent back to back. Past about 350
+  viewers one frame's burst overflows the FIFO.
+- Taking the HTB off (the kernel default, `fq_codel` with 10,240 packets) served 420 viewers
+  with no loss, and 640 until hp's adapter dropped again.
+- The same lesson a third time: a queue sized for an average rate drops fan-out bursts.
+- The harness now takes the root HTB off for a load test and puts it back, class for class.
+
+## 10. What changed in the harness
 
 - An ACPI interrupt-rate check before each run.
 - During a load test, the tester keeps only idle states that wake within 10 µs
@@ -109,10 +123,11 @@ Working titles:
   from `ethtool -S`). The second would have caught culprit 3 on the first run.
 - RFC 2544 already says this: calibrate the tester before trusting the device under test.
 
-## 10. Takeaways
+## 11. Takeaways
 
 - Fan-out makes microbursts. A relay that sends one object to N subscribers produces line-rate
-  bursts N objects long, whatever the average rate. Size receivers, and testers, for the burst.
+  bursts N objects long, whatever the average rate. Size receivers, testers and
+  every queue between them for the burst: two of the culprits were small queues.
 - Loopback on the device under test is the cheapest control there is.
 - The relay's per-connection QUIC stats (lost packets, congestion events, cwnd) were the
   evidence that the loss was real. Expose them.
@@ -121,12 +136,19 @@ Working titles:
 - Variance is a clue: a tenfold spread on the same load means something outside the process
   under test.
 
-## 11. Results
+## 12. Results
 
-- `a2-pass2` (Cubic, default limits, probe schedules none, staggered, aligned and every2) is
-  running. Fill in the capacity per schedule, and what probes cost.
+- `a2-sweep` (Cubic, default limits, 50 to 500 viewers, 3 reps): every probe schedule served
+  every load. Table from the notes ("`a2-sweep`: probe cost by load"): relay CPU without probes
+  and what each schedule adds.
+- The relay costs about 0.17 % of a core per 1 Mbps viewer; 500 viewers take 84 % of one core
+  on a 12-thread host. Viewer p99 stays within 9 ms of the baseline.
+- Probes at 500 viewers: aligned +3 points, staggered +16, every2 +28. The relay's default
+  limits refuse many aligned and every2 probes, which caps their cost.
+- At 400 and 500 viewers the tester (hp) missed a few hundred packets at most and is flagged.
+  The relay's own limit is still to come: one core, a low-rate track.
 
-## 12. Open questions for discussion
+## 13. Open questions for discussion
 
 - Production: viewers behind bursty receive paths (USB NICs, laptops, Wi-Fi) see the same
   bursts. Should a relay pace fan-out across connections, not only within each one?

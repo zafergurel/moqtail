@@ -225,10 +225,15 @@ def summarize(results):
     cells = [json.loads(p.read_text()) for p in sorted(results.glob("*_rep*.json"))
              if re.fullmatch(r".+_rep\d+", p.stem)]
     groups = defaultdict(list)
+    # A sweep's tester-limited trials cap its "capacity" below loads it served: by-load table only
     for c in cells:
-        groups[(c["cc"], c["limits"], c["schedule"])].append(c)
+        if not c.get("sweep"):
+            groups[(c["cc"], c["limits"], c["schedule"])].append(c)
 
     print(f"# Load run {results.name}\n")
+    if not groups:
+        print_sweep(cells)
+        return
     print("Capacity: the most viewers served (no lost object, live p99 within the bound of the")
     print("baseline). Median over the repetitions, range in brackets; ≥ when no trial failed.")
     print("Cost: the share of capacity lost against no probes, same controller and limits.")

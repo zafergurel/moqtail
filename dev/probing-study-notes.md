@@ -42,8 +42,10 @@ As of 2026-12-04.
   set by the 1,000-packet direct queue of the root HTB on the relay host's NIC (see findings).
   The relay used under 1 % of a core per 10 viewers, spread over 12 threads. On the user's
   decision, a load test now takes the root HTB off for its run and puts it back (D17).
-- **A2 is a sweep, then a per-core limit (D18):** `a2-sweep` (50 to 500 viewers, four schedules,
-  3 reps) is running. Next: the relay's limit with it pinned to one core and a low-rate track.
+- **A2 is a sweep, then a per-core limit (D18):** `a2-sweep` is done: every schedule served
+  every load from 50 to 500 viewers in all 3 reps. The relay's CPU grows linearly, to 84 % of one
+  core at 500 viewers without probes; probes add 3 (aligned), 16 (staggered) and 28 (every2)
+  points there (see findings). Next: the relay's limit pinned to one core with a low-rate track.
 
 ## Open items
 
@@ -348,6 +350,35 @@ again, now with its CPU out of deep sleep: hp, not the relay, will bound A2 near
 The root HTB on the relay host's NIC also has a 7 Mbit class (1:1) for packets marked 1; it
 isn't this harness's (mark 42), and the relay's traffic doesn't use it.
 
+### `a2-sweep`: probe cost by load (2026-12-05)
+
+Cubic, default limits, 3 reps per load, root HTB off, hp's CPU out of deep sleep. Every trial
+served all its viewers. Relay CPU in % of one core (the host has 12 threads); "added" is over no
+probes at the same load; viewer p99 is the median viewer's p99 over the baseline of the same
+relay start. Medians over the reps.
+
+| Viewers | none CPU | aligned added | staggered added | every2 added | none Mbps | Viewer p99 + ms (none / every2) |
+| ------: | -------: | ------------: | --------------: | -----------: | --------: | ------------------------------: |
+|      50 |     11.4 |          +1.6 |            +2.1 |         +8.5 |        51 |                     −4.5 / −4.8 |
+|     100 |     20.1 |          +2.3 |            +3.1 |        +18.2 |       102 |                     −3.2 / −3.0 |
+|     200 |     36.5 |          +2.6 |            +7.0 |        +25.8 |       205 |                     −0.2 / +0.3 |
+|     300 |     52.8 |          +2.8 |            +9.8 |        +24.0 |       307 |                     +2.5 / +3.2 |
+|     400 |     68.4 |          +3.0 |           +12.9 |        +25.0 |       408 |                     +5.0 / +5.5 |
+|     500 |     83.5 |          +3.2 |           +16.1 |        +27.6 |       510 |                     +7.1 / +8.7 |
+
+- Without probes the relay costs about 0.17 % of a core per 1 Mbps viewer. 500 viewers use less
+  than one of its 12 threads, so the sweep doesn't reach the relay's limit.
+- The relay's default limits refuse probes: aligned from 100 viewers (11,637 refused at 500),
+  every2 from 200 (53,917 at 500); staggered had none refused. Aligned's small cost is partly
+  refusal, so it isn't a like-for-like probe cost.
+- Staggered's cost grows with load, to about 19 % more CPU at 500. every2's stays near
+  +25 points (about 33 %) from 200 viewers on, held there by refusals.
+- The tester check flagged every 500-viewer trial and most 400-viewer trials: hp's adapter
+  missed 9 to 225 packets out of millions (host CPU 13 to 24 %). No object was lost, but under the
+  rule those trials count as the tester's limit. Results at 400 and 500 viewers are indicative.
+- `load_result.py --summarize` prints only the by-load table for a sweep: the capacity table
+  dropped tester-limited trials and reported a capacity below loads that were served.
+
 ### The load test smoke run (`load-smoke`)
 
 Cubic, default limits, no probes and aligned probes, 10 and 20 viewers, 40 s trials (10 s
@@ -447,3 +478,4 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
 - 2026-12-05: `a2-pass2` done (390 to 400 viewers); the limit is the relay host's HTB direct queue.
   A load test takes the relay host's root HTB off for its run (D17).
   A2 becomes a sweep to 500 viewers and a per-core limit (D18); `a2-sweep` started.
+  `a2-sweep` done (231 min): all loads to 500 served; probe cost by load in findings.
