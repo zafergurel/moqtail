@@ -82,8 +82,9 @@ def read_samples(path):
             # Linux also counts frames of protocols it doesn't handle as receive drops
             "rx_drops": b["rx_dropped"] - a["rx_dropped"],
             "tx_drops": b["tx_dropped"] - a["tx_dropped"],
-            # The NIC had no buffer for them: on the client host, the tester collected them too late
-            "nic_rx_missed": b.get("nic_rx_missed", 0) - a.get("nic_rx_missed", 0),
+            # The NIC had no buffer for them: on the client host, the tester collected them too late.
+            # r8152 keeps the count in 16 bits, so a drop in it is a wrap.
+            "nic_rx_missed": (b.get("nic_rx_missed", 0) - a.get("nic_rx_missed", 0)) % 65536,
             # A full socket buffer drops the packet: on the client host, the tester fell behind
             "udp_rcvbuf_errors": b.get("udp_rcvbuf_errors", 0) - a.get("udp_rcvbuf_errors", 0),
             "udp_sndbuf_errors": b.get("udp_sndbuf_errors", 0) - a.get("udp_sndbuf_errors", 0),
@@ -323,11 +324,12 @@ def self_test():
     columns = "t_us,proc_utime,proc_stime,rss_kb,threads,cpu_total,cpu_idle,cpu_softirq,rx_bytes,rx_packets," \
               "rx_dropped,tx_bytes,tx_packets,tx_dropped,nic_rx_missed,udp_rcvbuf_errors,udp_sndbuf_errors"
     with tempfile.TemporaryDirectory() as tmp:
-        for missed, limited in ((0, False), (3, True)):
-            path = Path(tmp, f"{missed}.csv")
-            path.write_text(f"# clk_tck=100 cpus=8\n{columns}\n0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0\n"
-                            f"1000000,0,0,0,1,800,700,0,0,0,0,0,0,0,{missed},0,0\n")
+        for before, after, limited in ((0, 0, False), (0, 3, True), (65534, 1, True)):
+            path = Path(tmp, f"{after}.csv")
+            path.write_text(f"# clk_tck=100 cpus=8\n{columns}\n0,0,0,0,1,0,0,0,0,0,0,0,0,0,{before},0,0\n"
+                            f"1000000,0,0,0,1,800,700,0,0,0,0,0,0,0,{after},0,0\n")
             assert score_trial(report, read_samples(path), [], 2, 30_000, 50, 934)["tester_limited"] is limited
+        assert read_samples(path)[0]["nic_rx_missed"] == 3
 
     trials = [{"n": 10, "pass": True, "tester_limited": False}, {"n": 20, "pass": False, "tester_limited": False},
               {"n": 15, "pass": True, "tester_limited": False}, {"n": 18, "pass": False, "tester_limited": False}]

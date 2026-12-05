@@ -67,8 +67,12 @@ As of 2026-12-04.
 - [ ] The relay's scaling with cores, a model parameter (the user, 2026-12-05): one core cost
       0.088 % of a core per 1 Mbps viewer against 0.167 % on all 12 threads, so cores add
       capacity with diminishing returns. `--relay-cpu` takes a list of physical cores;
-      `a2-core2-100k30` (CPUs 3,4) is running and `a2-core3-100k30` (3,4,5) queued, to fit
-      C(n) = n·C1·η(n) with C1 ≈ 1,415 viewers (see findings, "The relay on one core").
+      Done: each added core costs about 7 % more CPU per viewer (1.08 at 2 cores, 1.14 at 3;
+      model section 3.2). Viewer capacity past one core is hp's limit, not the relay's: hp
+      missed packets in 5 of 7 trials at 1,280 viewers or more. Needs a second tester host.
+- [ ] A capacity search ends on one viewer that fails to connect: `a2-core2-100k30` rep 1
+      stopped at 155 viewers (1 of 160, the relay at 11 %). Decide whether a lone
+      `ConnectFailed` should fail a trial.
 - [ ] Model of probing's share of relay load under an ABR: draft for the user's review in
       `dev/probing-abr-load-model.md` (λ measured from `pilot6-base`; its section 8 has the
       decisions). The first notes:
@@ -571,6 +575,9 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   `a2-core-100k30` failed at 1,280 viewers with 265 viewers unable to connect, the relay at 53 % of
   its core: hp's client had a soft limit of 1,024 open files. A load test now raises it to
   65,536; the three single-core runs restarted.
+  Single-core runs done: about 11 µs per object delivered plus 6.5 µs per packet. 2- and 3-core
+  runs: +7 % CPU per viewer per added core; capacity past one core limited by hp. r8152's
+  `rx_missed` is 16 bits and wraps: `load_result.py` now takes deltas modulo 65,536.
   The model now covers jitter (section 5.1, `scripts/probing/analysis/probe_peaks.py`): ±25 %
   on the player's waits breaks a group in step up within two minutes; a spread retry on the
   relay cuts refusals 3.6 to 13 times.

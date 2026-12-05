@@ -1,6 +1,6 @@
 # What probing adds to a relay's load under an ABR: a model
 
-Draft for review, 2026-12-05; jitter added (section 5.1). Numbers come from `a2-sweep`, `a2-sweep-off` and `pilot6-base`
+Draft for review, 2026-12-05; jitter added (section 5.1), cost per object and cores (3.1, 3.2). Numbers come from `a2-sweep`, `a2-sweep-off` and `pilot6-base`
 (see `dev/probing-study-notes.md`). Section 7 lists what the review found, and section 8 lists the
 decisions that are yours to make.
 
@@ -80,6 +80,57 @@ A probe byte costs the relay about 1.8 media bytes. The likely reasons: a probe 
 subscription and its own stream per object (`g1`), and a media byte is shared by a fan-out
 that's already set up. The data can't yet tell a cost per probe from a cost per byte, because
 every A2 probe had the same size (section 7.1).
+
+### 3.1 Cost per object and per packet, on one core
+
+The `a2-core-*` runs pinned the relay to one core (`--relay-cpu 3`), no probes, 3 reps:
+
+| Track                  | Packets per object | Relay CPU per viewer | CPU per object delivered | One core serves             |
+| ---------------------- | -----------------: | -------------------: | -----------------------: | --------------------------- |
+| 100 kbps, 30 objects/s |                  1 |    0.053 % of a core |                  17.5 µs | 1,415 viewers [1,370–1,550] |
+| 1 Mbps, 30 objects/s   |                  3 |              0.085 % |                  28.3 µs | ≥ 640 (the link at 1,000)   |
+| 1 Mbps, 10 objects/s   |                  9 |              0.070 % |                    70 µs | 320–640 (the link's bursts) |
+
+The two 1 Mbps tracks send the same bytes and packets a second and differ by 20 %; the two
+30-object tracks send the same objects and differ by 60 %. So the cost is neither per byte nor
+per packet alone. A fit to all three:
+
+    CPU per viewer-second = objects/s × (11 µs + 6.5 µs × packets per object)
+
+The model's α·M and β·P become the same form with the media's and the probe's objects and
+packets. For media at 30 objects a second it changes little; it matters for probes, whose
+objects (`g1`, one per stream) and packets differ from the media's, and is the likely reason a
+probe byte costs about 1.8 media bytes. Section 7.1 has the probe-duration run that would fit
+β the same way.
+
+On one core, viewers run late from 75–85 % CPU, not 100 %: each object has to reach every
+viewer before the next is due, and the burst doesn't fit before the average does.
+
+### 3.2 Cores: diminishing returns
+
+Relay CPU per viewer of 100 kbps with the relay pinned to 1, 2 and 3 physical cores
+(`a2-core-100k30`, `a2-core2-100k30`, `a2-core3-100k30`):
+
+|                                    Cores |   640 viewers | 1,280 viewers | Against 1 core |
+| ---------------------------------------: | ------------: | ------------: | -------------: |
+|                                        1 | 0.053–0.055 % | 0.051–0.052 % |              1 |
+|                                        2 | 0.056–0.058 % | 0.056–0.057 % |           1.08 |
+|                                        3 | 0.059–0.061 % |       0.059 % |           1.14 |
+| 6 cores, 12 threads (1 Mbps, `a2-sweep`) |               |               |           1.96 |
+
+Each core added costs about 7 % more CPU per viewer, a contention term:
+
+    CPU per viewer on n cores = CPU on 1 core × (1 + σ·(n − 1)),   σ ≈ 0.07
+
+At 12 threads that predicts 1.77 against the 1.96 measured (6 cores with hyperthreads, a
+different track): roughly right. CPU capacity then grows as n / (1 + σ·(n − 1)): 1.87 cores' worth at 2 cores, 2.6 at 3, and at 12 threads 6.8 (6.1 with the measured 1.96).
+
+Viewer capacity on more than one core isn't measured yet: hp, the tester, missed packets in 5 of the 7 trials
+at 1,280 viewers or more on 2 and 3 cores (about 38,000 packets a second and up), and in one at
+640, before the relay's limit. 2
+cores served 2,560 viewers at 70 % per core with every viewer served, more than twice one core's
+1,415. More cores share each object's fan-out, so the deadline that limits one core at 75–85 %
+loosens. Measuring it needs a second tester host.
 
 ## 4. How often a viewer probes (λ), from the player's rules
 
@@ -227,12 +278,10 @@ climbing:
   be separated. If most of β is per probe, short probes cost almost as much as long ones and the
   model's `P = λ·b` form understates small probes. Fix: an A2 run with `--load-probe` at 0.5 s
   and 2 s, same schedule.
-- **α and β follow packets, not bytes.** The relay's CPU was 19 to 22 µs per packet sent in every
-  A2 run, media or probe. The single-core runs started today test it with a 100 kbps track
-  (one small packet per object): early trials show 320 viewers at 17 % of one core, against 53 %
-  for 300 viewers of 1 Mbps on all cores. If it holds, α and β should be per packet, and the
-  model needs packets per object as an input. Small objects (audio, low rungs) then cost more
-  per bit than the table says.
+- **α and β are per object and per packet, not per byte** (section 3.1): about 11 µs per object
+  delivered and 6.5 µs per packet, on one core. Small objects (audio, low rungs) cost more per
+  bit than α says. The constants in section 3 are from all 12 threads, about twice one core's
+  CPU per viewer (section 3.2); their ratio k holds, their absolute values don't for one core.
 - **λ for stuck viewers is not set by the backoff alone.** Near a rung, false passes reset it
   (section 4). λ_stuck needs the pass probability, which depends on how close the capacity is to
   `next / 0.9`. Measure it on traces with capacity at, say, 0.8, 0.9 and 1.0 × `next / 0.9`.
