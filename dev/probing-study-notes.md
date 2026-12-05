@@ -46,7 +46,10 @@ As of 2026-12-04.
   every load from 50 to 500 viewers in all 3 reps. The relay's CPU grows linearly, to 84 % of one
   core at 500 viewers without probes; probes add 3 (aligned), 16 (staggered) and 28 (every2)
   points there, but the default limits refused most aligned and every2 probes (see findings).
-  Next: the same sweep with `--limits off`, then the relay's limit pinned to one core.
+  On the user's decision, both sweeps stay in the results (D19): limits off for what a probe
+  costs, default limits for how the relay's probe limits keep it scaling and bound what a flood of
+  probe requests (a DoS) can take. `a2-sweep-off` (none, aligned and every2, limits off, 3 reps)
+  is running. Then the relay's limit pinned to one core.
 
 ## Open items
 
@@ -481,3 +484,4 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   A load test takes the relay host's root HTB off for its run (D17).
   A2 becomes a sweep to 500 viewers and a per-core limit (D18); `a2-sweep` started.
   `a2-sweep` done (231 min): all loads to 500 served; probe cost by load in findings.
+  The default limits refused up to 87 % of aligned's probes; `a2-sweep-off` started (D19).

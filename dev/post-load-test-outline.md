@@ -145,6 +145,10 @@ Working titles:
   on a 12-thread host. Viewer p99 stays within 9 ms of the baseline.
 - Probes at 500 viewers: aligned +3 points, staggered +16, every2 +28. The relay's default
   limits refuse many aligned and every2 probes, which caps their cost.
+- The relay's probe limits at work: the default 64 probes at once refused up to 87 % of
+  aligned's probes and capped what probes cost. `a2-sweep-off` shows the cost without them.
+  The point for readers: a relay that serves probes needs those limits, or a flood of probe
+  requests is a cheap DoS.
 - At 400 and 500 viewers the tester (hp) missed a few hundred packets at most and is flagged.
   The relay's own limit is still to come: one core, a low-rate track.
 
