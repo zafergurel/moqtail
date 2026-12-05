@@ -48,8 +48,9 @@ As of 2026-12-04.
   points there, but the default limits refused most aligned and every2 probes (see findings).
   On the user's decision, both sweeps stay in the results (D19): limits off for what a probe
   costs, default limits for how the relay's probe limits keep it scaling and bound what a flood of
-  probe requests (a DoS) can take. `a2-sweep-off` (none, aligned and every2, limits off, 3 reps)
-  is running. Then the relay's limit pinned to one core.
+  probe requests (a DoS) can take. `a2-sweep-off` is done: without limits, every2 doubles the relay's
+  CPU at 500 viewers (+100 points), and aligned fills the 1 Gbps link and fails at 500 (see
+  findings). Next: the relay's limit pinned to one core, with a small-object track.
 
 ## Open items
 
@@ -384,6 +385,36 @@ relay start. Medians over the reps.
 - `load_result.py --summarize` prints only the by-load table for a sweep: the capacity table
   dropped tester-limited trials and reported a capacity below loads that were served.
 
+### `a2-sweep-off`: probe cost without the relay's limits (2026-12-05)
+
+The same sweep with `--limits off` (`relay_concurrent: 10000`, `relay_total_rate` 100 Gbps): no
+probe refused. Medians over 3 reps; CPU in % of one core; Mbps is the relay's mean send rate.
+The load probe is `d1000-r1222223-g1`: 1.22 Mbps for 1 s, every 10 s for aligned (all viewers in
+the same second), every 2 s for every2 (spread out).
+
+| Viewers | none CPU | aligned added | every2 added | none Mbps | aligned Mbps | every2 Mbps | Served      |
+| ------: | -------: | ------------: | -----------: | --------: | -----------: | ----------: | :---------- |
+|      50 |     11.4 |          +1.6 |         +8.6 |        51 |           56 |          81 | all         |
+|     100 |     20.2 |          +3.1 |        +18.3 |       102 |          114 |         164 | all         |
+|     200 |     36.5 |          +6.6 |        +38.7 |       204 |          228 |         332 | all         |
+|     300 |     52.9 |         +10.6 |        +53.5 |       307 |          342 |         500 | all         |
+|     400 |     68.8 |         +14.8 |        +75.0 |       408 |          456 |         668 | all         |
+|     500 |     83.7 |         +17.3 |       +100.1 |       511 |          570 |         836 | aligned 0/3 |
+
+- No probes: within a point of `a2-sweep`, so the two sweeps compare directly.
+- every2 without limits doubles the relay's CPU at 500 viewers (+100 points, 1.84 cores); with
+  the default limits it added 28 points, 74 % of its probes refused. All viewers were served
+  either way: the relay host has 12 threads.
+- aligned at 500 fails every rep (171 to 198 viewers late). In the probe second the relay needs
+  the stream plus 500 × 1.22 Mbps, 1.12 Gbps: it sends 977 Mbps, the link's limit, for that
+  second, and the stream objects queue behind the probes. At 400 viewers it needs 897 Mbps and
+  fits (901 measured). The default limits held the same load at 518 Mbps and served everyone.
+- The relay's CPU follows packets, not bytes: 19 to 22 µs per packet sent across none and
+  aligned at 100 to 500 viewers, though probe packets are smaller (1,351 against 1,443 bytes).
+  A correlation, not a controlled test: the single-core run checks it with small objects.
+- The tester check flags most 400- and 500-viewer trials: hp's adapter missed 12 to 1,299
+  packets, most under every2's 836 Mbps.
+
 ### The load test smoke run (`load-smoke`)
 
 Cubic, default limits, no probes and aligned probes, 10 and 20 viewers, 40 s trials (10 s
@@ -485,3 +516,5 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   A2 becomes a sweep to 500 viewers and a per-core limit (D18); `a2-sweep` started.
   `a2-sweep` done (231 min): all loads to 500 served; probe cost by load in findings.
   The default limits refused up to 87 % of aligned's probes; `a2-sweep-off` started (D19).
+  `a2-sweep-off` done (174 min): every2 doubles the relay's CPU at 500 without limits; aligned
+  fills the 1 Gbps link and fails at 500. The relay's CPU follows packets sent.

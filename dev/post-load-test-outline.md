@@ -142,19 +142,23 @@ Two sweeps, Cubic, 50 to 500 viewers, 3 reps. Present them in this order.
 
 ### 12.1 What a probe costs: limits off (`a2-sweep-off`)
 
-- The relay serves every probe. Fill in from the notes: relay CPU without probes, and what
-  aligned and every2 add at each load.
+- The relay serves every probe. Table from the notes ("`a2-sweep-off`"): relay CPU without
+  probes, and what aligned and every2 add at each load.
 - The baseline: the relay costs about 0.17 % of a core per 1 Mbps viewer; 500 viewers take
-  84 % of one core on a 12-thread host. Viewer p99 stays within 9 ms of the baseline.
-- Expect the tester (hp) to be the limit in the largest aligned trials: 500 probes of 2 Mbps at
-  once is more than the 1 Gbps link.
+  84 % of one core on a 12-thread host.
+- every2 (each viewer probes every 2 s) doubles the relay's CPU at 500 viewers: +100 points.
+- aligned (every viewer probes in the same second) fills the link: at 500 viewers the probe
+  second needs 1.12 Gbps, the relay sends 977 Mbps, and 171 to 198 viewers run late in every
+  rep. The mean rate is only 570 Mbps: another burst the average hides.
+- The relay's CPU follows packets, not bytes: about 20 µs per packet sent.
 
 ### 12.2 Why a relay limits probes: default limits (`a2-sweep`)
 
 - The same loads with the relay's default probe limits (64 probes at once). Every schedule
   served every load.
 - The limits refused up to 87 % of aligned's probes and 74 % of every2's at 500 viewers. At 500
-  viewers aligned added 3 points of CPU and every2 28, against what 12.1 shows without limits.
+  viewers aligned added 3 points of CPU and every2 28, against 17 and 100 without limits.
+  aligned served all 500 viewers, against none of the 3 reps without limits.
 - Staggered (about a tenth of the viewers probing at once) stayed under the limit: no
   refusals, +16 points at 500 viewers. A well-spread schedule loses nothing to the limits.
 - The point for readers: the limits keep the relay scaling whatever its subscribers ask for. A
