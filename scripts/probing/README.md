@@ -93,8 +93,8 @@ A cell is one capacity search: trials of `--trial-s` seconds, doubling the viewe
 (`--sessions`), playing the `live` track (`--live` bit/s in `--fps` objects a second, 1 Mbps
 in 30 by default); all but `--controls` of them probe with `--load-probe` on each of
 `--schedules`. With `--sweep <list>`, a cell runs each of those viewer counts instead of a
-search, and the summary adds a table of the relay's cost by load. `--relay-cpu <n>` pins the
-relay to one CPU of the relay host, for its limit per core; the publisher keeps off that core.
+search, and the summary adds a table of the relay's cost by load. `--relay-cpu <list>` pins the relay to those CPUs of the relay host, for its capacity per core and
+how it scales with cores; the publisher keeps off those cores and their sibling threads.
 
 ```bash
 scripts/expctl/expctl start --name a2-cubic -- --load --cc cubic --reps 3 --limits default,c8,off

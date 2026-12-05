@@ -79,8 +79,9 @@
 #   --precision <pct>   The search stops when the bracket is this close (default 5)
 #   --delay-bound <ms>  A viewer's live p99 may exceed the baseline's by this (default 50)
 #   --nic-mbps <n>      What this host's NIC carries, for the tester's limit (default 934)
-#   --relay-cpu <n>     Pin the relay to this CPU of the relay host, for its limit per
-#                       core; the publisher keeps off that core and its sibling thread
+#   --relay-cpu <list>  Pin the relay to these CPUs of the relay host (e.g. 3 or 3,4,5),
+#                       for its capacity per core; the publisher keeps off those cores and
+#                       their sibling threads
 #   --build             Build the binaries on both hosts first
 #   --output <dir>      Results directory (default results/probing_<time>)
 #   --resume            Continue an existing --output directory
@@ -183,7 +184,7 @@ if $LOAD; then
   ulimit -n 65536 2>/dev/null || die "a load test needs 65536 open files; ulimit -Hn is $(ulimit -Hn)"
 fi
 [ -n "$PROBES" ] || die "--probes is required"
-[[ "$RELAY_CPU" =~ ^[0-9]*$ ]] || die "--relay-cpu is a CPU number"
+[[ "$RELAY_CPU" =~ ^([0-9]+(,[0-9]+)*)?$ ]] || die "--relay-cpu is a list of CPU numbers"
 [[ "$CROSS" =~ ^(none|tcp|quic-bbr3)$ ]] || die "--cross is none, tcp or quic-bbr3"
 for name in ${PROBES//,/ }; do
   [[ "$name" =~ ^[a-z0-9-]+$ ]] || die "probe name '$name' is not a track name this script handles"
@@ -311,7 +312,7 @@ YAML
   sleep 2
   relay "kill -0 \$(cat $REMOTE_DIR/relay.pid)" || die "the relay did not start: $(relay "tail -5 $REMOTE_DIR/relay.log")"
   if [ -n "$RELAY_CPU" ]; then
-    log "The relay runs on CPU $RELAY_CPU: $(relay "taskset -cp \$(cat $REMOTE_DIR/relay.pid) | sed 's/.*: //'; \
+    log "The relay runs on CPUs $RELAY_CPU: $(relay "taskset -cp \$(cat $REMOTE_DIR/relay.pid) | sed 's/.*: //'; \
       ls /proc/\$(cat $REMOTE_DIR/relay.pid)/task | wc -l") (CPUs, threads)"
   fi
   CURRENT_CC=$cc
@@ -335,8 +336,11 @@ start_publisher() {
   local interval=$(( 1000 / FPS ))
   local pin=""
   if [ -n "$RELAY_CPU" ]; then
-    pin="taskset -c $(relay "siblings=\$(cat /sys/devices/system/cpu/cpu$RELAY_CPU/topology/thread_siblings_list); \
-      for c in \$(seq 0 \$((\$(nproc --all) - 1))); do [[ \",\$siblings,\" == *\",\$c,\"* ]] || echo \$c; done | paste -sd,")"
+    # shortcut: reads thread_siblings_list as a comma list, as on the relay host; a host that
+    # writes ranges (0-1) would need them expanded
+    pin="taskset -c $(relay "siblings=; for r in ${RELAY_CPU//,/ }; do \
+      siblings=\$siblings,\$(cat /sys/devices/system/cpu/cpu\$r/topology/thread_siblings_list); done; \
+      for c in \$(seq 0 \$((\$(nproc --all) - 1))); do [[ \"\$siblings,\" == *\",\$c,\"* ]] || echo \$c; done | paste -sd,")"
   fi
   local tracks
   if [ -n "$TRACES" ]; then
@@ -957,7 +961,7 @@ json.dump({
     "viewers_max": $VIEWERS_MAX, "trial_s": $TRIAL_S, "measure_from_s": $MEASURE_FROM,
     "precision_pct": $PRECISION, "delay_bound_ms": $DELAY_BOUND, "nic_mbps": $NIC_MBPS,
   } if "$LOAD" == "true" else None,
-  "relay_cpu": int("$RELAY_CPU") if "$RELAY_CPU" else None,
+  "relay_cpus": [int(c) for c in "$RELAY_CPU".split(",")] if "$RELAY_CPU" else None,
 }, open(sys.argv[1], "w"), indent=2)
 PYEOF
 }
