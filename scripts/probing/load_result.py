@@ -270,6 +270,14 @@ def by_load(cells):
     return rows
 
 
+def refused_share(trials):
+    """The share of the trials' probes the relay refused, in %: '-' when none ran."""
+    probes = sum(t.get("probes", 0) for t in trials)
+    if not probes:
+        return "-"
+    return f"{100 * sum(t.get('probes_refused', 0) for t in trials) / probes:.0f}"
+
+
 def print_sweep(cells):
     rows = by_load(cells)
     cpu = {key: statistics.median(t["relay"]["proc_cpu_mean"] for t in trials if t.get("relay"))
@@ -280,7 +288,7 @@ def print_sweep(cells):
     # Live delay is measured across the hosts' clocks, whose offset moves between relay starts
     print("Viewer p99: the median viewer's live p99 over the baseline of the same relay start.\n")
     print("| cc | limits | schedule | viewers | reps | served | relay CPU % | added | relay Mbps | viewer p99 + ms "
-          "| refused | tester limited |")
+          "| refused % | tester limited |")
     print("|" + "---|" * 12)
     for key, trials in sorted(rows.items(), key=lambda kv: (kv[0][:2], kv[0][2] != "none", kv[0][2], kv[0][3])):
         relay = [t["relay"] for t in trials if t.get("relay")]
@@ -296,7 +304,7 @@ def print_sweep(cells):
         mbps = statistics.median(r["tx_mbps_mean"] for r in relay)
         print(f"| {' | '.join(key[:3])} | {key[3]} | {len(trials)} | {sum(t['pass'] for t in trials)}/{len(trials)} "
               f"| {cpu[key]:.1f} | {added} | {mbps:.0f} | {statistics.median(p99) / 1000:+.1f} "
-              f"| {sum(t.get('probes_refused', 0) for t in trials)} | {sum(t['tester_limited'] for t in trials)} |")
+              f"| {refused_share(trials)} | {sum(t['tester_limited'] for t in trials)} |")
 
 
 def self_test():
@@ -335,6 +343,8 @@ def self_test():
              {"cc": "cubic", "limits": "default", "schedule": "every2", "trials": [sweep_trial(100, 14.0)]}]
     rows = by_load(cells)
     assert [t["relay"]["proc_cpu_mean"] for t in rows[("cubic", "default", "every2", 100)]] == [14.0]
+    assert refused_share([{"probes": 100, "probes_refused": 87}, {"probes": 100, "probes_refused": 0}]) == "44"
+    assert refused_share([{"probes": 0}]) == "-"
 
 
 if __name__ == "__main__":

@@ -45,7 +45,8 @@ As of 2026-12-04.
 - **A2 is a sweep, then a per-core limit (D18):** `a2-sweep` is done: every schedule served
   every load from 50 to 500 viewers in all 3 reps. The relay's CPU grows linearly, to 84 % of one
   core at 500 viewers without probes; probes add 3 (aligned), 16 (staggered) and 28 (every2)
-  points there (see findings). Next: the relay's limit pinned to one core with a low-rate track.
+  points there, but the default limits refused most aligned and every2 probes (see findings).
+  Next: the same sweep with `--limits off`, then the relay's limit pinned to one core.
 
 ## Open items
 
@@ -368,11 +369,12 @@ relay start. Medians over the reps.
 
 - Without probes the relay costs about 0.17 % of a core per 1 Mbps viewer. 500 viewers use less
   than one of its 12 threads, so the sweep doesn't reach the relay's limit.
-- The relay's default limits refuse probes: aligned from 100 viewers (11,637 refused at 500),
-  every2 from 200 (53,917 at 500); staggered had none refused. Aligned's small cost is partly
-  refusal, so it isn't a like-for-like probe cost.
-- Staggered's cost grows with load, to about 19 % more CPU at 500. every2's stays near
-  +25 points (about 33 %) from 200 viewers on, held there by refusals.
+- The relay's default `relay_concurrent: 64` refuses probes past 64 at once. Aligned starts all
+  probes together: 33 % refused at 100 viewers, 87 % at 500. every2 runs about n/2 at once: 35 %
+  refused at 200, 74 % at 500. Staggered (about n/10 at once) had none refused. So aligned's
+  and every2's columns measure the limit at work, not what their probes cost.
+- Staggered's cost is like-for-like and grows with load, to about 19 % more CPU at 500.
+- The CPU figures repeat closely: the reps of a cell differ by under 1.2 points.
 - The tester check flagged every 500-viewer trial and most 400-viewer trials: hp's adapter
   missed 9 to 225 packets out of millions (host CPU 13 to 24 %). No object was lost, but under the
   rule those trials count as the tester's limit. Results at 400 and 500 viewers are indicative.
