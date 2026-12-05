@@ -64,6 +64,10 @@ As of 2026-12-04.
 
 ### Part 2 work
 
+- [ ] The relay's scaling with cores, a model parameter (the user, 2026-12-05): one core cost
+      0.088 % of a core per 1 Mbps viewer against 0.167 % on all 12 threads, so cores add
+      capacity with diminishing returns. Proposed: `--relay-cpu` taking a list of physical
+      cores, capacity at 1, 2 and 3 cores with the 100 kbps track, fit C(n) = n·C1·η(n).
 - [ ] Model of probing's share of relay load under an ABR: draft for the user's review in
       `dev/probing-abr-load-model.md` (λ measured from `pilot6-base`; its section 8 has the
       decisions). The first notes:
