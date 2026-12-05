@@ -178,6 +178,9 @@ if $LOAD; then
     || die "--schedules are none, staggered, aligned or every2"
   [[ "$LIMITS" =~ ^(default|c8|off)(,(default|c8|off))*$ ]] || die "--limits are default, c8 or off"
   PROBES="$LOAD_PROBE"
+  # Every viewer is a UDP socket of the one client process; the usual soft limit of 1024
+  # files would turn the tester's limit into failed connections.
+  ulimit -n 65536 2>/dev/null || die "a load test needs 65536 open files; ulimit -Hn is $(ulimit -Hn)"
 fi
 [ -n "$PROBES" ] || die "--probes is required"
 [[ "$RELAY_CPU" =~ ^[0-9]*$ ]] || die "--relay-cpu is a CPU number"

@@ -541,3 +541,6 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   Measured λ from `pilot6-base`: 8.8 probe starts a minute, probe bytes 10.9 % of media; 27 % of
   starts were refusals. Near a rung, false passes reset the backoff. The model is in
   `dev/probing-abr-load-model.md` for review.
+  `a2-core-100k30` failed at 1,280 viewers with 265 viewers unable to connect, the relay at 53 % of
+  its core: hp's client had a soft limit of 1,024 open files. A load test now raises it to
+  65,536; the three single-core runs restarted.
