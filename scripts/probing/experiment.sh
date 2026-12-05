@@ -79,6 +79,8 @@
 #   --precision <pct>   The search stops when the bracket is this close (default 5)
 #   --delay-bound <ms>  A viewer's live p99 may exceed the baseline's by this (default 50)
 #   --nic-mbps <n>      What this host's NIC carries, for the tester's limit (default 934)
+#   --relay-cpu <n>     Pin the relay to this CPU of the relay host, for its limit per
+#                       core; the publisher keeps off that core and its sibling thread
 #   --build             Build the binaries on both hosts first
 #   --output <dir>      Results directory (default results/probing_<time>)
 #   --resume            Continue an existing --output directory
@@ -103,7 +105,7 @@ TRACES=""; TRACE_REFERENCE=""; METHODS="none,paced"; LADDER="500000,1000000,2000
 VIDEO=""
 LOAD=false; SCHEDULES="none,staggered,aligned,every2"; LIMITS="default"; LOAD_PROBE="d1000-r1222223-g1"
 SWEEP=; PROBE_EVERY=10; CONTROLS=5; VIEWERS_START=10; VIEWERS_MAX=700; TRIAL_S=120; MEASURE_FROM=20; PRECISION=5
-DELAY_BOUND=50; NIC_MBPS=934
+DELAY_BOUND=50; NIC_MBPS=934; RELAY_CPU=
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -140,6 +142,7 @@ while [ $# -gt 0 ]; do
     --precision) PRECISION="$2"; shift 2 ;;
     --delay-bound) DELAY_BOUND="$2"; shift 2 ;;
     --nic-mbps) NIC_MBPS="$2"; shift 2 ;;
+    --relay-cpu) RELAY_CPU="$2"; shift 2 ;;
     --build) BUILD=true; shift ;;
     --output) OUTPUT_DIR="$2"; shift 2 ;;
     --resume) RESUME=true; shift ;;
@@ -177,6 +180,7 @@ if $LOAD; then
   PROBES="$LOAD_PROBE"
 fi
 [ -n "$PROBES" ] || die "--probes is required"
+[[ "$RELAY_CPU" =~ ^[0-9]*$ ]] || die "--relay-cpu is a CPU number"
 [[ "$CROSS" =~ ^(none|tcp|quic-bbr3)$ ]] || die "--cross is none, tcp or quic-bbr3"
 for name in ${PROBES//,/ }; do
   [[ "$name" =~ ^[a-z0-9-]+$ ]] || die "probe name '$name' is not a track name this script handles"
@@ -294,10 +298,19 @@ $RELAY_API_YAML
 YAML
   # `;`, not `&&`: `a && b &` would background a subshell that keeps SSH waiting,
   # and $! would name the subshell instead of the relay.
-  relay "cd $RELAY_PROJECT; nohup target/release/relay --config $REMOTE_DIR/relay-$cc.yaml \
+  # tokio sizes its worker pool from the CPU affinity, so a pinned relay runs one worker.
+  local pin=""
+  if [ -n "$RELAY_CPU" ]; then
+    pin="taskset -c $RELAY_CPU"
+  fi
+  relay "cd $RELAY_PROJECT; nohup $pin target/release/relay --config $REMOTE_DIR/relay-$cc.yaml \
     > $REMOTE_DIR/relay.log 2>&1 < /dev/null & echo \$! > $REMOTE_DIR/relay.pid"
   sleep 2
   relay "kill -0 \$(cat $REMOTE_DIR/relay.pid)" || die "the relay did not start: $(relay "tail -5 $REMOTE_DIR/relay.log")"
+  if [ -n "$RELAY_CPU" ]; then
+    log "The relay runs on CPU $RELAY_CPU: $(relay "taskset -cp \$(cat $REMOTE_DIR/relay.pid) | sed 's/.*: //'; \
+      ls /proc/\$(cat $REMOTE_DIR/relay.pid)/task | wc -l") (CPUs, threads)"
+  fi
   CURRENT_CC=$cc
   start_publisher
 }
@@ -317,6 +330,11 @@ start_publisher() {
   fi
 
   local interval=$(( 1000 / FPS ))
+  local pin=""
+  if [ -n "$RELAY_CPU" ]; then
+    pin="taskset -c $(relay "siblings=\$(cat /sys/devices/system/cpu/cpu$RELAY_CPU/topology/thread_siblings_list); \
+      for c in \$(seq 0 \$((\$(nproc --all) - 1))); do [[ \",\$siblings,\" == *\",\$c,\"* ]] || echo \$c; done | paste -sd,")"
+  fi
   local tracks
   if [ -n "$TRACES" ]; then
     tracks=${LADDER//,/ }
@@ -332,7 +350,7 @@ start_publisher() {
     # A constant bitrate: --interval ms between objects of payload bytes.
     local payload=$(( bitrate * interval / 8000 ))
     log "Starting the publisher of $name: ${bitrate} bit/s, $payload bytes every ${interval} ms"
-    relay "cd $RELAY_PROJECT; nohup target/release/client --server moqt://127.0.0.1:$PORT \
+    relay "cd $RELAY_PROJECT; nohup $pin target/release/client --server moqt://127.0.0.1:$PORT \
       --no-cert-validation --command publish --namespace $NAMESPACE --track-name $name \
       --payload-size $payload --interval $interval --objects-per-group $FPS \
       --group-count 1000000 --timestamp > $REMOTE_DIR/publisher-$name.log 2>&1 < /dev/null & \
@@ -936,6 +954,7 @@ json.dump({
     "viewers_max": $VIEWERS_MAX, "trial_s": $TRIAL_S, "measure_from_s": $MEASURE_FROM,
     "precision_pct": $PRECISION, "delay_bound_ms": $DELAY_BOUND, "nic_mbps": $NIC_MBPS,
   } if "$LOAD" == "true" else None,
+  "relay_cpu": int("$RELAY_CPU") if "$RELAY_CPU" else None,
 }, open(sys.argv[1], "w"), indent=2)
 PYEOF
 }

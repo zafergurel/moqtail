@@ -90,13 +90,17 @@ reference model"): the most viewers it serves on an unshaped link, each losing n
 with its live p99 within `--delay-bound` ms of a baseline trial of the control viewers alone.
 A cell is one capacity search: trials of `--trial-s` seconds, doubling the viewers from
 `--viewers` until one fails, then bisecting. All viewers come from one client process on hp
-(`--sessions`), playing the 1 Mbps `live` track; all but `--controls` of them probe with
-`--load-probe` on each of `--schedules`. With `--sweep <list>`, a cell runs each of those viewer counts
-instead of a search, and the summary adds a table of the relay's cost by load.
+(`--sessions`), playing the `live` track (`--live` bit/s in `--fps` objects a second, 1 Mbps
+in 30 by default); all but `--controls` of them probe with `--load-probe` on each of
+`--schedules`. With `--sweep <list>`, a cell runs each of those viewer counts instead of a
+search, and the summary adds a table of the relay's cost by load. `--relay-cpu <n>` pins the
+relay to one CPU of the relay host, for its limit per core; the publisher keeps off that core.
 
 ```bash
 scripts/expctl/expctl start --name a2-cubic -- --load --cc cubic --reps 3 --limits default,c8,off
 scripts/expctl/expctl start --name a2-sweep -- --load --cc cubic --reps 3 --sweep 50,100,200,300,400,500
+scripts/expctl/expctl start --name a2-core-100k -- --load --cc cubic --reps 3 --schedules none \
+  --relay-cpu 3 --live 100000 --max-viewers 2000
 ```
 
 `sample_host.py` samples the relay process and its host on the relay host, and the client and
