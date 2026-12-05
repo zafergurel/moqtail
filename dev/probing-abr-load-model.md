@@ -1,6 +1,6 @@
 # What probing adds to a relay's load under an ABR: a model
 
-Draft for review, 2026-12-05. Numbers come from `a2-sweep`, `a2-sweep-off` and `pilot6-base`
+Draft for review, 2026-12-05; jitter added (section 5.1). Numbers come from `a2-sweep`, `a2-sweep-off` and `pilot6-base`
 (see `dev/probing-study-notes.md`). Section 7 lists what the review found, and section 8 lists the
 decisions that are yours to make.
 
@@ -153,6 +153,58 @@ The worst case comes when the event is the relay's own congestion: viewers drop,
 together 10 s later, and add load where there's least room. The limits are what stop that
 feedback, which is the case for having them (D19).
 
+### 5.1 Jitter: spreading viewers in step
+
+Jitter scales each of the player's waits by a random factor. Symmetric jitter leaves a viewer's
+mean wait, and so λ and the mean share, unchanged. It changes only the peak. Two kinds help:
+
+- **Timer jitter:** `STUCK_AFTER` and each `BACKOFF` step scaled by U(1 − j, 1 + j).
+- **A spread first probe after an event:** the first wait drawn from U(10, 10 + s) s, so it is
+  never shorter than now. Combined here with ±25 % on the backoff.
+
+A simulation (`scripts/probing/analysis/probe_peaks.py timers`): N viewers knocked
+down by one event at t = 0, every probe fails afterwards (the worst case for the backoff), each
+probe held 1 s, judged 2.5 s after its start, no relay limit. Most probes running at once:
+
+| Player timers                       | 500 viewers: first round | 500: after 120 s | 2,000: first round | 2,000: after 120 s |
+| ----------------------------------- | -----------------------: | ---------------: | -----------------: | -----------------: |
+| Fixed (today)                       |                      500 |              500 |              2,000 |              2,000 |
+| ±10 %                               |                      285 |               66 |              1,037 |                246 |
+| ±25 %                               |                      123 |               38 |                436 |                106 |
+| ±50 %                               |                      105 |               24 |                411 |                 74 |
+| First probe in 10–30 s, ±25 % after |                       78 |                - |                263 |                  - |
+| First probe in 10–50 s, ±25 % after |                       53 |                - |                177 |                  - |
+
+- Without jitter the group never comes apart: every round is the aligned peak.
+- Timer jitter breaks the group up over a few rounds: after two minutes, ±25 % brings 500
+  viewers from 500 to 38 probes at once, about the 12 of independent viewers.
+- The first round is the hard one. Jitter on a 10 s wait spreads it over a few seconds, and
+  the early viewers' second probes (5 s later) land on the late viewers' first. Only a wider
+  first wait gets 500 viewers under 64 at once.
+- The price is time: a first wait of 10–50 s delays a viewer's recovery by 20 s on average.
+  Probes per viewer in the first minute fall from 3.7 to 3.0.
+- At 2,000 viewers no player-side spread above gets under 64. The relay's limit stays the
+  backstop; jitter makes it refuse fewer probes.
+
+**On the relay's side, the retry time.** A simulation (`scripts/probing/analysis/probe_peaks.py retry`) of N requests
+arriving together, a limit of 64, each probe held 1 s:
+
+| Viewers in step | Retry after                | Refusals | Last probe admitted |
+| --------------: | -------------------------- | -------: | ------------------: |
+|             500 | 1 s, fixed (today)         |    1,708 |               7.0 s |
+|             500 | 1 s + U(0, waiting / 64) s |      476 |               9.0 s |
+|           2,000 | 1 s, fixed (today)         |   30,256 |              31.0 s |
+|           2,000 | 1 s + U(0, waiting / 64) s |    2,262 |              34.1 s |
+
+Spreading the retry over the time the queue needs cuts refusals 3.6 to 13 times, for 2 to 3 s
+more until the last probe runs. The relay knows how many probes it's refusing, so it can size
+the window itself.
+
+The model with jitter: the mean share (sections 2 to 4) is unchanged; the peak for G viewers in
+step is about G × h / W, where h is how long the relay holds a probe (about 1 s) and W the
+width of the first wait's spread, until the rounds overlap. The relay's limit C caps it, and a
+spread retry keeps the refusals near G instead of G² / 2C.
+
 ## 6. Worked example
 
 A relay serving 2,000 viewers of a ladder topping at 8 Mbps, 70 % at the top, 20 % stuck, 10 %
@@ -163,7 +215,9 @@ climbing:
 - CPU share = 1.8 × 1.7 % / (1 + 1.8 × 1.7 %) = 2.9 %.
 - With stuck viewers at trace D's measured 8 % instead of 2.9 %: ρ = 2.7 %, CPU share 4.6 %.
 - Peak: 400 stuck viewers average 9.4 probes at once; 64 is not reached unless an event puts
-  them in step.
+  them in step. If an event puts all 2,000 in step, today's timers ask for 2,000 at once; with
+  ±25 % jitter and a first wait of 10–50 s, about 177, which the limit of 64 still refuses in
+  part, but with a spread retry about 2,300 refusals instead of 30,000.
 
 ## 7. Review: what's uncertain or wrong
 
@@ -192,18 +246,18 @@ climbing:
 ### 7.2 The player: timers that keep viewers in step
 
 `STUCK_AFTER` (10 s) and `BACKOFF` (5, 10, 20, 40 s) are fixed. Viewers that drop together probe
-together, and keep doing so. Random jitter (for example ±25 % on each wait) would spread a
-synchronized group over a few seconds after its first probe. This is a player change, not a
-relay change, and it would cut the aligned peak the limits now absorb.
+together, and keep doing so. Section 5.1 models the fix: ±25 % on every wait breaks a group up
+within two minutes, and a first wait spread over 10–50 s after an event cuts the first round
+about tenfold, at the cost of a slower recovery. This is a player change, not a relay change.
 
 ### 7.3 The relay: a fixed 1 s retry
 
 When the relay refuses a probe because too many are running or the total rate is used up, it
 says retry in `session_min_gap` (1 s), whatever the load (`libs/moqtail-probe/src/limits.rs`).
 The player waits exactly that. So refused viewers retry together each second: with 500 viewers
-in step and a limit of 64, about 1,700 refusals over 8 s. A retry time spread at random over a
-window, or scaled to the queue (`waiting / relay_concurrent` × probe duration), would cost fewer
-round trips.
+in step and a limit of 64, about 1,700 refusals over 7 s. Section 5.1 models a retry spread over
+the time the queue needs: 476 refusals instead of 1,708 for 500 viewers, and 2,262 instead of
+30,256 for 2,000.
 
 Separately, 27 % of `pilot6-base`'s probe starts delivered nothing and were retried about 1 s
 later, most likely refused as "too soon after the last probe": the player asks for its next
@@ -225,7 +279,10 @@ evenly probes spread.
    a recorded ABR session, then predicted CPU against measured. It needs a new `--schedules`
    value that reads probe times from player logs.
 3. **The β split and the packet question.** Add a probe-duration run to A2 (section 7.1)?
-4. **Player jitter and the relay's retry time (7.2, 7.3).** Change them now, which changes the
-   method under test, or record them as findings and leave the method as part 1 had it?
+4. **Player jitter and the relay's retry time (5.1, 7.2, 7.3).** Change them now, which changes
+   the method under test, or record them as findings and leave the method as part 1 had it? If
+   we change them: how much jitter (±25 % is the suggestion), and is a first wait of up to 50 s
+   after an event an acceptable slower recovery? An A2 run with `aligned` and the new timers
+   would confirm the simulation.
 5. **Long sessions for λ.** Use part 2's B runs (if they're long enough), or add a few 10-minute
    sessions per trace?

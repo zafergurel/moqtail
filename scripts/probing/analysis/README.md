@@ -23,6 +23,7 @@ python3 -m venv ~/.venvs/p1203 && ~/.venvs/p1203/bin/pip install itu-p1203
 | `p5_score.py`     | Phase 5 sessions (P.1203 venv)    | Scored sessions, the means and the track against FETCH permutation tests                                  |
 | `p5_fill.py`      | Scored sessions, deck slide files | Fills the phase 5 slide placeholders                                                                      |
 | `p5_score_lib.py` |                                   | The permutation test shared by `p5_fill.py`                                                               |
+| `probe_peaks.py`  | None (a simulation)               | Probe peaks for viewers in step, by player timer jitter and the relay's retry time (`timers`, `retry`)    |
 
 The run names the extract scripts read are the part 1 runs: `p4m-bbr`, `p4m-cubic` and
 `p4m-bbr3` for phase 4, and those plus `p5-tcp` and `p5-quic-bbr3` for phase 5.

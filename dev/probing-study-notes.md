@@ -544,3 +544,6 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   `a2-core-100k30` failed at 1,280 viewers with 265 viewers unable to connect, the relay at 53 % of
   its core: hp's client had a soft limit of 1,024 open files. A load test now raises it to
   65,536; the three single-core runs restarted.
+  The model now covers jitter (section 5.1, `scripts/probing/analysis/probe_peaks.py`): ±25 %
+  on the player's waits breaks a group in step up within two minutes; a spread retry on the
+  relay cuts refusals 3.6 to 13 times.
