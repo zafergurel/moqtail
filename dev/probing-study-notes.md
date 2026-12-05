@@ -70,9 +70,9 @@ As of 2026-12-04.
       Done: each added core costs about 7 % more CPU per viewer (1.08 at 2 cores, 1.14 at 3;
       model section 3.2). Viewer capacity past one core is hp's limit, not the relay's: hp
       missed packets in 5 of 7 trials at 1,280 viewers or more. Needs a second tester host.
-- [ ] A capacity search ends on one viewer that fails to connect: `a2-core2-100k30` rep 1
-      stopped at 155 viewers (1 of 160, the relay at 11 %). Decide whether a lone
-      `ConnectFailed` should fail a trial.
+- [x] A capacity search ended on one viewer that failed to connect (`a2-core2-100k30` rep 1
+      at 155 viewers, the relay at 11 %). The user's decision: one failed connection doesn't
+      fail a trial; two do.
 - [ ] Model of probing's share of relay load under an ABR: draft for the user's review in
       `dev/probing-abr-load-model.md` (λ measured from `pilot6-base`; its section 8 has the
       decisions). The first notes:

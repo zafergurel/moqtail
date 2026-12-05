@@ -87,7 +87,8 @@ the relay delivered no objects of its tracks, even to a new subscriber.
 
 `--load` measures the relay's capacity (part 2, A; see `dev/probing-study-2-plan.md`, "The
 reference model"): the most viewers it serves on an unshaped link, each losing no object and
-with its live p99 within `--delay-bound` ms of a baseline trial of the control viewers alone.
+with its live p99 within `--delay-bound` ms of a baseline trial of the control viewers alone. One
+viewer that fails to connect doesn't fail a trial; two do.
 A cell is one capacity search: trials of `--trial-s` seconds, doubling the viewers from
 `--viewers` until one fails, then bisecting. All viewers come from one client process on hp
 (`--sessions`), playing the `live` track (`--live` bit/s in `--fps` objects a second, 1 Mbps

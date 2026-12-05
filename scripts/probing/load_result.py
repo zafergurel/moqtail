@@ -145,9 +145,12 @@ def score_trial(report, tester, relay, n, base_us, bound_ms, nic_mbps):
         tester_stats["host_cpu_p95"] > 100 * TESTER_LIMIT or tester_stats["rx_mbps_p95"] > TESTER_LIMIT * nic_mbps
         or tester_stats["udp_rcvbuf_errors"] > 0 or tester_stats["nic_rx_missed"] > 0)
     viewers = report["viewers"]
+    # One handshake that failed among many is noise, not the relay's limit (the user's decision)
+    failed = sum(reasons.values())
+    passed = failed == 0 or (failed == 1 and reasons.get("ConnectFailed") == 1)
     return {
         "n": n,
-        "pass": not reasons,
+        "pass": passed,
         "tester_limited": tester_limited,
         "served": len(viewers) - sum(reasons.values()),
         "not_served": dict(reasons),
@@ -319,6 +322,11 @@ def self_test():
     report = {"viewers": [viewer, {**viewer, "control": False, "latency_us": {"p99": 90_000}}]}
     t = score_trial(report, [], [], 2, 30_000, 50, 934)
     assert not t["pass"] and t["not_served"] == {"late": 1} and t["served"] == 1, t
+
+    # One failed connection passes; two don't
+    no_connect = {**viewer, "outcome": "ConnectFailed"}
+    assert score_trial({"viewers": [viewer, no_connect]}, [], [], 2, 30_000, 50, 934)["pass"]
+    assert not score_trial({"viewers": [viewer, no_connect, no_connect]}, [], [], 3, 30_000, 50, 934)["pass"]
 
     # A tester whose NIC missed packets limits the trial, whatever its CPU and rate
     columns = "t_us,proc_utime,proc_stime,rss_kb,threads,cpu_total,cpu_idle,cpu_softirq,rx_bytes,rx_packets," \
