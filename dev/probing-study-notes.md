@@ -64,6 +64,23 @@ As of 2026-12-04.
 
 ### Part 2 work
 
+- [ ] Model of probing's share of relay load under an ABR (the user's request, 2026-12-05),
+      to confirm with the user:
+  - Relay CPU = N × (α·r + κ·λ). r is a viewer's mean media rate; λ is its probes a second;
+    α ≈ 0.164 % of a core per Mbps of media; κ ≈ 3.2–4.0 ms of CPU per `d1000-r1222223`
+    probe, from `a2-sweep` and `a2-sweep-off`. A probe byte costs about 1.7–1.9 media bytes.
+    Probing's share is κλ / (αr + κλ).
+  - λ comes from the ABR: none at the top rung; one probe per rung climbed (startup, after a
+    drop); and for a viewer whose capacity sits between rungs, failed probes repeated under
+    backoff, about 1/g_max. Measure it per method and trace from part 1 and B's probe logs.
+  - Check: staggered (λ = 0.1) predicts 17 % of CPU, against 19 % measured at 500 viewers.
+  - Peaks: independent viewers have about Poisson(N·λ·d) probes at once; events that hit many
+    viewers together (a shared bottleneck dropping, a stream starting) align them, and aligned
+    is that bound. `relay_concurrent` caps the peak.
+  - To validate: a load schedule that replays the probe times of ABR sessions, predicted
+    against measured CPU. To split κ into a per-probe and a per-byte part: vary the probe's
+    duration at a fixed probe rate.
+
 - [ ] Work items 1 to 8 of `dev/probing-study-2-plan.md`.
 - [ ] Live delay on trace A's drop: in `live-smoke` A rep 1, the link falls from 5 to 1.2 Mbps at
       60 s while SWMA plays 2 Mbps; SWMA goes down only at 80.8 s (the 15 s cool-off after its
@@ -518,3 +535,5 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   The default limits refused up to 87 % of aligned's probes; `a2-sweep-off` started (D19).
   `a2-sweep-off` done (174 min): every2 doubles the relay's CPU at 500 without limits; aligned
   fills the 1 Gbps link and fails at 500. The relay's CPU follows packets sent.
+  `--relay-cpu` built (c032359d); `a2-core-100k30`, `a2-core-1m30` and `a2-core-1m10` queued
+  (one core, no probes: packets, objects or bytes). Drafted the ABR probing-share model.
