@@ -22,8 +22,9 @@ player's current rules:
 | Short, eventful sessions (`pilot6-base`, all)    |                    10.9 % |                     16.4 % |
 | A mix: 70 % top, 20 % stuck, 10 % climbing       |                     1.7 % |                      2.9 % |
 
-The mix is an example, not a measurement. What a real audience looks like is the open input
-(section 8).
+The mix is an example, not a measurement. Section 9 replaces it with one day of real viewers
+(Puffer): probing is 0.3–0.5 % of the relay's CPU, and the default limit of 64 probes at once
+refuses nothing for any audience one 8-core relay can carry.
 
 ## 2. The model
 
@@ -335,3 +336,136 @@ evenly probes spread.
    would confirm the simulation.
 5. **Long sessions for λ.** Use part 2's B runs (if they're long enough), or add a few 10-minute
    sessions per trace?
+
+## 9. Real viewers: one day of Puffer
+
+Sections 4–6 take how often viewers probe from our own pilot runs and an assumed audience. This
+section takes it from real viewers instead, with `scripts/probing/analysis/puffer_replay.py`.
+
+### 9.1 Why Puffer
+
+[Puffer](https://puffer.stanford.edu/data-description) is a live TV service run by Stanford for
+research. Real viewers watch seven US channels on their own home networks, and Puffer publishes
+a log of every 2 s chunk it sends: when it sent the chunk, when the viewer acknowledged it, the
+rung, its size and TCP's delivery rate. That gives what no lab run can:
+
+- real networks: each viewer's throughput, second by second, for the whole session;
+- a real audience: when viewers arrive and leave, how long they stay, which channel they watch;
+- one clock for everyone: so probes from all viewers can be counted at the same moment.
+
+The day used is Sunday 2026-11-29 (11:00 to 11:00 UTC): 44,123 streams (a stream is one
+channel in one session), 7,894 watch hours, 329 viewers at once on average and 501 at most.
+Each channel has 10 rungs, from 0.15–0.23 Mbps to 3.0–5.1 Mbps; the viewers' media averaged
+4.8 Mbps.
+
+### 9.2 How the simulation works
+
+Puffer's viewers didn't probe, so the replay asks: if each of them had watched with our player
+on the same network, when would it have probed?
+
+1. **Each viewer's network.** Every acknowledged chunk is one throughput sample. Puffer's logs
+   bound it two ways, and the replay runs once with each: _low_ is the chunk's size over the
+   time from sending it to its acknowledgement (it includes a round trip, so it reads short),
+   _high_ is TCP's delivery rate (a short burst, so it reads long).
+2. **Our player on that network.** The replay runs the part 2 player's rules
+   (`scripts/probing/player/swma.ts` and `controller.ts`) on the samples, at the moments
+   Puffer recorded them:
+   - each stream starts at the lowest rung;
+   - SWMA averages the last two samples; three high samples in 5 s ask for an up, three low
+     ones switch down; no switch within 15 s of the last or in the first 5 s;
+   - every up waits for two passing probes in a row (a _gate_ probe);
+   - below the top rung with no switch for 10 s, the player probes the next rung (a _stuck_
+     probe); a failed probe waits 5, 10, 20, then 40 s before the next;
+   - a probe asks for the next rung over 0.9, less the current rung, for 1 s, and passes when
+     the network sample carries the next rung over 0.9. One fail in 17 passes anyway, as part 1
+     measured.
+3. **Every probe on one clock.** Each probe is a start time and a rate. Counting the probes
+   that overlap gives the probes running at once, second by second.
+4. **More viewers than Puffer had.** Copies of the day are laid on one clock. _Shifted_: each
+   copy moves by up to 10 minutes, which keeps the day's busy hours and its shared events but
+   not their exact seconds. _In step_: the copies line up exactly, so every event happens to k
+   times as many viewers at once: the worst case.
+5. **The relay's limit.** The probes go through the relay's limit of C probes at once. A
+   refused probe asks again 1 s later, as the relay's retry and the player's stuck timer do.
+6. **The cost.** Media and probes are priced with section 3.1's fit (11 µs an object and
+   6.5 µs a packet on one core; media at 30 objects a second, probes at 50), up to 30 % more
+   for probes' one stream per object, and section 3.2's core scaling (σ = 0.07). A core counts
+   as full at 75 %.
+
+Left out, which makes the result an upper bound: streams already playing when the day's file
+starts at 11:00 (they would be mid-session, not climbing), and SWMA's congestion rule (which
+drops to the lowest rung and so starts more climbs).
+
+### 9.3 Results
+
+| Network read as                    |             low |            high |
+| ---------------------------------- | --------------: | --------------: |
+| Probes                             |         299,896 |         258,186 |
+| Per watch hour                     |              38 |              33 |
+| Mean probe rate                    |       0.87 Mbps |       0.86 Mbps |
+| Probes that passed                 |            92 % |            94 % |
+| CPU a viewer, media (one core)     |          0.33 % |          0.33 % |
+| CPU a viewer, probes (one core)    | 0.0013–0.0017 % | 0.0011–0.0014 % |
+| Probing's share of the relay's CPU |     0.39–0.51 % |     0.34–0.44 % |
+
+Most probing is the climb from the lowest rung: 64 % of probes come in a stream's first two
+minutes, two per rung over up to nine rungs. A viewer that stays longer probes far less.
+
+Probes running at once (low; high is within 15 %):
+
+| Viewers (mean) | Shifted: most | Shifted: 99 % of seconds | In step: most | In step: 99 % |
+| -------------: | ------------: | -----------------------: | ------------: | ------------: |
+|   329 (Puffer) |            27 |                       15 |            27 |            15 |
+|            658 |            42 |                       26 |            54 |            30 |
+|          1,645 |            73 |                       51 |           135 |            75 |
+|          3,289 |           131 |                       97 |           270 |           150 |
+|          6,579 |           234 |                      185 |           540 |           300 |
+
+The most at Puffer's own scale, 27, is a real shared event: at 22:57:46 UTC, 22 viewers of one
+channel, whose streams had started hours apart, probed within the same second. Something on the
+channel knocked them down together, and their stuck timers ran out together (section 5.1).
+
+### 9.4 One relay, and its probe limit
+
+Viewers one relay serves, by cores, media and probes together:
+
+| Cores | Viewers |
+| ----: | ------: |
+|     1 |     229 |
+|     2 |     428 |
+|     4 |     758 |
+|     6 |   1,019 |
+|     8 |   1,231 |
+
+Media is what limits it: at 4.8 Mbps, 1,231 viewers also need about 6 Gbps of network.
+
+Probes refused at least once, by the limit on probes at once (low network):
+
+| Limit | 329 viewers |                   658 |                  1,645 |               3,289 |               6,579 |
+| ----: | ----------: | --------------------: | ---------------------: | ------------------: | ------------------: |
+|    16 |       0.9 % |                > 20 % |                        |                     |                     |
+|    32 |         0 % | 0.1 % (in step 0.9 %) |                 > 20 % |                     |                     |
+|    64 |         0 % |                   0 % | 0.01 % (in step 3.5 %) |              > 20 % |                     |
+|   128 |         0 % |                   0 % |                    0 % | 0 % (in step 3.5 %) |              > 20 % |
+|   256 |         0 % |                   0 % |                    0 % |                 0 % | 0 % (in step 3.5 %) |
+
+What this says about the limit:
+
+- **The default of 64 doesn't get in the way.** It refuses nothing up to 1,645 viewers, more
+  than one 8-core relay carries, and 3.5 % with every viewer in step, each refused probe
+  delayed by up to 6 s.
+- **A limit that's too small fails all at once.** Each limit holds until the busy hour's mean
+  number of probes running reaches it; then more than a fifth are refused, and they pile up,
+  because every refused probe asks again exactly 1 s later. A spread retry (section 7.3) would
+  soften the edge; it doesn't move it.
+- **Sizing it:** one probe at once for every 25 viewers the relay can carry keeps refusals at
+  zero outside shared events. For an 8-core relay that's 50, so 64 leaves room. The limit also
+  caps the worst case: 64 probes at once cost about 0.1 of a core, whatever the audience does.
+
+### 9.5 What this doesn't show
+
+- One day of one service. Puffer's top rung is 3–5 Mbps; a ladder that goes higher keeps more
+  viewers below the top and adds stuck probes.
+- The network samples come from Puffer's chunks, not from our player's own media, and are read
+  two ways because neither is exact.
+- The relay constants are from our 6-core host; 8 cores is the model's extrapolation.

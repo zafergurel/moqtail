@@ -98,6 +98,15 @@ As of 2026-12-04.
     gives 4.1 probes per watch hour, 19 starting per minute (median), 142 at most, up to 21
     in one second. The 21: distinct sessions, 20 on `fox`: a shared channel event puts
     viewers in step (cause not checked yet).
+    Built (the user, 2026-12-06): `scripts/probing/analysis/puffer_replay.py`, model doc
+    section 9. Takes only each viewer's network and timing from Puffer and runs our player
+    (SWMA + gate and stuck probes) on it; overlaying Puffer's own rung choices failed, as Puffer
+    switches every chunk and picks lower rungs for picture quality. Results: 33–38 probes per
+    watch hour, 64 % in a stream's first 2 min (the climb); probing 0.3–0.5 % of relay CPU;
+    an 8-core relay carries ~1,230 viewers (media-bound); the limit of 64 refuses nothing to
+    1,645 viewers (3.5 % in step) and fails past ~3,300 (> 20 %, retries pile up). Sizing: one
+    probe slot per 25 viewers a relay carries. Puffer's `logs/expt_settings` holds a
+    `secret_key` field: cite the dataset, don't republish its files.
   - Relay CPU = N × (α·r + κ·λ). r is a viewer's mean media rate; λ is its probes a second;
     α ≈ 0.164 % of a core per Mbps of media; κ ≈ 3.2–4.0 ms of CPU per `d1000-r1222223`
     probe, from `a2-sweep` and `a2-sweep-off`. A probe byte costs about 1.7–1.9 media bytes.
@@ -606,3 +615,4 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
 - 2026-12-06: plan to take λ from real ABR sessions (Puffer) instead of a replay test.
 - 2026-12-06: downloaded one Puffer day (2026-11-29) to hp; first look in open items.
 - 2026-12-06: found missed up-switch spots in Puffer; a `fox` event put 20 viewers in step.
+- 2026-12-06: the Puffer replay: probing 0.3–0.5 % of relay CPU; the limit of 64 holds to 1,645 viewers.

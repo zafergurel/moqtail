@@ -42,6 +42,18 @@ python3 scripts/probing/analysis/p4_report.py p4_sessions.json p4_mos.json > dev
 | ------------------- | ---------------------- | --------------------------------------------------------------------------------------------- |
 | `pilot_sessions.py` | Pilot run directories  | Sessions in `p1203_run.py`'s format, trace tagged by run                                      |
 | `rejudge_trend.py`  | Part 1 run directories | Part 1's probes judged by rate, by delay trend over send stamps, and over the pacing schedule |
+| `puffer_replay.py`  | A day of Puffer's logs | Our player's probes replayed over real viewers' networks; probes at once, the limit, the cost |
+
+A day of Puffer's logs is a directory from the `puffer-data-release` bucket
+(puffer.stanford.edu/data-description). `replay` reads `video_sent.sorted.csv` and
+`video_acked.sorted.csv`, the day's two files sorted by time, since a few hundred rows are out of
+place:
+
+```bash
+for n in video_sent video_acked; do tail -n +2 <day>/${n}_<day>.csv | LC_ALL=C sort -t, -k1,1n > <day>/$n.sorted.csv; done
+python3 scripts/probing/analysis/puffer_replay.py replay <day>
+python3 scripts/probing/analysis/puffer_replay.py load <day>
+```
 
 ## Going back to part 1
 
