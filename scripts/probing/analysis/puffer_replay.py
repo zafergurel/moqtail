@@ -13,26 +13,32 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Probing load from real viewers: the player's probe rules replayed over a day of Puffer.
+"""Probing load from real viewers: probes added to Puffer's own ABR, where it missed an up-switch.
 
 Puffer (puffer.stanford.edu) is a live TV service whose public logs hold every 2 s chunk of
-every viewer: when it was sent, when the client acknowledged it, its rung, and TCP's delivery
-rate. From each viewer the replay takes only the link and the times, and runs our player on
-them (scripts/probing/player): SWMA picks the rung, starting at the lowest, and probes come
-before every up:
+every viewer: when it was sent, when the client acknowledged it, its rung, and the ABR algorithm
+the viewer had. Puffer's ABRs are the baseline: each viewer plays what Puffer chose. Probing is
+for one case they can't see: a viewer below a rung its network could carry. A viewer that sat
+below the top rung for WINDOW s without a move is stalled, and there the replay adds our
+player's probes (scripts/probing/player/controller.ts): two passes in a row move it up a rung,
+above Puffer's choice, until Puffer catches up or the network can't hold it.
 
-- gate: SWMA wants up, which waits for two passing probes in a row;
-- stuck: below the top rung, STUCK_AFTER s without a switch, and the backoff over.
+Two players bound the load:
 
-A probe passes when the link carries its target over UP_MARGIN. The link is bracketed: low is a
-chunk's size over its send-to-ack time, high is TCP's delivery rate. A fail grows the backoff.
+- lower: probes only where every reading of the last WINDOW s carried the next rung over
+  UP_MARGIN, so every probe passes; the fewest probes that still catch every missed up-switch;
+- upper: probes wherever the viewer is stalled, as a player that can't see the network does; a
+  probe passes on the reading at its time, and a fail waits 5, 10, 20, then 40 s.
+
+The network reading is a chunk's size over its send-to-ack time: it includes a round trip, so
+it reads slow, and a missed up-switch it finds is a real one.
 
 `load` puts every viewer's probes on one clock, scales the audience, admits them against the
 relay's limit, and prices media and probes with the A2 load test's constants
 (dev/probing-abr-load-model.md, section 3).
 
 usage:
-  puffer_replay.py replay <day dir>   probes_low.csv, probes_high.csv and day.json, in <day dir>
+  puffer_replay.py replay <day dir>   probes_lower.csv, probes_upper.csv and day.json, in <day dir>
   puffer_replay.py load <day dir>     the report
 """
 
@@ -46,30 +52,22 @@ import random
 import sys
 
 # The player's probe rules (scripts/probing/player/controller.ts)
-STUCK_AFTER = 10.0
 BACKOFF = [5.0, 10.0, 20.0, 40.0]
 UP_MARGIN = 0.9
 PROBE_SECONDS = 1.0
 # Judged once the relay ended it and nothing came for 0.5 s
 PROBE_JUDGED = PROBE_SECONDS + 0.5
 PASS_FRESH = 10.0
-# SWMA, the part 2 player's rule (scripts/probing/player/swma.ts); its congestion rule is left out
-WINDOW = 2
-UP = 2.3
-DOWN = 1.5
-SIGNALS = 3
-SIGNAL_WINDOW = 5.0
-COOL_OFF = 15.0
-STARTUP = 5.0
 # One pass alone is wrong about once in 17 (part 1)
 WRONG_PASS = 1 / 17
 # The library's prober's default object rate; each object on its own stream (g1)
 PROBE_OBJECTS = 50
+# Below the top rung this long without a move: stalled (the player's STUCK_AFTER)
+WINDOW = 10.0
+MODES = ("lower", "upper")
 
 # Puffer: 2.002 s chunks
 CHUNK_SECONDS = 2.002
-# A day's file starts at 11:00 UTC; a stream with a chunk this soon was already playing
-CARRIED_OVER = 10.0
 # A rung within 10 % of the one below it is the same rung to a player
 RUNG_STEP = 1.1
 
@@ -126,38 +124,69 @@ def rungs_of(rates):
 
 
 class Viewer:
-    """One viewer as our player: SWMA on the viewer's link, with probes before every up."""
+    """One viewer: Puffer's rung, and the rungs our probes add above it."""
 
-    def __init__(self, at, rng):
+    def __init__(self, at, mode, rng):
+        self.mode = mode
         self.rng = rng
-        # Sessions start at the lowest rung
-        self.rung = 0
-        self.started = at
-        self.switched = -math.inf
-        self.calm = at
+        self.rung = None
+        # The rung our probes reached above Puffer's, while the network holds it
+        self.earned = None
+        self.earned_at = None
+        # Each rung probes earned: (when, seconds held, why it ended: Puffer got there, or the network)
+        self.gains = []
+        self.moved = at
         self.failures = 0
         self.probe_end = -math.inf
         self.passed = None
-        self.link = 0.0
-        self.samples = []
-        self.signals = []
+        self.readings = collections.deque()
+        self.last = at
+        self.puffer = None
+        # Seconds played above Puffer's rung
+        self.above = 0.0
 
     def wait(self):
         return 0.0 if self.failures == 0 else BACKOFF[min(self.failures, len(BACKOFF)) - 1]
 
-    def switch(self, rung, at):
+    def move(self, rung, at):
         self.rung = rung
-        self.switched = at
-        self.calm = at
+        self.moved = at
         self.passed = None
 
-    def probe(self, at, target, link, rungs, cause, out):
-        """Runs one probe for `target` at `at` over a link of `link` b/s."""
-        need = math.ceil(rungs[target] / UP_MARGIN)
+    def chunk(self, at, puffer, link, rungs, out):
+        """One acknowledged chunk: Puffer's rung for it and the network reading it gave."""
+        # The time since the last chunk was played at the rungs chosen then
+        if self.rung is not None and self.rung > self.puffer:
+            self.above += at - self.last
+        self.last = at
+        self.puffer = puffer
+        self.readings.append((at, link))
+        while self.readings[0][0] < at - WINDOW:
+            self.readings.popleft()
+
+        # Puffer's moves are its own; a rung our probes earned holds until Puffer reaches it or the
+        # network can't carry it
+        if self.earned is not None and (puffer >= self.earned or link < rungs[self.earned]):
+            ended = "puffer" if puffer >= self.earned else "network"
+            self.gains.append((self.earned_at, at - self.earned_at, ended))
+            self.earned = None
+        rung = puffer if self.earned is None else self.earned
+        if rung != self.rung:
+            self.move(rung, at)
+
+        if self.rung == len(rungs) - 1 or at - self.moved < WINDOW or at < self.probe_end + self.wait():
+            return
+
+        need = math.ceil(rungs[self.rung + 1] / UP_MARGIN)
+        if self.mode == "lower" and any(reading < need for _, reading in self.readings):
+            return
+        self.probe(at, need, link, rungs, out)
+
+    def probe(self, at, need, link, rungs, out):
         verdict = "pass" if link >= need else "fail"
         if verdict == "fail" and self.rng.random() < WRONG_PASS:
             verdict = "pass"
-        out.append((at, cause, verdict, need - rungs[self.rung]))
+        out.append((at, verdict, need - rungs[self.rung]))
 
         self.probe_end = at + PROBE_JUDGED
         if verdict == "fail":
@@ -166,49 +195,29 @@ class Viewer:
             return
 
         self.failures = 0
-        fresh = self.passed is not None and self.passed[0] == target and at - self.passed[1] < PASS_FRESH
-        if not fresh:
+        target = self.rung + 1
+        if self.passed is None or self.passed[0] != target or at - self.passed[1] >= PASS_FRESH:
             self.passed = (target, self.probe_end)
             return
 
-        self.switch(target, self.probe_end)
+        self.earned = target
+        self.earned_at = self.probe_end
+        self.move(target, self.probe_end)
 
-    def signal(self, at, kind):
-        """Records a signal and returns how many of its kind fell within SIGNAL_WINDOW."""
-        self.signals = [s for s in self.signals if at - s[0] < SIGNAL_WINDOW]
-        self.signals.append((at, kind))
-        return sum(1 for _, k in self.signals if k == kind)
 
-    def chunk(self, at, link, rungs, out):
-        """Probes due before this chunk, on the link seen so far; then SWMA on the chunk's sample."""
-        top = len(rungs) - 1
-        while self.rung < top:
-            due = max(self.calm + STUCK_AFTER, self.probe_end + self.wait())
-            if due > at:
-                break
-            self.probe(due, self.rung + 1, self.link, rungs, "stuck", out)
-
-        self.link = link
-        self.samples = (self.samples + [link])[-WINDOW:]
-        if len(self.samples) < WINDOW or at - self.started < STARTUP or at - self.switched < COOL_OFF:
-            return
-
-        estimate = sum(self.samples) / WINDOW
-        current = rungs[self.rung]
-        if estimate > current * UP:
-            if self.signal(at, "high") < SIGNALS:
-                return
-            target = max((i for i in range(self.rung + 1, top + 1) if rungs[i] * UP <= estimate), default=None)
-            if target is not None and at >= self.probe_end + self.wait():
-                self.probe(at, target, link, rungs, "gate", out)
-            return
-
-        if estimate < current * DOWN:
-            if self.signal(at, "low") < SIGNALS:
-                return
-            target = max((i for i in range(self.rung) if rungs[i] * DOWN <= estimate), default=None)
-            if target is not None:
-                self.switch(target, at)
+def abr_names(day):
+    """Each experiment's ABR, from logs/expt_settings (only its ABR fields are read)."""
+    names = {}
+    with open(os.path.join(day, "logs", "expt_settings")) as f:
+        for line in f:
+            key, _, value = line.partition(" ")
+            try:
+                settings = json.loads(value)
+            except ValueError:
+                continue
+            if "abr" in settings:
+                names[key] = settings.get("abr_name") or settings["abr"]
+    return names
 
 
 def rows(path, kind):
@@ -218,59 +227,66 @@ def rows(path, kind):
 
 
 def replay(day):
-    """Replays the probe rules over every viewer of a day; writes the probes and the viewers."""
+    """Replays every viewer of a day with each player; writes the probes and the viewers."""
     tag = os.path.basename(os.path.normpath(day))
     ladder = ladders(os.path.join(day, f"video_size_{tag}.csv"))
+    names = abr_names(day)
     rng = random.Random(1)
 
-    day_start = None
     sent = {}
     viewers = {}
-    probes = {"low": [], "high": []}
+    probes = {mode: [] for mode in MODES}
     streams = {}
     events = heapq.merge(rows(os.path.join(day, "video_sent.sorted.csv"), 0),
                          rows(os.path.join(day, "video_acked.sorted.csv"), 1))
     for at, kind, row in events:
         key = (row[1], row[2], row[5])
         if kind == 0:
-            sent[key] = (at, row[4], row[6], int(row[7]), int(row[13]) * 8)
+            sent[key] = (at, row[4], row[6], int(row[7]), row[3])
             continue
 
         chunk = sent.pop(key, None)
         if chunk is None or chunk[1] not in ladder:
             continue
-        sent_at, channel, fmt, size, rate = chunk
+        sent_at, channel, fmt, size, expt = chunk
         of, rungs = ladder[channel]
         if fmt not in of:
             continue
 
         stream = (row[1], row[2])
-        info = streams.setdefault(stream, [at, at, channel, 0, len(streams)])
+        info = streams.setdefault(stream, [at, at, channel, 0, len(streams), names.get(expt, expt), 0.0, 0.0])
         info[1] = at
         info[3] += size * 8
-        if day_start is None:
-            day_start = at
-        # A stream already playing when the day's file starts isn't starting at the lowest rung
-        if info[0] < day_start + CARRIED_OVER:
-            continue
-        low = size * 8 / max(at - sent_at, 1e-3)
-        for name, link in (("low", low), ("high", max(rate, low))):
-            viewer = viewers.get((stream, name))
+        link = size * 8 / max(at - sent_at, 1e-3)
+        for i, mode in enumerate(MODES):
+            viewer = viewers.get((stream, mode))
             if viewer is None:
-                viewer = viewers[(stream, name)] = Viewer(at, rng)
+                viewer = viewers[(stream, mode)] = Viewer(at, mode, rng)
             out = []
-            viewer.chunk(at, link, rungs, out)
-            probes[name].extend((t, info[4], channel, cause, verdict, r) for t, cause, verdict, r in out)
+            viewer.chunk(at, of[fmt], link, rungs, out)
+            info[6 + i] = viewer.above
+            probes[mode].extend((t, info[4], channel, verdict, r) for t, verdict, r in out)
 
-    for name, found in probes.items():
-        with open(os.path.join(day, f"probes_{name}.csv"), "w", newline="") as f:
+    gains = {mode: [] for mode in MODES}
+    for (stream, mode), viewer in viewers.items():
+        if viewer.earned is not None:
+            viewer.gains.append((viewer.earned_at, viewer.last - viewer.earned_at, "stream end"))
+        gains[mode].extend((streams[stream][4],) + gain for gain in viewer.gains)
+    for mode, found in gains.items():
+        with open(os.path.join(day, f"gains_{mode}.csv"), "w", newline="") as f:
             out = csv.writer(f)
-            out.writerow(["start", "stream", "channel", "cause", "verdict", "rate_bps"])
+            out.writerow(["stream", "start", "seconds", "ended"])
+            out.writerows(sorted(found))
+
+    for mode, found in probes.items():
+        with open(os.path.join(day, f"probes_{mode}.csv"), "w", newline="") as f:
+            out = csv.writer(f)
+            out.writerow(["start", "stream", "channel", "verdict", "rate_bps"])
             out.writerows(sorted(found))
     with open(os.path.join(day, "day.json"), "w") as f:
         json.dump({"streams": list(streams.values()),
                    "ladders": {c: rungs for c, (_, rungs) in ladder.items()}}, f)
-    print(f"{len(streams)} streams; probes: low {len(probes['low'])}, high {len(probes['high'])}")
+    print(f"{len(streams)} streams; probes: " + ", ".join(f"{m} {len(p)}" for m, p in probes.items()))
 
 
 def running(starts, at_least=0.0):
@@ -361,14 +377,34 @@ def load(day):
     print("ladders (Mbps):", {c: [round(r / 1e6, 2) for r in rungs] for c, rungs in info["ladders"].items()})
 
     media = object_cost(media_bps, MEDIA_OBJECTS)
-    for name in ("low", "high"):
-        with open(os.path.join(day, f"probes_{name}.csv")) as f:
-            found = [(float(r["start"]), r["cause"], r["verdict"], float(r["rate_bps"])) for r in csv.DictReader(f)]
-        causes = collections.Counter((c, v) for _, c, v, _ in found)
+    abr_watch = collections.Counter()
+    for first, last, _, _, _, abr, *_ in streams:
+        abr_watch[abr] += last - first + CHUNK_SECONDS
+    for i, mode in enumerate(MODES):
+        with open(os.path.join(day, f"probes_{mode}.csv")) as f:
+            found = [(float(r["start"]), int(r["stream"]), r["verdict"], float(r["rate_bps"])) for r in csv.DictReader(f)]
+        verdicts = collections.Counter(v for _, _, v, _ in found)
         rate = sum(r for *_, r in found) / max(len(found), 1)
         probe = sum(object_cost(r, PROBE_OBJECTS) for *_, r in found) * PROBE_SECONDS / watch
-        print(f"\nlink {name}: {len(found)} probes, {len(found) / (watch / 3600):.2f} per watch hour, "
-              f"mean rate {rate / 1e6:.2f} Mbps; {dict(sorted(causes.items()))}")
+        above = sum(stream[6 + i] for stream in streams)
+        print(f"\n{mode}: {len(found)} probes, {len(found) / (watch / 3600):.2f} per watch hour, "
+              f"mean rate {rate / 1e6:.2f} Mbps; {dict(verdicts)}; streams with a probe "
+              f"{len({s for _, s, _, _ in found})}; above Puffer's rung {above / 3600:.0f} h "
+              f"({above / watch:.1%} of watch time)")
+        with open(os.path.join(day, f"gains_{mode}.csv")) as f:
+            gains = [(float(r["seconds"]), r["ended"]) for r in csv.DictReader(f)]
+        held = sorted(g for g, _ in gains)
+        if held:
+            print(f"  rungs gained: {len(held)}, held median {held[len(held) // 2]:.1f} s, "
+                  f"90 % {held[int(len(held) * 0.9)]:.1f} s; ended by {dict(collections.Counter(e for _, e in gains))}")
+        abr_of = {stream[4]: stream[5] for stream in streams}
+        per_abr = collections.Counter(abr_of[s] for _, s, _, _ in found)
+        above_abr = collections.Counter()
+        for stream in streams:
+            above_abr[stream[5]] += stream[6 + i]
+        print("  ABR                    watch h  probes/h  above Puffer")
+        for abr, seconds in abr_watch.most_common():
+            print(f"  {abr:22} {seconds / 3600:7.0f}  {per_abr[abr] / (seconds / 3600):8.2f}  {above_abr[abr] / seconds:11.1%}")
         print(f"  CPU a viewer on one core: media {media * 100:.4f} %, probes "
               f"{probe * PROBE_OVERHEAD[0] * 100:.5f}-{probe * PROBE_OVERHEAD[1] * 100:.5f} %; "
               f"probing's share {probe * PROBE_OVERHEAD[0] / (media + probe * PROBE_OVERHEAD[0]):.2%}"
@@ -411,22 +447,41 @@ def self_test():
     of, rungs = rungs_of({"a": 1e6, "b": 1.05e6, "c": 2e6})
     assert of == {"a": 0, "b": 0, "c": 1} and rungs == [1e6, 2e6]
 
-    # Stuck: a probe 10 s after the last switch, then the backoff after a fail
     rungs = [1e6, 2e6, 4e6]
-    viewer = Viewer(0.0, random.Random(5))
+
+    # Upper: stalled 10 s below the top, it probes; on a link that can't carry rung 2, the backoff grows
+    viewer = Viewer(0.0, "upper", random.Random(5))
     out = []
     for t in range(0, 40, 2):
-        viewer.chunk(float(t), 1e6, rungs, out)
-    assert [o[0] for o in out][:2] == [10.0, 16.5] and all(o[1] == "stuck" for o in out)
-    assert out[0][3] == math.ceil(2e6 / UP_MARGIN) - 1e6
+        viewer.chunk(float(t), 0, 1e6, rungs, out)
+    assert [o[0] for o in out][:2] == [10.0, 18.0] and out[0][2] == math.ceil(2e6 / UP_MARGIN) - 1e6
 
-    # Gate: three high estimates after STARTUP, then two passes in a row for the highest rung that fits
-    viewer = Viewer(0.0, random.Random(5))
+    # Lower: the same viewer never probes; on a link that carries rung 2, two passes put it a rung
+    # above Puffer, until the link can't hold it
+    viewer = Viewer(0.0, "lower", random.Random(5))
     out = []
-    for t in range(0, 10):
-        viewer.chunk(float(t), 20e6, rungs, out)
-    assert [(o[0], o[1], o[2]) for o in out] == [(7.0, "gate", "pass"), (9.0, "gate", "pass")]
-    assert viewer.rung == 2 and viewer.switched == 10.5
+    for t in range(0, 40, 2):
+        viewer.chunk(float(t), 0, 1e6, rungs, out)
+    assert out == []
+    viewer = Viewer(0.0, "lower", random.Random(5))
+    for t in range(0, 16, 2):
+        viewer.chunk(float(t), 0, 3e6, rungs, out)
+    assert [o[0] for o in out] == [10.0, 12.0] and viewer.rung == 1 and viewer.moved == 13.5
+    viewer.chunk(16.0, 0, 1.5e6, rungs, out)
+    assert viewer.rung == 0 and viewer.above == 4.0 and viewer.gains == [(13.5, 2.5, "network")]
+
+    # Puffer's own down is followed too, when no probe earned the rung
+    viewer = Viewer(0.0, "lower", random.Random(5))
+    viewer.chunk(0.0, 2, 9e6, rungs, out)
+    viewer.chunk(2.0, 1, 9e6, rungs, out)
+    assert viewer.rung == 1 and viewer.above == 0.0
+
+    # Puffer's own up is followed, with no probe
+    viewer = Viewer(0.0, "upper", random.Random(5))
+    out = []
+    viewer.chunk(0.0, 0, 9e6, rungs, out)
+    viewer.chunk(2.0, 2, 9e6, rungs, out)
+    assert viewer.rung == 2 and out == []
 
     # Two in step: both run at once; under the cap nothing waits, over it some do
     assert running([0.0, 0.0, 5.0]) == (2, 2) and running([0.0, 0.5, 0.7] + [99.0]) == (3, 3)

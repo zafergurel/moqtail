@@ -219,15 +219,18 @@
       <h2>The short answer</h2>
       <div class="body">
         <ul class="big">
-          <li>With real viewers, probing is <b>0.3–0.5 %</b> of the relay's CPU. Sending the video is the rest.</li>
-          <li>One 8-core relay can serve about <b>1,230</b> of these viewers. The video limits it, not probing.</li>
           <li>
-            The relay's limit of <b>64 probes at once</b> never gets in the way for an audience one relay can serve.
+            Even good ABR algorithms <b>miss up-switches</b>: on a real day, viewers sat below a rung their network
+            could carry <b>2,487 times</b>.
           </li>
           <li>
-            A limit that is too small fails all at once, not a little at a time. Rule of thumb:
-            <b>one probe slot per 25 viewers</b>.
+            Probing catches them with about <b>1–1.5 probes per hour</b> watched: <b>0.01–0.02 %</b> of the relay's CPU.
           </li>
+          <li>
+            Probes running at once stay small: at most <b>17</b> among 329 viewers. The relay's limit of 64 never
+            refuses one for an audience one relay can serve.
+          </li>
+          <li>The better the ABR, the less probing it needs. But even the best ones in the data needed some.</li>
         </ul>
       </div>
     </section>
@@ -237,23 +240,26 @@
         <div class="two">
           <div>
             <p>
-              A video player watches at one quality (a <b>rung</b> of the bitrate ladder). Before it moves up a rung, it
-              wants to know the network can carry it.
+              A video player watches at one quality (a <b>rung</b> of the bitrate ladder). Its <b>ABR</b> algorithm
+              decides when to move up or down.
             </p>
             <p>
-              A <b>probe</b> asks the relay for 1 second of extra traffic at the rate of the next rung. If that traffic
-              arrives in time, the probe <b>passes</b> and the player moves up.
+              Before moving up, the ABR wants to know the network can carry the next rung. If it can't tell, it stays
+              put, maybe longer than it needs to.
             </p>
-            <p>So every probe is extra work for the relay. The question is how much, for real viewers.</p>
+            <p>
+              A <b>probe</b> asks the relay for 1 second of extra traffic at the next rung's rate. If it arrives in
+              time, the probe <b>passes</b>. Every probe is extra work for the relay.
+            </p>
           </div>
           <div class="box">
-            <p class="boxtitle">Our player's rules</p>
-            <ul>
-              <li>Start at the lowest rung.</li>
-              <li>Move up only after <b>two passing probes</b> in a row.</li>
-              <li>Below the top rung for 10 s with no change: probe the next rung.</li>
+            <p class="boxtitle">Our probing rules, added to an ABR</p>
+            <ul class="tight">
+              <li>The ABR picks the rung, as it always does.</li>
+              <li>Below the top rung for <b>10 s with no move</b>: probe the next rung.</li>
+              <li><b>Two passes</b> in a row: move up one rung.</li>
               <li>After a failed probe, wait 5, 10, 20, then 40 s.</li>
-              <li>Wait 15 s between any two switches.</li>
+              <li>A probe asks for (next rung ÷ 0.9) − current rung, for 1 s.</li>
             </ul>
           </div>
         </div>
@@ -287,6 +293,41 @@
                 <td>the two together</td>
               </tr>
             </table>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="slide">
+      <h2>Why Puffer's ABR is the baseline</h2>
+      <div class="body">
+        <div class="two">
+          <div>
+            <ul class="tight">
+              <li>
+                <b>Probing is for any ABR.</b> It is not part of one algorithm. Any ABR that can't tell whether the
+                network has room for the next rung can use it.
+              </li>
+              <li>
+                <b>Puffer's ABRs are strong.</b> Fugu, BOLA, BBA and others, published and tested on these same real
+                viewers. Each viewer is randomly given one.
+              </li>
+              <li>
+                So probing only gets credit where a <b>good ABR left room</b>: the viewer was below a rung its network
+                could carry, and the ABR didn't move up.
+              </li>
+              <li>
+                If good ABRs still miss up-switches, <b>probing is needed even with a good ABR</b>. A better ABR misses
+                fewer, so it needs fewer probes, and the relay's load shrinks with it.
+              </li>
+            </ul>
+          </div>
+          <div class="box">
+            <p class="boxtitle">What we tried first</p>
+            <p style="font-size: 18px">
+              We first replaced Puffer's ABR with our own test player (SWMA). It started at the lowest rung and climbed
+              slowly, while Puffer's ABR went straight to the top. That measured SWMA's slow start, not probing, so we
+              dropped it.
+            </p>
           </div>
         </div>
       </div>
@@ -417,9 +458,14 @@
             <td>network speed = size ÷ time taken</td>
           </tr>
           <tr>
-            <td>delivery rate</td>
-            <td>TCP's own speed measure</td>
-            <td>a second reading of network speed</td>
+            <td>format</td>
+            <td>the rung Puffer's ABR chose</td>
+            <td>the baseline path</td>
+          </tr>
+          <tr>
+            <td>experiment</td>
+            <td>which ABR the viewer had</td>
+            <td>results per ABR</td>
           </tr>
           <tr>
             <td>chunk sizes per rung</td>
@@ -427,7 +473,10 @@
             <td>the bitrate ladder of each channel</td>
           </tr>
         </table>
-        <p>So for every viewer we know <b>their network speed every 2 seconds</b>, from start to end.</p>
+        <p>
+          So for every viewer we know <b>the rung Puffer chose and the network speed, every 2 seconds</b>, from start to
+          end.
+        </p>
       </div>
     </section>
     <section class="slide">
@@ -569,7 +618,7 @@
               <li>
                 Each channel has its own ladder: from about <b>0.2 Mbps</b> (240p) to <b>3–5 Mbps</b> (720p or 1080p).
               </li>
-              <li>Our player moves along these rungs. A probe for rung n+1 asks for (rung n+1 ÷ 0.9) − rung n.</li>
+              <li>Puffer's ABR moves along these rungs. A probe for rung n+1 asks for (rung n+1 ÷ 0.9) − rung n.</li>
             </ul>
           </div>
         </div>
@@ -582,10 +631,13 @@
       <h2>How we used the data</h2>
       <div class="body">
         <div class="flow">
-          <div class="step"><b>1. Each viewer's network</b><span>Network speed every 2 s, from the log</span></div>
+          <div class="step">
+            <b>1. Each viewer</b><span>Puffer's rung and the network speed every 2 s, from the log</span>
+          </div>
           <div class="arrow">→</div>
           <div class="step">
-            <b>2. Our player on it</b><span>Run our player's rules on that network: when would it probe?</span>
+            <b>2. Add our probes</b
+            ><span>Where Puffer's ABR stayed below a rung the network could carry, probe it</span>
           </div>
           <div class="arrow">→</div>
           <div class="step">
@@ -608,39 +660,37 @@
           <div class="box">
             <p class="boxtitle">Recorded by Puffer</p>
             <ul class="tight">
-              <li>When each viewer started and stopped</li>
-              <li>Which channel they watched</li>
-              <li>Their network speed, every 2 s</li>
-              <li><span class="struck">Which rung Puffer's player chose</span>: not used</li>
+              <li>When each viewer started and stopped, and the channel</li>
+              <li>The rung Puffer's ABR chose for every chunk</li>
+              <li>The network speed, every 2 s</li>
             </ul>
           </div>
           <div class="plus">+</div>
           <div class="box">
-            <p class="boxtitle">Our player's rules</p>
+            <p class="boxtitle">Our probing rules</p>
             <ul class="tight">
-              <li>Start at the lowest rung</li>
-              <li>SWMA picks the rung</li>
-              <li>Two passing probes before every move up</li>
-              <li>A probe after 10 s below the top</li>
+              <li>10 s below the top with no move: probe the next rung</li>
+              <li>Two passes: up one rung</li>
+              <li>Hold it until Puffer gets there itself, or the network can't carry it</li>
             </ul>
           </div>
           <div class="plus">=</div>
           <div class="box">
             <p class="boxtitle">Replayed</p>
             <ul class="tight">
-              <li>The rung our player would have played</li>
-              <li>Every probe it would have sent: when, how big, pass or fail</li>
+              <li>Every probe: when, how big, pass or fail</li>
+              <li>Every rung gained, and how long before Puffer got there itself</li>
             </ul>
           </div>
         </div>
         <ul>
           <li>
-            A replay re-runs the recorded day with <b>one thing changed: the player</b>. Like re-driving a recorded trip
-            in a simulator: same road and traffic, a new driver.
+            A replay re-runs the recorded day with <b>one thing added: probing</b>. Like re-driving a recorded trip in a
+            simulator: same road, same traffic, same driver, with one new tool.
           </li>
           <li>
-            For each viewer we step through the log, 2 s at a time, and apply our player's rules to the network speed at
-            that moment. A probe passes if that speed can carry the next rung.
+            For each viewer we step through the log, 2 s at a time. Puffer's own moves always happen as recorded; a
+            probe passes if the network speed at that moment can carry the next rung.
           </li>
           <li>
             It is a calculation over the log: <b>no relay runs</b> and nothing is sent. All 44,123 streams take about 2
@@ -650,217 +700,157 @@
       </div>
     </section>
     <section class="slide">
-      <h2>Step 2 in detail: replaying a viewer</h2>
+      <h2>Step 2 in detail: two bounds</h2>
       <div class="body">
-        <ul>
-          <li>
-            We take only the <b>network</b> and the <b>timing</b> from Puffer. Puffer's own quality choices are not
-            used: Puffer changes quality every chunk, and our player does not work that way.
-          </li>
-          <li>
-            Each viewer starts at the lowest rung, and our player's rules decide every move, at the moments Puffer
-            recorded.
-          </li>
-          <li>
-            A probe <b>passes</b> if the viewer's network speed at that moment can carry the next rung with 10 % to
-            spare. One failed probe in 17 passes anyway, as our earlier tests measured.
-          </li>
-          <li>
-            The network speed is read <b>two ways</b>, because neither is exact:
-            <ul>
-              <li>
-                <b>low</b>: chunk size ÷ (time acknowledged − time sent). It includes a round trip, so it reads a bit
-                slow.
-              </li>
-              <li><b>high</b>: TCP's delivery rate. It measures short bursts, so it reads a bit fast.</li>
-            </ul>
-            We report both. They differ by about 15 %.
-          </li>
-        </ul>
-      </div>
-    </section>
-    <section class="slide">
-      <h2>Example: one real viewer, replayed</h2>
-      <div class="body">
-        <div class="two example">
+        <div class="two">
           <div>
-            <svg viewBox="0 0 680 410" width="680" height="410">
-              <line x1="150" x2="664" y1="298.0" y2="298.0" stroke="#e4e3df" />
-              <text x="142" y="302.0" text-anchor="end" font-size="12" fill="#52514e">1 · 240p · 0.18 Mbps</text>
-              <line x1="150" x2="664" y1="266.0" y2="266.0" stroke="#e4e3df" />
-              <text x="142" y="270.0" text-anchor="end" font-size="12" fill="#52514e">2 · 360p · 0.34 Mbps</text>
-              <line x1="150" x2="664" y1="234.0" y2="234.0" stroke="#e4e3df" />
-              <text x="142" y="238.0" text-anchor="end" font-size="12" fill="#52514e">3 · 360p · 0.44 Mbps</text>
-              <line x1="150" x2="664" y1="202.0" y2="202.0" stroke="#e4e3df" />
-              <text x="142" y="206.0" text-anchor="end" font-size="12" fill="#52514e">4 · 480p · 0.50 Mbps</text>
-              <line x1="150" x2="664" y1="170.0" y2="170.0" stroke="#e4e3df" />
-              <text x="142" y="174.0" text-anchor="end" font-size="12" fill="#52514e">5 · 480p · 0.66 Mbps</text>
-              <line x1="150" x2="664" y1="138.0" y2="138.0" stroke="#e4e3df" />
-              <text x="142" y="142.0" text-anchor="end" font-size="12" fill="#52514e">6 · 480p · 0.87 Mbps</text>
-              <line x1="150" x2="664" y1="106.0" y2="106.0" stroke="#e4e3df" />
-              <text x="142" y="110.0" text-anchor="end" font-size="12" fill="#52514e">7 · 720p · 1.11 Mbps</text>
-              <line x1="150" x2="664" y1="74.0" y2="74.0" stroke="#e4e3df" />
-              <text x="142" y="78.0" text-anchor="end" font-size="12" fill="#52514e">8 · 720p · 1.53 Mbps</text>
-              <line x1="150" x2="664" y1="42.0" y2="42.0" stroke="#e4e3df" />
-              <text x="142" y="46.0" text-anchor="end" font-size="12" fill="#52514e">9 · 720p · 2.14 Mbps</text>
-              <line x1="150" x2="664" y1="10.0" y2="10.0" stroke="#e4e3df" />
-              <text x="142" y="14.0" text-anchor="end" font-size="12" fill="#52514e">10 · 720p · 2.98 Mbps</text>
-              <polyline
-                points="150.0,13.0 150.7,13.0 150.7,77.0 152.6,77.0 152.6,13.0 155.5,13.0 155.5,77.0 158.8,77.0 158.8,13.0 161.7,13.0 161.7,13.0 162.8,13.0 162.8,13.0 164.0,13.0 164.0,13.0 165.4,13.0 165.4,13.0 166.5,13.0 166.5,13.0 171.3,13.0 171.3,13.0 178.3,13.0 178.3,13.0 186.3,13.0 186.3,13.0 196.3,13.0 196.3,13.0 203.6,13.0 203.6,13.0 209.8,13.0 209.8,13.0 218.7,13.0 218.7,13.0 225.3,13.0 225.3,13.0 231.1,13.0 231.1,13.0 238.8,13.0 238.8,13.0 245.1,13.0 245.1,13.0 253.9,13.0 253.9,13.0 259.4,13.0 259.4,13.0 267.5,13.0 267.5,13.0 276.3,13.0 276.3,13.0 282.2,13.0 282.2,13.0 290.2,13.0 290.2,13.0 299.1,13.0 299.1,13.0 307.5,13.0 307.5,13.0 315.9,13.0 315.9,13.0 321.1,13.0 321.1,13.0 326.6,13.0 326.6,13.0 333.2,13.0 333.2,13.0 341.6,13.0 341.6,13.0 348.3,13.0 348.3,13.0 355.2,13.0 355.2,13.0 362.9,13.0 362.9,13.0 371.0,13.0 371.0,13.0 377.3,13.0 377.3,13.0 384.6,13.0 384.6,13.0 391.9,13.0 391.9,13.0 399.3,13.0 399.3,13.0 406.3,13.0 406.3,13.0 413.6,13.0 413.6,13.0 421.0,13.0 421.0,13.0 429.8,13.0 429.8,13.0 437.8,13.0 437.8,13.0 444.1,13.0 444.1,13.0 451.1,13.0 451.1,13.0 458.4,13.0 458.4,13.0 466.1,13.0 466.1,13.0 472.7,13.0 472.7,13.0 479.3,13.0 479.3,13.0 489.2,13.0 489.2,13.0 496.2,13.0 496.2,13.0 502.1,13.0 502.1,13.0 511.6,13.0 511.6,13.0 516.8,13.0 516.8,13.0 523.8,13.0 523.8,13.0 531.1,13.0 531.1,13.0 538.1,13.0 538.1,13.0 548.7,13.0 548.7,13.0 556.1,13.0 556.1,13.0 563.4,13.0 563.4,13.0 571.5,13.0 571.5,13.0 577.4,13.0 577.4,13.0 584.3,13.0 584.3,13.0 592.4,13.0 592.4,13.0 597.9,13.0 597.9,13.0 604.9,13.0 604.9,13.0 613.3,13.0 613.3,13.0 620.7,13.0 620.7,13.0 631.3,13.0 631.3,13.0 637.6,13.0 637.6,13.0 642.7,13.0 642.7,13.0 650.4,13.0 650.4,13.0 657.4,13.0 657.4,13.0 664.0,13.0"
-                fill="none"
-                stroke="#eb6834"
-                stroke-width="2.5"
-              />
-              <circle cx="150.0" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="150.7" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="152.6" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="155.5" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="158.8" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="161.7" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="162.8" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="164.0" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="165.4" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="166.5" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="171.3" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="178.3" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="186.3" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="196.3" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="203.6" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="209.8" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="218.7" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="225.3" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="231.1" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="238.8" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="245.1" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="253.9" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="259.4" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="267.5" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="276.3" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="282.2" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="290.2" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="299.1" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="307.5" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="315.9" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="321.1" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="326.6" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="333.2" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="341.6" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="348.3" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="355.2" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="362.9" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="371.0" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="377.3" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="384.6" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="391.9" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="399.3" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="406.3" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="413.6" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="421.0" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="429.8" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="437.8" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="444.1" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="451.1" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="458.4" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="466.1" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="472.7" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="479.3" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="489.2" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="496.2" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="502.1" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="511.6" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="516.8" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="523.8" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="531.1" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="538.1" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="548.7" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="556.1" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="563.4" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="571.5" cy="37.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="577.4" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="584.3" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="592.4" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="597.9" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="604.9" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="613.3" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="620.7" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="631.3" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="637.6" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="642.7" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="650.4" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <circle cx="657.4" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <polyline
-                points="150.0,298.0 202.9,298.0 202.9,266.0 250.6,266.0 250.6,234.0 298.3,234.0 298.3,202.0 346.1,202.0 346.1,170.0 393.8,170.0 393.8,138.0 441.5,138.0 441.5,106.0 489.2,106.0 489.2,74.0 537.0,74.0 537.0,42.0 608.6,42.0 608.6,10.0 664.0,10.0"
-                fill="none"
-                stroke="#2a78d6"
-                stroke-width="2.5"
-              />
-              <text x="142" y="328" text-anchor="end" font-size="12" fill="#52514e">probes</text>
-              <circle cx="186.3" cy="324" r="4.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="191.9" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="197.4" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="239.6" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="245.1" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="287.3" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="292.8" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="335.0" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="340.5" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="382.8" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="388.3" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="430.5" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="436.0" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="478.2" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="483.7" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="526.0" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="531.5" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <path d="M568.7,319 l10,10 m0,-10 l-10,10" stroke="#0b0b0b" stroke-width="2" />
-              <circle cx="597.5" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="603.1" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <text x="150.0" y="352" text-anchor="middle" font-size="12" fill="#52514e">0 s</text>
-              <text x="223.4" y="352" text-anchor="middle" font-size="12" fill="#52514e">20 s</text>
-              <text x="296.9" y="352" text-anchor="middle" font-size="12" fill="#52514e">40 s</text>
-              <text x="370.3" y="352" text-anchor="middle" font-size="12" fill="#52514e">60 s</text>
-              <text x="443.7" y="352" text-anchor="middle" font-size="12" fill="#52514e">80 s</text>
-              <text x="517.1" y="352" text-anchor="middle" font-size="12" fill="#52514e">100 s</text>
-              <text x="590.6" y="352" text-anchor="middle" font-size="12" fill="#52514e">120 s</text>
-              <text x="664.0" y="352" text-anchor="middle" font-size="12" fill="#52514e">140 s</text>
-              <line x1="150" x2="168" y1="370" y2="370" stroke="#2a78d6" stroke-width="2.5" />
-              <text x="174" y="374" font-size="12" fill="#0b0b0b">our player (replayed)</text>
-              <line x1="310" x2="328" y1="370" y2="370" stroke="#eb6834" stroke-width="2.5" />
-              <text x="334" y="374" font-size="12" fill="#0b0b0b">Puffer's player (recorded)</text>
-              <circle cx="496" cy="370" r="3" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
-              <text x="504" y="374" font-size="12" fill="#0b0b0b">rung the network could carry</text>
-              <circle cx="156" cy="390" r="4.5" fill="#eb6834" />
-              <text x="166" y="394" font-size="12" fill="#52514e">probe: SWMA asks to go up</text>
-              <circle cx="340" cy="390" r="4.5" fill="#52514e" />
-              <text x="350" y="394" font-size="12" fill="#52514e">probe: 10 s below the top</text>
-              <path d="M520,385 l10,10 m0,-10 l-10,10" stroke="#0b0b0b" stroke-width="2" />
-              <text x="536" y="394" font-size="12" fill="#52514e">failed probe</text>
-            </svg>
+            <p class="boxtitle">Lower bound: probe only where it will pass</p>
+            <p>
+              A probe only where <b>every network reading of the last 10 s</b> could carry the next rung. All of these
+              probes pass: the fewest probes that still catch every missed up-switch.
+            </p>
+            <p class="boxtitle">Upper bound: probe like a real player</p>
+            <p>
+              A real player can't see the network, so it probes whenever it has been below the top for 10 s. Some probes
+              fail (24 %) and wait longer before the next.
+            </p>
           </div>
           <div>
+            <p class="boxtitle">Details</p>
             <ul class="tight">
               <li>
-                A real viewer of ABC. The <b>small circles</b>: the network could carry the top rung almost all the
-                time.
+                <b>Network speed</b> = chunk size ÷ (time acknowledged − time sent). It includes a round trip, so it
+                reads a little slow: a missed up-switch it finds is a real one.
               </li>
-              <li><b>Orange</b>: what Puffer's player really did. It played the top rung from the start.</li>
+              <li>One failed probe in 17 passes anyway, as our earlier tests measured (upper bound).</li>
               <li>
-                <b>Blue</b>: our player on the same network. It starts at rung 1 and climbs <b>one rung at a time</b>: 9
-                steps, 20 small probes, 2 minutes.
-              </li>
-              <li>
-                Why one rung: at 9.9 s SWMA asks for rung 10 and its probe passes, but before its second probe the
-                <b>10 s timer</b> probes only the next rung. After each switch SWMA waits 15 s, the timer only 10 s, so
-                the timer always wins.
+                After our probes move a viewer up, Puffer's recorded moves go on. The gained rung holds until Puffer
+                reaches it itself or the network can't carry it.
               </li>
             </ul>
           </div>
         </div>
       </div>
-      <div class="note">
-        Stream 1261 of the day, low network reading. The real player does the same: it judges a probe and starts the
-        timer's probe in the same step.
+    </section>
+    <section class="slide">
+      <h2>Example: a missed up-switch, caught by probing</h2>
+      <div class="body">
+        <div class="two example">
+          <div>
+            <svg viewBox="0 0 680 410" width="680" height="410">
+              <line x1="150" x2="664" y1="298.0" y2="298.0" stroke="#e4e3df" />
+              <text x="142" y="302.0" text-anchor="end" font-size="12" fill="#52514e">1 · 240p · 0.15 Mbps</text>
+              <line x1="150" x2="664" y1="266.0" y2="266.0" stroke="#e4e3df" />
+              <text x="142" y="270.0" text-anchor="end" font-size="12" fill="#52514e">2 · 360p · 0.37 Mbps</text>
+              <line x1="150" x2="664" y1="234.0" y2="234.0" stroke="#e4e3df" />
+              <text x="142" y="238.0" text-anchor="end" font-size="12" fill="#52514e">3 · 480p · 0.44 Mbps</text>
+              <line x1="150" x2="664" y1="202.0" y2="202.0" stroke="#e4e3df" />
+              <text x="142" y="206.0" text-anchor="end" font-size="12" fill="#52514e">4 · 480p · 0.58 Mbps</text>
+              <line x1="150" x2="664" y1="170.0" y2="170.0" stroke="#e4e3df" />
+              <text x="142" y="174.0" text-anchor="end" font-size="12" fill="#52514e">5 · 720p · 0.86 Mbps</text>
+              <line x1="150" x2="664" y1="138.0" y2="138.0" stroke="#e4e3df" />
+              <text x="142" y="142.0" text-anchor="end" font-size="12" fill="#52514e">6 · 720p · 1.18 Mbps</text>
+              <line x1="150" x2="664" y1="106.0" y2="106.0" stroke="#e4e3df" />
+              <text x="142" y="110.0" text-anchor="end" font-size="12" fill="#52514e">7 · 720p · 1.65 Mbps</text>
+              <line x1="150" x2="664" y1="74.0" y2="74.0" stroke="#e4e3df" />
+              <text x="142" y="78.0" text-anchor="end" font-size="12" fill="#52514e">8 · 720p · 2.37 Mbps</text>
+              <line x1="150" x2="664" y1="42.0" y2="42.0" stroke="#e4e3df" />
+              <text x="142" y="46.0" text-anchor="end" font-size="12" fill="#52514e">9 · 1080p · 2.96 Mbps</text>
+              <line x1="150" x2="664" y1="10.0" y2="10.0" stroke="#e4e3df" />
+              <text x="142" y="14.0" text-anchor="end" font-size="12" fill="#52514e">10 · 1080p · 4.11 Mbps</text>
+              <polyline
+                points="150.0,173.0 154.9,173.0 154.9,205.0 162.4,205.0 162.4,205.0 174.3,205.0 174.3,173.0 184.6,173.0 184.6,173.0 197.6,173.0 197.6,141.0 212.2,141.0 212.2,109.0 226.8,109.0 226.8,109.0 240.4,109.0 240.4,109.0 250.6,109.0 250.6,109.0 265.8,109.0 265.8,109.0 279.9,109.0 279.9,109.0 291.8,109.0 291.8,109.0 304.2,109.0 304.2,109.0 317.2,109.0 317.2,109.0 328.0,109.0 328.0,109.0 342.1,109.0 342.1,109.0 352.9,109.0 352.9,109.0 363.2,109.0 363.2,109.0 372.9,109.0 372.9,109.0 382.7,109.0 382.7,109.0 392.4,109.0 392.4,109.0 404.8,109.0 404.8,109.0 416.2,109.0 416.2,109.0 425.9,109.0 425.9,109.0 435.7,109.0 435.7,109.0 444.9,109.0 444.9,109.0 454.6,109.0 454.6,109.0 462.7,109.0 462.7,109.0 472.5,109.0 472.5,109.0 483.8,109.0 483.8,109.0 497.9,109.0 497.9,109.0 510.3,109.0 510.3,109.0 519.0,109.0 519.0,109.0 527.1,109.0 527.1,109.0 536.3,109.0 536.3,109.0 550.4,109.0 550.4,109.0 558.0,109.0 558.0,45.0 571.5,45.0 571.5,45.0 582.8,45.0 582.8,45.0 591.0,45.0 591.0,45.0 603.9,45.0 603.9,45.0 621.3,45.0 621.3,45.0 633.7,45.0 633.7,45.0 645.6,45.0 645.6,77.0 664.0,77.0 664.0,45.0 664.0,45.0"
+                fill="none"
+                stroke="#eb6834"
+                stroke-width="2.5"
+              />
+              <polyline
+                points="150.0,169.0 154.9,169.0 154.9,201.0 162.4,201.0 162.4,201.0 174.3,201.0 174.3,169.0 184.6,169.0 184.6,169.0 197.6,169.0 197.6,137.0 212.2,137.0 212.2,105.0 226.8,105.0 226.8,105.0 240.4,105.0 240.4,105.0 250.6,105.0 250.6,105.0 265.8,105.0 265.8,105.0 279.9,105.0 279.9,105.0 291.8,105.0 291.8,105.0 304.2,105.0 304.2,73.0 317.2,73.0 317.2,73.0 328.0,73.0 328.0,73.0 342.1,73.0 342.1,73.0 352.9,73.0 352.9,73.0 363.2,73.0 363.2,73.0 372.9,73.0 372.9,73.0 382.7,73.0 382.7,73.0 392.4,73.0 392.4,73.0 404.8,73.0 404.8,73.0 416.2,73.0 416.2,73.0 425.9,73.0 425.9,73.0 435.7,73.0 435.7,73.0 444.9,73.0 444.9,73.0 454.6,73.0 454.6,73.0 462.7,73.0 462.7,73.0 472.5,73.0 472.5,73.0 483.8,73.0 483.8,73.0 497.9,73.0 497.9,73.0 510.3,73.0 510.3,73.0 519.0,73.0 519.0,73.0 527.1,73.0 527.1,73.0 536.3,73.0 536.3,73.0 550.4,73.0 550.4,73.0 558.0,73.0 558.0,41.0 571.5,41.0 571.5,41.0 582.8,41.0 582.8,41.0 591.0,41.0 591.0,41.0 603.9,41.0 603.9,41.0 621.3,41.0 621.3,41.0 633.7,41.0 633.7,41.0 645.6,41.0 645.6,73.0 664.0,73.0 664.0,41.0 664.0,41.0"
+                fill="none"
+                stroke="#2a78d6"
+                stroke-width="2.5"
+              />
+              <circle cx="154.9" cy="100.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="162.4" cy="100.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="174.3" cy="68.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="184.6" cy="68.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="197.6" cy="68.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="212.2" cy="68.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="226.8" cy="100.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="240.4" cy="68.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="250.6" cy="68.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="265.8" cy="68.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="279.9" cy="36.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="291.8" cy="36.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="304.2" cy="68.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="317.2" cy="68.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="328.0" cy="36.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="342.1" cy="36.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="352.9" cy="68.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="363.2" cy="68.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="372.9" cy="68.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="382.7" cy="68.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="392.4" cy="68.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="404.8" cy="68.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="416.2" cy="36.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="425.9" cy="36.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="435.7" cy="100.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="444.9" cy="68.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="454.6" cy="36.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="462.7" cy="68.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="472.5" cy="68.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="483.8" cy="68.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="497.9" cy="68.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="510.3" cy="36.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="519.0" cy="36.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="527.1" cy="36.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="536.3" cy="36.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="550.4" cy="36.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="558.0" cy="4.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="571.5" cy="68.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="582.8" cy="36.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="591.0" cy="4.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="603.9" cy="36.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="621.3" cy="36.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="633.7" cy="36.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="645.6" cy="68.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="664.0" cy="68.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <text x="142" y="328" text-anchor="end" font-size="12" fill="#52514e">our probes</text>
+              <circle cx="291.8" cy="324" r="4.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="304.2" cy="324" r="4.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="1.5" />
+              <text x="150.0" y="352" text-anchor="middle" font-size="12" fill="#52514e">30 s</text>
+              <text x="258.2" y="352" text-anchor="middle" font-size="12" fill="#52514e">50 s</text>
+              <text x="366.4" y="352" text-anchor="middle" font-size="12" fill="#52514e">70 s</text>
+              <text x="474.6" y="352" text-anchor="middle" font-size="12" fill="#52514e">90 s</text>
+              <text x="582.8" y="352" text-anchor="middle" font-size="12" fill="#52514e">110 s</text>
+              <line x1="150" x2="168" y1="370" y2="370" stroke="#eb6834" stroke-width="2.5" />
+              <text x="174" y="374" font-size="12" fill="#0b0b0b">Puffer's ABR (recorded)</text>
+              <line x1="320" x2="338" y1="370" y2="370" stroke="#2a78d6" stroke-width="2.5" />
+              <text x="344" y="374" font-size="12" fill="#0b0b0b">with our probes (replayed)</text>
+              <circle cx="156" cy="390" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <text x="166" y="394" font-size="12" fill="#0b0b0b">highest rung the network could carry</text>
+              <circle cx="420" cy="390" r="4.5" fill="#2a78d6" />
+              <text x="430" y="394" font-size="12" fill="#0b0b0b">passing probe</text>
+            </svg>
+          </div>
+          <div>
+            <ul class="tight">
+              <li>A real viewer of PBS, on <b>Fugu</b>, Puffer's own published ABR.</li>
+              <li>From about 34 s the <b>network</b> (circles) could carry rung 8, often rung 9.</li>
+              <li><b>Fugu</b> (orange) stayed at rung 7 for over a minute.</li>
+              <li>
+                After 10 s with no move, <b>our probes</b> at 56 s and 58 s pass, and the viewer moves up to rung 8
+                (blue).
+              </li>
+              <li>
+                Fugu only moved up by itself at 105 s: probing gave this viewer <b>45 s more</b> at the higher rung, for
+                <b>2 small probes</b>.
+              </li>
+            </ul>
+          </div>
+        </div>
       </div>
+      <div class="note">Stream 4292 of the day, lower bound, from 30 s to 125 s of the stream.</div>
     </section>
     <section class="slide">
       <h2>Steps 4 and 5: bigger audiences and the relay</h2>
@@ -953,9 +943,7 @@
                 A Puffer viewer at 4.8 Mbps, sent as one object per frame at 30 frames/s, is 15 packets per object:<br />30
                 × (11 + 6.5 × 15) µs = 3.3 ms each second = <b>0.33 % of a core</b>.
               </li>
-              <li>
-                A probe at 0.87 Mbps, 50 small objects/s: about 0.0015 % of a core per viewer, averaged over the day.
-              </li>
+              <li>A probe at about 0.8 Mbps, 50 small objects/s for 1 s, costs about 1.2 ms of one core.</li>
               <li>
                 Viewers start to fall behind at <b>75–85 %</b> CPU, not 100 %: every object must reach every viewer
                 before the next one is due. So we count a core as full at 75 %.
@@ -1032,7 +1020,7 @@
       </div>
     </section>
     <section class="slide">
-      <h2>Result 1: how often viewers probe</h2>
+      <h2>Result 1: missed up-switches, and what probing gains</h2>
       <div class="body">
         <div class="two wide-left">
           <div>
@@ -1077,65 +1065,128 @@
               <rect x="565.7" y="107.6" width="21.7" height="16.4" rx="2" fill="#2a78d6" />
               <rect x="589.3" y="108.7" width="21.7" height="15.3" rx="2" fill="#2a78d6" />
             </svg>
-            <p class="charttitle">Probes per viewer per hour, by hour (UTC)</p>
+            <p class="charttitle">Probes per viewer per hour, by hour (UTC), lower bound</p>
             <svg viewBox="0 0 620 150" width="620" height="150">
               <line x1="44" x2="612" y1="124" y2="124" stroke="#e4e3df" stroke-width="1" />
               <text x="38" y="128" text-anchor="end" font-size="12" fill="#52514e">0</text>
               <line x1="44" x2="612" y1="67.0" y2="67.0" stroke="#e4e3df" stroke-width="1" />
-              <text x="38" y="71.0" text-anchor="end" font-size="12" fill="#52514e">30</text>
+              <text x="38" y="71.0" text-anchor="end" font-size="12" fill="#52514e">1</text>
               <line x1="44" x2="612" y1="10" y2="10" stroke="#e4e3df" stroke-width="1" />
-              <text x="38" y="14" text-anchor="end" font-size="12" fill="#52514e">60</text>
-              <rect x="45.0" y="95.6" width="21.7" height="28.4" rx="2" fill="#2a78d6" />
+              <text x="38" y="14" text-anchor="end" font-size="12" fill="#52514e">2</text>
+              <rect x="45.0" y="57.6" width="21.7" height="66.4" rx="2" fill="#2a78d6" />
               <text x="55.8" y="142" text-anchor="middle" font-size="12" fill="#52514e">11:00</text>
-              <rect x="68.7" y="80.7" width="21.7" height="43.3" rx="2" fill="#2a78d6" />
-              <rect x="92.3" y="81.4" width="21.7" height="42.6" rx="2" fill="#2a78d6" />
-              <rect x="116.0" y="49.8" width="21.7" height="74.2" rx="2" fill="#2a78d6" />
+              <rect x="68.7" y="84.2" width="21.7" height="39.8" rx="2" fill="#2a78d6" />
+              <rect x="92.3" y="117.6" width="21.7" height="6.4" rx="2" fill="#2a78d6" />
+              <rect x="116.0" y="90.2" width="21.7" height="33.8" rx="2" fill="#2a78d6" />
               <text x="126.8" y="142" text-anchor="middle" font-size="12" fill="#52514e">14:00</text>
-              <rect x="139.7" y="52.5" width="21.7" height="71.5" rx="2" fill="#2a78d6" />
-              <rect x="163.3" y="50.0" width="21.7" height="74.0" rx="2" fill="#2a78d6" />
-              <rect x="187.0" y="55.4" width="21.7" height="68.6" rx="2" fill="#2a78d6" />
+              <rect x="139.7" y="95.7" width="21.7" height="28.3" rx="2" fill="#2a78d6" />
+              <rect x="163.3" y="43.4" width="21.7" height="80.6" rx="2" fill="#2a78d6" />
+              <rect x="187.0" y="97.1" width="21.7" height="26.9" rx="2" fill="#2a78d6" />
               <text x="197.8" y="142" text-anchor="middle" font-size="12" fill="#52514e">17:00</text>
-              <rect x="210.7" y="41.2" width="21.7" height="82.8" rx="2" fill="#2a78d6" />
-              <rect x="234.3" y="56.7" width="21.7" height="67.3" rx="2" fill="#2a78d6" />
-              <rect x="258.0" y="50.4" width="21.7" height="73.6" rx="2" fill="#2a78d6" />
+              <rect x="210.7" y="69.2" width="21.7" height="54.8" rx="2" fill="#2a78d6" />
+              <rect x="234.3" y="69.2" width="21.7" height="54.8" rx="2" fill="#2a78d6" />
+              <rect x="258.0" y="96.2" width="21.7" height="27.8" rx="2" fill="#2a78d6" />
               <text x="268.8" y="142" text-anchor="middle" font-size="12" fill="#52514e">20:00</text>
-              <rect x="281.7" y="47.7" width="21.7" height="76.3" rx="2" fill="#2a78d6" />
-              <rect x="305.3" y="73.5" width="21.7" height="50.5" rx="2" fill="#2a78d6" />
-              <rect x="329.0" y="81.4" width="21.7" height="42.6" rx="2" fill="#2a78d6" />
+              <rect x="281.7" y="79.9" width="21.7" height="44.1" rx="2" fill="#2a78d6" />
+              <rect x="305.3" y="78.3" width="21.7" height="45.7" rx="2" fill="#2a78d6" />
+              <rect x="329.0" y="83.8" width="21.7" height="40.2" rx="2" fill="#2a78d6" />
               <text x="339.8" y="142" text-anchor="middle" font-size="12" fill="#52514e">23:00</text>
-              <rect x="352.7" y="51.5" width="21.7" height="72.5" rx="2" fill="#2a78d6" />
-              <rect x="376.3" y="33.7" width="21.7" height="90.3" rx="2" fill="#2a78d6" />
-              <rect x="400.0" y="49.7" width="21.7" height="74.3" rx="2" fill="#2a78d6" />
+              <rect x="352.7" y="67.9" width="21.7" height="56.1" rx="2" fill="#2a78d6" />
+              <rect x="376.3" y="76.1" width="21.7" height="47.9" rx="2" fill="#2a78d6" />
+              <rect x="400.0" y="69.6" width="21.7" height="54.4" rx="2" fill="#2a78d6" />
               <text x="410.8" y="142" text-anchor="middle" font-size="12" fill="#52514e">02:00</text>
-              <rect x="423.7" y="33.7" width="21.7" height="90.3" rx="2" fill="#2a78d6" />
-              <rect x="447.3" y="22.6" width="21.7" height="101.4" rx="2" fill="#2a78d6" />
-              <rect x="471.0" y="14.4" width="21.7" height="109.6" rx="2" fill="#2a78d6" />
+              <rect x="423.7" y="38.0" width="21.7" height="86.0" rx="2" fill="#2a78d6" />
+              <rect x="447.3" y="59.3" width="21.7" height="64.7" rx="2" fill="#2a78d6" />
+              <rect x="471.0" y="-24.6" width="21.7" height="148.6" rx="2" fill="#2a78d6" />
               <text x="481.8" y="142" text-anchor="middle" font-size="12" fill="#52514e">05:00</text>
-              <rect x="494.7" y="42.2" width="21.7" height="81.8" rx="2" fill="#2a78d6" />
-              <rect x="518.3" y="37.9" width="21.7" height="86.1" rx="2" fill="#2a78d6" />
-              <rect x="542.0" y="61.2" width="21.7" height="62.8" rx="2" fill="#2a78d6" />
+              <rect x="494.7" y="5.4" width="21.7" height="118.6" rx="2" fill="#2a78d6" />
+              <rect x="518.3" y="20.4" width="21.7" height="103.6" rx="2" fill="#2a78d6" />
+              <rect x="542.0" y="79.9" width="21.7" height="44.1" rx="2" fill="#2a78d6" />
               <text x="552.8" y="142" text-anchor="middle" font-size="12" fill="#52514e">08:00</text>
-              <rect x="565.7" y="86.7" width="21.7" height="37.3" rx="2" fill="#2a78d6" />
-              <rect x="589.3" y="91.9" width="21.7" height="32.1" rx="2" fill="#2a78d6" />
+              <rect x="565.7" y="81.2" width="21.7" height="42.8" rx="2" fill="#2a78d6" />
+              <rect x="589.3" y="4.2" width="21.7" height="119.8" rx="2" fill="#2a78d6" />
             </svg>
           </div>
           <div>
-            <ul>
-              <li>A viewer probes about <b>38 times per hour</b> watched (33 with the high reading).</li>
+            <ul class="tight">
+              <li><b>2,487</b> missed up-switches caught in the day, in 627 streams.</li>
+              <li><b>0.96–1.45 probes</b> per hour watched.</li>
               <li>
-                <b>64 %</b> of all probes come in a viewer's <b>first 2 minutes</b>: the climb from the lowest rung, two
-                probes per rung.
+                86 % of the time Puffer reached the rung itself later: a median <b>4.5 s</b> later, 18 s or more for 1
+                in 10.
               </li>
-              <li>92–94 % of probes pass.</li>
-              <li>A probe asks for about <b>0.87 Mbps</b> for 1 second.</li>
+              <li>13 % ended when the network dropped first.</li>
+              <li>In all, viewers spent <b>6 hours</b> more at a higher rung.</li>
+              <li>With a <b>5 s</b> wait instead of 10 s: 6,887 caught, 12.4 hours more, for 3–4 probes per hour.</li>
             </ul>
           </div>
         </div>
       </div>
-      <div class="note">Viewers level off at about 490 from 17:00 to 04:00 UTC (US afternoon and evening).</div>
     </section>
     <section class="slide">
-      <h2>Result 2: the cost on the relay</h2>
+      <h2>Result 2: by ABR algorithm</h2>
+      <div class="body">
+        <table class="grid nums">
+          <tr>
+            <th>Puffer's ABR</th>
+            <th>Hours watched</th>
+            <th>Probes per hour (lower–upper)</th>
+            <th>Missed up-switches caught</th>
+          </tr>
+          <tr>
+            <td>Fugu, as published (puffer_ttp_20190202)</td>
+            <td>1,140</td>
+            <td>0.19–0.53</td>
+            <td>60</td>
+          </tr>
+          <tr>
+            <td>Fugu variant cl3</td>
+            <td>1,123</td>
+            <td>0.12–0.59</td>
+            <td>43</td>
+          </tr>
+          <tr>
+            <td>Maguro</td>
+            <td>1,119</td>
+            <td>0.34–0.84</td>
+            <td>137</td>
+          </tr>
+          <tr>
+            <td>BBA (linear_bba)</td>
+            <td>1,110</td>
+            <td>0.47–0.82</td>
+            <td>181</td>
+          </tr>
+          <tr>
+            <td>Unagi</td>
+            <td>1,145</td>
+            <td>0.82–1.41</td>
+            <td>339</td>
+          </tr>
+          <tr>
+            <td>Fugu variant cl4</td>
+            <td>1,167</td>
+            <td>1.88–2.71</td>
+            <td>621</td>
+          </tr>
+          <tr>
+            <td>BOLA (bola_causalsim)</td>
+            <td>1,090</td>
+            <td>2.91–3.25</td>
+            <td>1,106</td>
+          </tr>
+        </table>
+        <ul class="tight">
+          <li><b>Every ABR missed some up-switches</b>, even the best.</li>
+          <li>The better the ABR, the fewer probes: from about 0.1 per hour to 3. The relay's load follows the ABR.</li>
+        </ul>
+      </div>
+      <div class="note">
+        Each Puffer session is randomly given one ABR, so the groups see similar viewers and networks.
+      </div>
+    </section>
+    <section class="slide">
+      <h2>Result 3: the cost on the relay</h2>
       <div class="body">
         <div class="two">
           <div class="box">
@@ -1146,11 +1197,11 @@
               </tr>
               <tr>
                 <td>CPU per viewer, probes</td>
-                <td>0.0011–0.0017 % of a core</td>
+                <td>0.00003–0.00006 % of a core</td>
               </tr>
               <tr>
                 <td><b>Probing's share of relay CPU</b></td>
-                <td><b>0.3–0.5 %</b></td>
+                <td><b>0.01–0.02 %</b></td>
               </tr>
             </table>
           </div>
@@ -1159,48 +1210,50 @@
             <table class="plain nums">
               <tr>
                 <td>1 core</td>
-                <td>229</td>
+                <td>230</td>
               </tr>
               <tr>
                 <td>2 cores</td>
-                <td>428</td>
+                <td>431</td>
               </tr>
               <tr>
                 <td>4 cores</td>
-                <td>758</td>
+                <td>762</td>
               </tr>
               <tr>
                 <td>6 cores</td>
-                <td>1,019</td>
+                <td>1,024</td>
               </tr>
               <tr>
                 <td>8 cores</td>
-                <td>1,231</td>
+                <td>1,237</td>
               </tr>
             </table>
           </div>
         </div>
         <p style="margin-top: 28px">
-          The video is almost all of the work. At 4.8 Mbps each, 1,231 viewers also need about 6 Gbps of network.
+          The video is almost all of the work. At 4.8 Mbps each, 1,237 viewers also need about 6 Gbps of network.
         </p>
       </div>
       <div class="note">Each core counted as full at 75 %, where our lab test saw viewers start to fall behind.</div>
     </section>
     <section class="slide">
-      <h2>Result 3: probes at the same moment</h2>
+      <h2>Result 4: probes at the same moment</h2>
       <div class="body">
         <div class="two wide-left">
           <div>
-            <p class="charttitle">Most probes running at once, by audience size</p>
+            <p class="charttitle">Most probes running at once, by audience size (lower bound)</p>
             <svg viewBox="0 0 560 300" width="560" height="300">
               <line x1="50" x2="470" y1="260.0" y2="260.0" stroke="#e4e3df" />
               <text x="44" y="264.0" text-anchor="end" font-size="12" fill="#52514e">0</text>
-              <line x1="50" x2="470" y1="178.00000000000003" y2="178.00000000000003" stroke="#e4e3df" />
-              <text x="44" y="182.00000000000003" text-anchor="end" font-size="12" fill="#52514e">200</text>
-              <line x1="50" x2="470" y1="96.00000000000001" y2="96.00000000000001" stroke="#e4e3df" />
-              <text x="44" y="100.00000000000001" text-anchor="end" font-size="12" fill="#52514e">400</text>
+              <line x1="50" x2="470" y1="198.5" y2="198.5" stroke="#e4e3df" />
+              <text x="44" y="202.5" text-anchor="end" font-size="12" fill="#52514e">100</text>
+              <line x1="50" x2="470" y1="137.0" y2="137.0" stroke="#e4e3df" />
+              <text x="44" y="141.0" text-anchor="end" font-size="12" fill="#52514e">200</text>
+              <line x1="50" x2="470" y1="75.5" y2="75.5" stroke="#e4e3df" />
+              <text x="44" y="79.5" text-anchor="end" font-size="12" fill="#52514e">300</text>
               <line x1="50" x2="470" y1="14.0" y2="14.0" stroke="#e4e3df" />
-              <text x="44" y="18.0" text-anchor="end" font-size="12" fill="#52514e">600</text>
+              <text x="44" y="18.0" text-anchor="end" font-size="12" fill="#52514e">400</text>
               <text x="50.0" y="282" text-anchor="middle" font-size="12" fill="#52514e">0</text>
               <text x="170.0" y="282" text-anchor="middle" font-size="12" fill="#52514e">2,000</text>
               <text x="290.0" y="282" text-anchor="middle" font-size="12" fill="#52514e">4,000</text>
@@ -1211,60 +1264,57 @@
               <line
                 x1="50"
                 x2="470"
-                y1="233.76"
-                y2="233.76"
+                y1="220.64"
+                y2="220.64"
                 stroke="#52514e"
                 stroke-width="1.5"
                 stroke-dasharray="5 4"
               />
-              <text x="476" y="237.76" font-size="12" fill="#52514e">limit 64</text>
+              <text x="476" y="224.64" font-size="12" fill="#52514e">limit 64</text>
               <polyline
-                points="69.7,248.9 89.5,237.9 148.7,204.7 247.3,149.3 444.7,38.6"
+                points="69.7,249.5 89.5,239.1 148.7,207.7 247.3,155.4 444.7,50.9"
                 fill="none"
                 stroke="#eb6834"
                 stroke-width="2"
               />
-              <circle cx="69.7" cy="248.9" r="4.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2" />
-              <circle cx="89.5" cy="237.9" r="4.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2" />
-              <circle cx="148.7" cy="204.7" r="4.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2" />
-              <circle cx="247.3" cy="149.3" r="4.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2" />
-              <circle cx="444.7" cy="38.6" r="4.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2" />
-              <text x="452.7" y="42.6" font-size="13" fill="#0b0b0b">in step</text>
+              <circle cx="69.7" cy="249.5" r="4.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2" />
+              <circle cx="89.5" cy="239.1" r="4.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2" />
+              <circle cx="148.7" cy="207.7" r="4.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2" />
+              <circle cx="247.3" cy="155.4" r="4.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2" />
+              <circle cx="444.7" cy="50.9" r="4.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2" />
+              <text x="452.7" y="54.9" font-size="13" fill="#0b0b0b">in step</text>
               <polyline
-                points="69.7,248.9 89.5,242.8 148.7,230.1 247.3,206.3 444.7,164.1"
+                points="69.7,249.5 89.5,245.2 148.7,245.2 247.3,240.3 444.7,234.2"
                 fill="none"
                 stroke="#2a78d6"
                 stroke-width="2"
               />
-              <circle cx="69.7" cy="248.9" r="4.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2" />
-              <circle cx="89.5" cy="242.8" r="4.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2" />
-              <circle cx="148.7" cy="230.1" r="4.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2" />
-              <circle cx="247.3" cy="206.3" r="4.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2" />
-              <circle cx="444.7" cy="164.1" r="4.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2" />
-              <text x="452.7" y="168.1" font-size="13" fill="#0b0b0b">spread out</text>
+              <circle cx="69.7" cy="249.5" r="4.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2" />
+              <circle cx="89.5" cy="245.2" r="4.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2" />
+              <circle cx="148.7" cy="245.2" r="4.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2" />
+              <circle cx="247.3" cy="240.3" r="4.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2" />
+              <circle cx="444.7" cy="234.2" r="4.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2" />
+              <text x="452.7" y="238.2" font-size="13" fill="#0b0b0b">spread out</text>
             </svg>
           </div>
           <div>
-            <ul>
-              <li>Puffer's own day: at most <b>27</b> probes at once.</li>
+            <ul class="tight">
+              <li>Puffer's own day: at most <b>17</b> probes at once (18 for the upper bound).</li>
               <li>
-                That peak is a real event: <b>22 viewers of one channel</b>, who started hours apart, probed in the same
-                second. Something on the channel knocked them all down together.
+                That peak is a real event: <b>17 viewers of one channel, all on BOLA</b>, probed in the same second at
+                16:56 UTC. Something on the channel held them all below a rung at once.
               </li>
               <li>So real viewers <b>do fall into step</b>. The in-step line is not only theory.</li>
-              <li>
-                Above the dashed line, the relay refuses some probes for a moment. They ask again 1 s later, and the
-                peak passes: see the next slide.
-              </li>
+              <li>Even in step, 1,645 viewers peak at 85 probes, about 0.13 of a core, for a moment.</li>
             </ul>
           </div>
         </div>
       </div>
     </section>
     <section class="slide">
-      <h2>Result 4: the relay's limit on probes</h2>
+      <h2>Result 5: the relay's limit on probes</h2>
       <div class="body">
-        <p>Share of probes refused at least once (low reading; the high reading is lower):</p>
+        <p>Share of probes refused at least once, lower bound (spread out; in step in brackets):</p>
         <table class="grid nums center">
           <tr>
             <th>Limit</th>
@@ -1276,51 +1326,45 @@
           </tr>
           <tr>
             <td>16</td>
-            <td>0.9 %</td>
-            <td class="bad">over 20 %</td>
-            <td></td>
-            <td></td>
-            <td></td>
+            <td>0.01 %</td>
+            <td>0.1 % (0.9 %)</td>
+            <td>0.1 % (4.8 %)</td>
+            <td>0.2 % (17 %)</td>
+            <td>0.8 % (<span class="bad">over 20 %</span>)</td>
           </tr>
           <tr>
             <td>32</td>
             <td>0 %</td>
-            <td>0.1 %</td>
-            <td class="bad">over 20 %</td>
-            <td></td>
-            <td></td>
+            <td>0 %</td>
+            <td>0 % (1.5 %)</td>
+            <td>0 % (4.8 %)</td>
+            <td>0.02 % (17 %)</td>
           </tr>
           <tr>
             <td><b>64 (default)</b></td>
             <td>0 %</td>
             <td>0 %</td>
-            <td>0.01 % (in step 3.5 %)</td>
-            <td class="bad">over 20 %</td>
-            <td></td>
+            <td>0 % (0.09 %)</td>
+            <td>0 % (1.5 %)</td>
+            <td>0 % (4.8 %)</td>
           </tr>
           <tr>
             <td>128</td>
             <td>0 %</td>
             <td>0 %</td>
             <td>0 %</td>
-            <td>0 % (in step 3.5 %)</td>
-            <td class="bad">over 20 %</td>
-          </tr>
-          <tr>
-            <td>256</td>
-            <td>0 %</td>
-            <td>0 %</td>
-            <td>0 %</td>
-            <td>0 %</td>
-            <td>0 % (in step 3.5 %)</td>
+            <td>0 % (0.09 %)</td>
+            <td>0 % (1.5 %)</td>
           </tr>
         </table>
-        <ul>
-          <li>The default of 64 refuses nothing up to 1,645 viewers, more than one 8-core relay serves.</li>
-          <li>Too small, a limit fails <b>all at once</b>: refused probes all retry after exactly 1 s and pile up.</li>
+        <ul class="tight">
           <li>
-            <b>Sizing rule: one probe slot per 25 viewers</b> the relay can serve. 64 probes at once cost about 0.1 of a
-            core.
+            With real viewers, the default of 64 <b>never refuses a probe</b> for an audience one 8-core relay serves
+            (about 1,240), even in step.
+          </li>
+          <li>
+            Real probing needs far less than 64. The limit is there for <b>floods</b>: a client, or many, asking for
+            probes on purpose. Without it, probes are a cheap way to load a relay.
           </li>
         </ul>
       </div>
@@ -1331,17 +1375,18 @@
         <ul>
           <li><b>One day of one service.</b> More days (a weekday, a big live event) would show how much it varies.</li>
           <li>
-            <b>Puffer's top rung is only 3–5 Mbps.</b> A service with a higher top rung keeps more viewers below the
-            top, so they probe more.
+            <b>After our probes move a viewer up, Puffer's recorded moves go on.</b> A real ABR would react to the
+            higher rung; the replay can't know how.
           </li>
           <li>
-            <b>The network speed is estimated</b> from Puffer's chunks, two ways, because neither reading is exact.
+            <b>The network speed is estimated</b> from Puffer's chunks. We use the cautious reading, so the missed
+            up-switches we find are real, and there may be more.
+          </li>
+          <li>
+            <b>Puffer's top rung is only 3–5 Mbps.</b> A service with a higher top rung keeps more viewers below the
+            top.
           </li>
           <li><b>The relay costs come from our 6-core lab host.</b> The 8-core numbers are the model's estimate.</li>
-          <li>
-            The result is an <b>upper bound</b>: viewers already watching at the start of the day, and one of our
-            player's rules, were left out in the direction that adds probes.
-          </li>
         </ul>
       </div>
     </section>
@@ -1349,16 +1394,13 @@
       <h2>Summary</h2>
       <div class="body">
         <ul class="big">
+          <li>We added our probing to <b>Puffer's own ABRs</b>, replayed over one day of real viewers.</li>
           <li>
-            We replayed one day of <b>real viewers' networks</b> (Stanford's Puffer) through our player's probing rules.
+            Every ABR, even the best, <b>missed up-switches</b>. Probing caught 2,487 of them and gave viewers 6 hours
+            more at a higher rung.
           </li>
-          <li>Probing costs the relay <b>0.3–0.5 %</b> of its CPU. The video is the rest.</li>
-          <li>Most probing is the <b>start-up climb</b>, one rung at a time.</li>
-          <li>
-            Real viewers <b>fall into step</b> on shared events. The relay's limit on probes at once keeps such bursts,
-            and floods, bounded.
-          </li>
-          <li>The default limit of <b>64</b> fits one relay's whole audience, with room to spare.</li>
+          <li>The cost is tiny: about <b>1–1.5 probes per hour</b> watched, <b>0.01–0.02 %</b> of the relay's CPU.</li>
+          <li>Viewers do fall into step, but probes at once stay far below the relay's limit of 64.</li>
         </ul>
       </div>
       <div class="note">

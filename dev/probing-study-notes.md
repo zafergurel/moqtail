@@ -619,3 +619,12 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
 - 2026-12-06: the post outline has the Puffer results (12.4).
 - 2026-12-06: a PDF deck of the Puffer results for the advisor (`dev/probing-puffer-deck/`). Its example viewer (stream 1261) shows the climb's cause: the 10 s stuck probe fires before SWMA's 15 s cool-off ends, so SWMA's jump to the top never gets its second pass; the player climbs one rung at a time (9 steps, 20 probes, ~2 min on a 12.8 Mbps network).
 - 2026-12-06: why 2026-11-29 (the user: important; in the deck and model doc 9.1): recent, busy (99th percentile of all 2,855 days by `video_sent` size, 96th of the last 12 months; Sunday after Thanksgiving; weekday ≈ half), a whole day. Picked as the larger of two recent days, ranked afterwards.
+- 2026-12-06: the Puffer replay rebuilt on Puffer's own ABRs (the user: the SWMA example showed
+  SWMA's slow climb, not where probing helps). Probing added only where an ABR sat 10 s below a
+  rung the network could carry; lower bound (probe only where it passes) and upper (probe when
+  stalled). Results: 2,487 missed up-switches caught; Puffer got there itself a median 4.5 s later
+  (p90 18 s); 0.96–1.45 probes per watch hour; 0.01–0.02 % of relay CPU; at most 17 at once
+  (17 BOLA viewers of `fox` in one second); the limit of 64 never refuses one within a relay's
+  audience. Per ABR, 0.12–0.19 probes/h (Fugu) to 2.9–3.3 (BOLA). With a 5 s wait: 6,887
+  caught, 3.0–3.9 probes/h. The user's rationale, in the deck and model doc 9.2: probing is for
+  any ABR; a good ABR needs less, but still some.

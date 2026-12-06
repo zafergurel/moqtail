@@ -15,21 +15,22 @@
 
 """Builds the Puffer results deck (deck.html); print it to PDF with Chrome.
 
-Numbers come from `puffer_replay.py load` on 2026-11-29 (dev/probing-abr-load-model.md, section 9).
+Numbers come from `puffer_replay.py replay` and `load` on 2026-11-29
+(dev/probing-abr-load-model.md, section 9).
 """
 
 import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-# Per hour from 11:00 UTC: viewers watching on average, probes started (low network reading)
-HOURLY = [(126.1, 1882), (131.9, 3003), (151.1, 3390), (227.6, 8888), (370.8, 13951), (475.8, 18525),
-          (490.0, 17683), (490.0, 21353), (489.9, 17349), (489.8, 18961), (489.6, 19665), (489.9, 13031),
-          (490.0, 10982), (486.0, 18543), (486.2, 23113), (478.9, 18727), (482.6, 22942), (371.1, 19802),
-          (204.0, 11763), (149.0, 6418), (103.4, 4684), (81.5, 2693), (72.0, 1415), (67.1, 1133)]
+# Per hour from 11:00 UTC: viewers watching on average; probes started, lower and upper bound
+VIEWERS = [126.1, 131.9, 151.1, 227.6, 370.8, 475.8, 490.0, 490.0, 489.9, 489.8, 489.6, 489.9, 490.0, 486.0, 486.2,
+           478.9, 482.6, 371.1, 204.0, 149.0, 103.4, 81.5, 72.0, 67.1]
+PROBES_LOWER = [147, 92, 17, 135, 184, 673, 231, 471, 471, 239, 379, 393, 346, 478, 409, 457, 728, 421, 532, 310, 188,
+                63, 54, 141]
 
-# Probes running at once, by audience: (viewers, spread out: most, in step: most)
-AT_ONCE = [(329, 27, 27), (658, 42, 54), (1645, 73, 135), (3289, 131, 270), (6579, 234, 540)]
+# Probes running at once, by audience (lower bound): (viewers, spread out: most, in step: most)
+AT_ONCE = [(329, 17, 17), (658, 24, 34), (1645, 24, 85), (3289, 32, 170), (6579, 42, 340)]
 
 BLUE = "#2a78d6"
 ORANGE = "#eb6834"
@@ -70,7 +71,7 @@ def at_once_chart(width=560, height=300):
     plot_w = width - left - right
     plot_h = height - bottom - top
     xs = [v for v, _, _ in AT_ONCE]
-    xmax, ymax = 7000, 600
+    xmax, ymax = 7000, 400
 
     def px(v):
         return left + plot_w * v / xmax
@@ -79,7 +80,7 @@ def at_once_chart(width=560, height=300):
         return top + plot_h * (1 - v / ymax)
 
     out = [f'<svg viewBox="0 0 {width} {height}" width="{width}" height="{height}">']
-    for y in (0, 200, 400, 600):
+    for y in (0, 100, 200, 300, 400):
         out.append(f'<line x1="{left}" x2="{left + plot_w}" y1="{py(y)}" y2="{py(y)}" stroke="{GRID}"/>')
         out.append(f'<text x="{left - 6}" y="{py(y) + 4}" text-anchor="end" font-size="12" fill="{INK2}">{y}</text>')
     for x in (0, 2000, 4000, 6000):
@@ -139,74 +140,68 @@ def ladder_table():
             + "".join(rows) + "</table>")
 
 
-# Stream 1261 (abc), low reading: (seconds, rung Mbps) after each switch; probes (seconds, kind, passed)
-EXAMPLE_RUNGS = [(0, 1), (14.4, 2), (27.4, 3), (40.4, 4), (53.4, 5), (66.4, 6), (79.4, 7), (92.4, 8), (105.4, 9),
-                 (124.9, 10)]
-EXAMPLE_PROBES = [(9.9, "gate", True), (11.4, "stuck", True), (12.9, "stuck", True)] + [
-    (t + d, "stuck", True) for t in (24.4, 37.4, 50.4, 63.4, 76.4, 89.4, 102.4) for d in (0, 1.5)] + [
-    (115.4, "stuck", False), (121.9, "stuck", True), (123.4, "stuck", True)]
-
-# Stream 1261 per chunk: (seconds, rung Puffer's own player chose, highest rung the network carried
-# over UP_MARGIN), from the same log
-EXAMPLE_REAL = [[0.0, 10, 10], [0.2, 8, 10], [0.7, 10, 10], [1.5, 8, 10], [2.4, 10, 10], [3.2, 10, 10], [3.5, 10, 10], [3.8, 10, 10], [4.2, 10, 10], [4.5, 10, 10], [5.8, 10, 10], [7.7, 10, 10], [9.9, 10, 10], [12.6, 10, 10], [14.6, 10, 10], [16.3, 10, 10], [18.7, 10, 10], [20.5, 10, 10], [22.1, 10, 10], [24.2, 10, 10], [25.9, 10, 10], [28.3, 10, 10], [29.8, 10, 10], [32.0, 10, 10], [34.4, 10, 10], [36.0, 10, 10], [38.2, 10, 10], [40.6, 10, 10], [42.9, 10, 10], [45.2, 10, 10], [46.6, 10, 10], [48.1, 10, 10], [49.9, 10, 10], [52.2, 10, 10], [54.0, 10, 10], [55.9, 10, 10], [58.0, 10, 10], [60.2, 10, 10], [61.9, 10, 10], [63.9, 10, 10], [65.9, 10, 10], [67.9, 10, 10], [69.8, 10, 10], [71.8, 10, 10], [73.8, 10, 10], [76.2, 10, 10], [78.4, 10, 10], [80.1, 10, 10], [82.0, 10, 10], [84.0, 10, 10], [86.1, 10, 10], [87.9, 10, 10], [89.7, 10, 10], [92.4, 10, 10], [94.3, 10, 10], [95.9, 10, 10], [98.5, 10, 10], [99.9, 10, 10], [101.8, 10, 10], [103.8, 10, 10], [105.7, 10, 10], [108.6, 10, 10], [110.6, 10, 10], [112.6, 10, 10], [114.8, 10, 9], [116.4, 10, 10], [118.3, 10, 10], [120.5, 10, 10], [122.0, 10, 10], [123.9, 10, 10], [126.2, 10, 10], [128.2, 10, 10], [131.1, 10, 10], [132.8, 10, 10], [134.2, 10, 10], [136.3, 10, 10], [138.2, 10, 10]]
+# Stream 4292 (PBS, Fugu as published, puffer_ttp_20190202), 140 s around its missed up-switch:
+# per chunk (seconds, Puffer's rung, ours, the highest rung the network carried over UP_MARGIN);
+# our probes (seconds, verdict)
+EXAMPLE_PATH = [[0.4, 5, 5, 7], [1.8, 4, 4, 7], [3.9, 5, 5, 7], [5.8, 5, 5, 7], [8.0, 6, 6, 7], [10.1, 6, 6, 7], [12.3, 6, 6, 7], [14.5, 6, 6, 7], [16.4, 6, 6, 7], [18.1, 6, 6, 7], [18.6, 2, 2, 7], [21.0, 5, 5, 7], [23.8, 6, 6, 7], [24.4, 2, 2, 7], [26.4, 5, 5, 7], [28.5, 6, 6, 7], [29.9, 5, 5, 7], [30.9, 4, 4, 7], [32.3, 4, 4, 7], [34.5, 5, 5, 8], [36.4, 5, 5, 8], [38.8, 6, 6, 8], [41.5, 7, 7, 8], [44.2, 7, 7, 7], [46.7, 7, 7, 8], [48.6, 7, 7, 8], [51.4, 7, 7, 8], [54.0, 7, 7, 9], [56.2, 7, 7, 9], [58.5, 7, 8, 8], [60.9, 7, 8, 8], [62.9, 7, 8, 9], [65.5, 7, 8, 9], [67.5, 7, 8, 8], [69.4, 7, 8, 8], [71.2, 7, 8, 8], [73.0, 7, 8, 8], [74.8, 7, 8, 8], [77.1, 7, 8, 8], [79.2, 7, 8, 9], [81.0, 7, 8, 9], [82.8, 7, 8, 7], [84.5, 7, 8, 8], [86.3, 7, 8, 9], [87.8, 7, 8, 8], [89.6, 7, 8, 8], [91.7, 7, 8, 8], [94.3, 7, 8, 8], [96.6, 7, 8, 9], [98.2, 7, 8, 9], [99.7, 7, 8, 9], [101.4, 7, 8, 9], [104.0, 7, 8, 9], [105.4, 9, 9, 10], [107.9, 9, 9, 8], [110.0, 9, 9, 9], [111.5, 9, 9, 10], [113.9, 9, 9, 9], [117.1, 9, 9, 9], [119.4, 9, 9, 9], [121.6, 8, 8, 8], [125.0, 9, 9, 8], [126.9, 7, 7, 8], [128.7, 7, 7, 8], [131.1, 8, 8, 8], [131.4, 5, 5, 7], [133.0, 6, 6, 8], [134.4, 5, 5, 8], [135.9, 7, 7, 8], [138.9, 9, 9, 7]]
+EXAMPLE_PROBES = [[18.1, "pass"], [56.2, "pass"], [58.5, "pass"]]
 
 
 def example_chart(width=680, height=410):
-    """The example viewer's rung over time, with its probes underneath."""
+    """The example viewer's rung over time: the network, Puffer's choice and ours; probes underneath."""
     left, right, top, bottom = 150, 16, 10, 112
     plot_w = width - left - right
     plot_h = height - top - bottom
-    tmax = 140
+    # The stretch around the missed up-switch
+    tmin, tmax = 30, 125
+    path = [row for i, row in enumerate(EXAMPLE_PATH)
+            if tmin <= row[0] <= tmax or (i + 1 < len(EXAMPLE_PATH) and EXAMPLE_PATH[i + 1][0] > tmin > row[0])]
 
     def px(t):
-        return left + plot_w * t / tmax
+        return left + plot_w * (max(t, tmin) - tmin) / (tmax - tmin)
 
     def py(rung):
         return top + plot_h * (10 - rung) / 9
 
+    def steps(index, offset):
+        pts = []
+        for i, row in enumerate(path):
+            end = path[i + 1][0] if i + 1 < len(path) else tmax
+            pts += [f"{px(row[0]):.1f},{py(row[index]) + offset:.1f}", f"{px(end):.1f},{py(row[index]) + offset:.1f}"]
+        return " ".join(pts)
+
     out = [f'<svg viewBox="0 0 {width} {height}" width="{width}" height="{height}">']
     for rung in range(1, 11):
-        mbps, fmt = LADDERS["abc"][rung - 1]
+        mbps, fmt = LADDERS["pbs"][rung - 1]
         out.append(f'<line x1="{left}" x2="{left + plot_w}" y1="{py(rung)}" y2="{py(rung)}" stroke="{GRID}"/>')
         out.append(f'<text x="{left - 8}" y="{py(rung) + 4}" text-anchor="end" font-size="12" fill="{INK2}">'
                    f'{rung} · {fmt.split("-")[0].split("x")[1]}p · {mbps:.2f} Mbps</text>')
-    real = []
-    for i, (t, rung, _) in enumerate(EXAMPLE_REAL):
-        end = EXAMPLE_REAL[i + 1][0] if i + 1 < len(EXAMPLE_REAL) else tmax
-        real += [f"{px(t):.1f},{py(rung) + 3:.1f}", f"{px(end):.1f},{py(rung) + 3:.1f}"]
-    out.append(f'<polyline points="{" ".join(real)}" fill="none" stroke="{ORANGE}" stroke-width="2.5"/>')
-    for t, _, carried in EXAMPLE_REAL:
-        out.append(f'<circle cx="{px(t):.1f}" cy="{py(carried) - 5:.1f}" r="2.6" fill="#fcfcfb" stroke="{INK2}" stroke-width="1"/>')
-    pts = []
-    for i, (t, rung) in enumerate(EXAMPLE_RUNGS):
-        end = EXAMPLE_RUNGS[i + 1][0] if i + 1 < len(EXAMPLE_RUNGS) else tmax
-        pts += [f"{px(t):.1f},{py(rung):.1f}", f"{px(end):.1f},{py(rung):.1f}"]
-    out.append(f'<polyline points="{" ".join(pts)}" fill="none" stroke="{BLUE}" stroke-width="2.5"/>')
+    out.append(f'<polyline points="{steps(1, 3)}" fill="none" stroke="{ORANGE}" stroke-width="2.5"/>')
+    out.append(f'<polyline points="{steps(2, -1)}" fill="none" stroke="{BLUE}" stroke-width="2.5"/>')
+    for row in path[1:]:
+        out.append(f'<circle cx="{px(row[0]):.1f}" cy="{py(row[3]) - 6:.1f}" r="2.6" fill="#fcfcfb" stroke="{INK2}" stroke-width="1"/>')
 
     lane = top + plot_h + 26
-    out.append(f'<text x="{left - 8}" y="{lane + 4}" text-anchor="end" font-size="12" fill="{INK2}">probes</text>')
-    for t, kind, passed in EXAMPLE_PROBES:
-        color = ORANGE if kind == "gate" else INK2
-        if passed:
-            out.append(f'<circle cx="{px(t):.1f}" cy="{lane}" r="4.5" fill="{color}" stroke="#fcfcfb" stroke-width="1.5"/>')
+    out.append(f'<text x="{left - 8}" y="{lane + 4}" text-anchor="end" font-size="12" fill="{INK2}">our probes</text>')
+    for t, verdict in EXAMPLE_PROBES:
+        if t < tmin:
+            continue
+        if verdict == "pass":
+            out.append(f'<circle cx="{px(t):.1f}" cy="{lane}" r="4.5" fill="{BLUE}" stroke="#fcfcfb" stroke-width="1.5"/>')
         else:
             out.append(f'<path d="M{px(t) - 5:.1f},{lane - 5} l10,10 m0,-10 l-10,10" stroke="{INK}" stroke-width="2"/>')
-    for t in (0, 20, 40, 60, 80, 100, 120, 140):
+    for t in (30, 50, 70, 90, 110):
         out.append(f'<text x="{px(t):.1f}" y="{lane + 28}" text-anchor="middle" font-size="12" fill="{INK2}">{t} s</text>')
     legend = lane + 50
-    out.append(f'<line x1="{left}" x2="{left + 18}" y1="{legend - 4}" y2="{legend - 4}" stroke="{BLUE}" stroke-width="2.5"/>'
-               f'<text x="{left + 24}" y="{legend}" font-size="12" fill="{INK}">our player (replayed)</text>')
-    out.append(f'<line x1="{left + 160}" x2="{left + 178}" y1="{legend - 4}" y2="{legend - 4}" stroke="{ORANGE}" stroke-width="2.5"/>'
-               f'<text x="{left + 184}" y="{legend}" font-size="12" fill="{INK}">Puffer\'s player (recorded)</text>')
-    out.append(f'<circle cx="{left + 346}" cy="{legend - 4}" r="3" fill="#fcfcfb" stroke="{INK2}" stroke-width="1"/>'
-               f'<text x="{left + 354}" y="{legend}" font-size="12" fill="{INK}">rung the network could carry</text>')
+    out.append(f'<line x1="{left}" x2="{left + 18}" y1="{legend - 4}" y2="{legend - 4}" stroke="{ORANGE}" stroke-width="2.5"/>'
+               f'<text x="{left + 24}" y="{legend}" font-size="12" fill="{INK}">Puffer\'s ABR (recorded)</text>')
+    out.append(f'<line x1="{left + 170}" x2="{left + 188}" y1="{legend - 4}" y2="{legend - 4}" stroke="{BLUE}" stroke-width="2.5"/>'
+               f'<text x="{left + 194}" y="{legend}" font-size="12" fill="{INK}">with our probes (replayed)</text>')
     legend += 20
-    out.append(f'<circle cx="{left + 6}" cy="{legend - 4}" r="4.5" fill="{ORANGE}"/>'
-               f'<text x="{left + 16}" y="{legend}" font-size="12" fill="{INK2}">probe: SWMA asks to go up</text>')
-    out.append(f'<circle cx="{left + 190}" cy="{legend - 4}" r="4.5" fill="{INK2}"/>'
-               f'<text x="{left + 200}" y="{legend}" font-size="12" fill="{INK2}">probe: 10 s below the top</text>')
-    out.append(f'<path d="M{left + 370},{legend - 9} l10,10 m0,-10 l-10,10" stroke="{INK}" stroke-width="2"/>'
-               f'<text x="{left + 386}" y="{legend}" font-size="12" fill="{INK2}">failed probe</text>')
+    out.append(f'<circle cx="{left + 6}" cy="{legend - 4}" r="2.6" fill="#fcfcfb" stroke="{INK2}" stroke-width="1"/>'
+               f'<text x="{left + 16}" y="{legend}" font-size="12" fill="{INK}">highest rung the network could carry</text>')
+    out.append(f'<circle cx="{left + 270}" cy="{legend - 4}" r="4.5" fill="{BLUE}"/>'
+               f'<text x="{left + 280}" y="{legend}" font-size="12" fill="{INK}">passing probe</text>')
     out.append("</svg>")
     return "".join(out)
 
@@ -217,8 +212,7 @@ def slide(title, body, note=""):
 
 
 def build():
-    viewers = [v for v, _ in HOURLY]
-    per_viewer = [p / v for v, p in HOURLY]
+    per_viewer = [p / v for v, p in zip(VIEWERS, PROBES_LOWER)]
     slides = []
 
     slides.append('''<section class="slide title">
@@ -229,29 +223,27 @@ def build():
 
     slides.append(slide("The short answer", '''
 <ul class="big">
-<li>With real viewers, probing is <b>0.3–0.5 %</b> of the relay's CPU. Sending the video is the rest.</li>
-<li>One 8-core relay can serve about <b>1,230</b> of these viewers. The video limits it, not probing.</li>
-<li>The relay's limit of <b>64 probes at once</b> never gets in the way for an audience one relay can serve.</li>
-<li>A limit that is too small fails all at once, not a little at a time. Rule of thumb: <b>one probe slot per 25 viewers</b>.</li>
+<li>Even good ABR algorithms <b>miss up-switches</b>: on a real day, viewers sat below a rung their network could carry <b>2,487 times</b>.</li>
+<li>Probing catches them with about <b>1–1.5 probes per hour</b> watched: <b>0.01–0.02 %</b> of the relay's CPU.</li>
+<li>Probes running at once stay small: at most <b>17</b> among 329 viewers. The relay's limit of 64 never refuses one for an audience one relay can serve.</li>
+<li>The better the ABR, the less probing it needs. But even the best ones in the data needed some.</li>
 </ul>'''))
 
     slides.append(slide("What a probe is", '''
 <div class="two">
 <div>
-<p>A video player watches at one quality (a <b>rung</b> of the bitrate ladder). Before it moves up a rung,
-it wants to know the network can carry it.</p>
-<p>A <b>probe</b> asks the relay for 1 second of extra traffic at the rate of the next rung. If that traffic
-arrives in time, the probe <b>passes</b> and the player moves up.</p>
-<p>So every probe is extra work for the relay. The question is how much, for real viewers.</p>
+<p>A video player watches at one quality (a <b>rung</b> of the bitrate ladder). Its <b>ABR</b> algorithm decides when to move up or down.</p>
+<p>Before moving up, the ABR wants to know the network can carry the next rung. If it can't tell, it stays put, maybe longer than it needs to.</p>
+<p>A <b>probe</b> asks the relay for 1 second of extra traffic at the next rung's rate. If it arrives in time, the probe <b>passes</b>. Every probe is extra work for the relay.</p>
 </div>
 <div class="box">
-<p class="boxtitle">Our player's rules</p>
-<ul>
-<li>Start at the lowest rung.</li>
-<li>Move up only after <b>two passing probes</b> in a row.</li>
-<li>Below the top rung for 10 s with no change: probe the next rung.</li>
+<p class="boxtitle">Our probing rules, added to an ABR</p>
+<ul class="tight">
+<li>The ABR picks the rung, as it always does.</li>
+<li>Below the top rung for <b>10 s with no move</b>: probe the next rung.</li>
+<li><b>Two passes</b> in a row: move up one rung.</li>
 <li>After a failed probe, wait 5, 10, 20, then 40 s.</li>
-<li>Wait 15 s between any two switches.</li>
+<li>A probe asks for (next rung ÷ 0.9) − current rung, for 1 s.</li>
 </ul>
 </div>
 </div>'''))
@@ -271,6 +263,22 @@ how long people watch, when they switch channels, how often their bandwidth drop
 <tr><td>How many probes, and when</td><td>from real viewers (Puffer)</td></tr>
 <tr><td>Load on the relay</td><td>the two together</td></tr>
 </table>
+</div>
+</div>'''))
+
+    slides.append(slide("Why Puffer's ABR is the baseline", '''
+<div class="two">
+<div>
+<ul class="tight">
+<li><b>Probing is for any ABR.</b> It is not part of one algorithm. Any ABR that can't tell whether the network has room for the next rung can use it.</li>
+<li><b>Puffer's ABRs are strong.</b> Fugu, BOLA, BBA and others, published and tested on these same real viewers. Each viewer is randomly given one.</li>
+<li>So probing only gets credit where a <b>good ABR left room</b>: the viewer was below a rung its network could carry, and the ABR didn't move up.</li>
+<li>If good ABRs still miss up-switches, <b>probing is needed even with a good ABR</b>. A better ABR misses fewer, so it needs fewer probes, and the relay's load shrinks with it.</li>
+</ul>
+</div>
+<div class="box">
+<p class="boxtitle">What we tried first</p>
+<p style="font-size:18px">We first replaced Puffer's ABR with our own test player (SWMA). It started at the lowest rung and climbed slowly, while Puffer's ABR went straight to the top. That measured SWMA's slow start, not probing, so we dropped it.</p>
 </div>
 </div>'''))
 
@@ -324,10 +332,11 @@ seven US TV channels on their own home internet.</p>
 <tr><td>time acknowledged</td><td>when the viewer confirmed it arrived</td><td>how long the chunk took</td></tr>
 <tr><td>session, stream</td><td>which viewer and channel</td><td>follow one viewer</td></tr>
 <tr><td>size</td><td>bytes in the chunk</td><td>network speed = size ÷ time taken</td></tr>
-<tr><td>delivery rate</td><td>TCP's own speed measure</td><td>a second reading of network speed</td></tr>
+<tr><td>format</td><td>the rung Puffer's ABR chose</td><td>the baseline path</td></tr>
+<tr><td>experiment</td><td>which ABR the viewer had</td><td>results per ABR</td></tr>
 <tr><td>chunk sizes per rung</td><td>size of every rung of every chunk</td><td>the bitrate ladder of each channel</td></tr>
 </table>
-<p>So for every viewer we know <b>their network speed every 2 seconds</b>, from start to end.</p>'''))
+<p>So for every viewer we know <b>the rung Puffer chose and the network speed, every 2 seconds</b>, from start to end.</p>'''))
 
     slides.append(slide("The bitrate ladder", f'''
 <div class="two wide-left">
@@ -338,16 +347,16 @@ seven US TV channels on their own home internet.</p>
 <li>Each rung is a resolution and an encoder quality setting (CRF: lower is better quality and more bits).</li>
 <li>The bitrate of a rung is its average over the day, from the size of every chunk.</li>
 <li>Each channel has its own ladder: from about <b>0.2 Mbps</b> (240p) to <b>3–5 Mbps</b> (720p or 1080p).</li>
-<li>Our player moves along these rungs. A probe for rung n+1 asks for (rung n+1 ÷ 0.9) − rung n.</li>
+<li>Puffer's ABR moves along these rungs. A probe for rung n+1 asks for (rung n+1 ÷ 0.9) − rung n.</li>
 </ul>
 </div>
 </div>''', "Mbps per rung per channel on 2026-11-29. Rungs within 10 % of each other would count as one; none were."))
 
     slides.append(slide("How we used the data", '''
 <div class="flow">
-<div class="step"><b>1. Each viewer's network</b><span>Network speed every 2 s, from the log</span></div>
+<div class="step"><b>1. Each viewer</b><span>Puffer's rung and the network speed every 2 s, from the log</span></div>
 <div class="arrow">→</div>
-<div class="step"><b>2. Our player on it</b><span>Run our player's rules on that network: when would it probe?</span></div>
+<div class="step"><b>2. Add our probes</b><span>Where Puffer's ABR stayed below a rung the network could carry, probe it</span></div>
 <div class="arrow">→</div>
 <div class="step"><b>3. One clock</b><span>Put all viewers' probes on one timeline and count them second by second</span></div>
 <div class="arrow">→</div>
@@ -362,62 +371,66 @@ seven US TV channels on their own home internet.</p>
 <div class="box">
 <p class="boxtitle">Recorded by Puffer</p>
 <ul class="tight">
-<li>When each viewer started and stopped</li>
-<li>Which channel they watched</li>
-<li>Their network speed, every 2 s</li>
-<li><span class="struck">Which rung Puffer's player chose</span>: not used</li>
+<li>When each viewer started and stopped, and the channel</li>
+<li>The rung Puffer's ABR chose for every chunk</li>
+<li>The network speed, every 2 s</li>
 </ul>
 </div>
 <div class="plus">+</div>
 <div class="box">
-<p class="boxtitle">Our player's rules</p>
+<p class="boxtitle">Our probing rules</p>
 <ul class="tight">
-<li>Start at the lowest rung</li>
-<li>SWMA picks the rung</li>
-<li>Two passing probes before every move up</li>
-<li>A probe after 10 s below the top</li>
+<li>10 s below the top with no move: probe the next rung</li>
+<li>Two passes: up one rung</li>
+<li>Hold it until Puffer gets there itself, or the network can't carry it</li>
 </ul>
 </div>
 <div class="plus">=</div>
 <div class="box">
 <p class="boxtitle">Replayed</p>
 <ul class="tight">
-<li>The rung our player would have played</li>
-<li>Every probe it would have sent: when, how big, pass or fail</li>
+<li>Every probe: when, how big, pass or fail</li>
+<li>Every rung gained, and how long before Puffer got there itself</li>
 </ul>
 </div>
 </div>
 <ul>
-<li>A replay re-runs the recorded day with <b>one thing changed: the player</b>. Like re-driving a recorded trip in a simulator: same road and traffic, a new driver.</li>
-<li>For each viewer we step through the log, 2 s at a time, and apply our player's rules to the network speed at that moment. A probe passes if that speed can carry the next rung.</li>
+<li>A replay re-runs the recorded day with <b>one thing added: probing</b>. Like re-driving a recorded trip in a simulator: same road, same traffic, same driver, with one new tool.</li>
+<li>For each viewer we step through the log, 2 s at a time. Puffer's own moves always happen as recorded; a probe passes if the network speed at that moment can carry the next rung.</li>
 <li>It is a calculation over the log: <b>no relay runs</b> and nothing is sent. All 44,123 streams take about 2 minutes.</li>
 </ul>'''))
 
-    slides.append(slide("Step 2 in detail: replaying a viewer", '''
-<ul>
-<li>We take only the <b>network</b> and the <b>timing</b> from Puffer. Puffer's own quality choices are not used:
-Puffer changes quality every chunk, and our player does not work that way.</li>
-<li>Each viewer starts at the lowest rung, and our player's rules decide every move, at the moments Puffer recorded.</li>
-<li>A probe <b>passes</b> if the viewer's network speed at that moment can carry the next rung with 10 % to spare.
-One failed probe in 17 passes anyway, as our earlier tests measured.</li>
-<li>The network speed is read <b>two ways</b>, because neither is exact:
-<ul><li><b>low</b>: chunk size ÷ (time acknowledged − time sent). It includes a round trip, so it reads a bit slow.</li>
-<li><b>high</b>: TCP's delivery rate. It measures short bursts, so it reads a bit fast.</li></ul>
-We report both. They differ by about 15 %.</li>
-</ul>'''))
+    slides.append(slide("Step 2 in detail: two bounds", '''
+<div class="two">
+<div>
+<p class="boxtitle">Lower bound: probe only where it will pass</p>
+<p>A probe only where <b>every network reading of the last 10 s</b> could carry the next rung. All of these probes pass: the fewest probes that still catch every missed up-switch.</p>
+<p class="boxtitle">Upper bound: probe like a real player</p>
+<p>A real player can't see the network, so it probes whenever it has been below the top for 10 s. Some probes fail (24 %) and wait longer before the next.</p>
+</div>
+<div>
+<p class="boxtitle">Details</p>
+<ul class="tight">
+<li><b>Network speed</b> = chunk size ÷ (time acknowledged − time sent). It includes a round trip, so it reads a little slow: a missed up-switch it finds is a real one.</li>
+<li>One failed probe in 17 passes anyway, as our earlier tests measured (upper bound).</li>
+<li>After our probes move a viewer up, Puffer's recorded moves go on. The gained rung holds until Puffer reaches it itself or the network can't carry it.</li>
+</ul>
+</div>
+</div>'''))
 
-    slides.append(slide("Example: one real viewer, replayed", f'''
+    slides.append(slide("Example: a missed up-switch, caught by probing", f'''
 <div class="two example">
 <div>{example_chart()}</div>
 <div>
 <ul class="tight">
-<li>A real viewer of ABC. The <b>small circles</b>: the network could carry the top rung almost all the time.</li>
-<li><b>Orange</b>: what Puffer's player really did. It played the top rung from the start.</li>
-<li><b>Blue</b>: our player on the same network. It starts at rung 1 and climbs <b>one rung at a time</b>: 9 steps, 20 small probes, 2 minutes.</li>
-<li>Why one rung: at 9.9 s SWMA asks for rung 10 and its probe passes, but before its second probe the <b>10 s timer</b> probes only the next rung. After each switch SWMA waits 15 s, the timer only 10 s, so the timer always wins.</li>
+<li>A real viewer of PBS, on <b>Fugu</b>, Puffer's own published ABR.</li>
+<li>From about 34 s the <b>network</b> (circles) could carry rung 8, often rung 9.</li>
+<li><b>Fugu</b> (orange) stayed at rung 7 for over a minute.</li>
+<li>After 10 s with no move, <b>our probes</b> at 56 s and 58 s pass, and the viewer moves up to rung 8 (blue).</li>
+<li>Fugu only moved up by itself at 105 s: probing gave this viewer <b>45 s more</b> at the higher rung, for <b>2 small probes</b>.</li>
 </ul>
 </div>
-</div>''', "Stream 1261 of the day, low network reading. The real player does the same: it judges a probe and starts the timer's probe in the same step."))
+</div>''', "Stream 4292 of the day, lower bound, from 30 s to 125 s of the stream."))
 
     slides.append(slide("Steps 4 and 5: bigger audiences and the relay", '''
 <div class="two">
@@ -461,7 +474,7 @@ We report both. They differ by about 15 %.</li>
 <li>The cost is <b>not per byte</b>: the two 1 Mbps streams send the same bytes but cost differently.</li>
 <li>It is <b>per object</b> sent to a viewer, plus <b>per packet</b>:<br><b>11 µs per object + 6.5 µs per packet</b>.</li>
 <li>A Puffer viewer at 4.8 Mbps, sent as one object per frame at 30 frames/s, is 15 packets per object:<br>30 × (11 + 6.5 × 15) µs = 3.3 ms each second = <b>0.33 % of a core</b>.</li>
-<li>A probe at 0.87 Mbps, 50 small objects/s: about 0.0015 % of a core per viewer, averaged over the day.</li>
+<li>A probe at about 0.8 Mbps, 50 small objects/s for 1 s, costs about 1.2 ms of one core.</li>
 <li>Viewers start to fall behind at <b>75–85 %</b> CPU, not 100 %: every object must reach every viewer before the next one is due. So we count a core as full at 75 %.</li>
 </ul>
 </div>
@@ -492,96 +505,110 @@ We report both. They differ by about 15 %.</li>
 </div>
 </div>''', "From the a2-core, a2-core2 and a2-core3 runs (100 kbps stream, 640 and 1,280 viewers) and a2-sweep (12 threads)."))
 
-    slides.append(slide("Result 1: how often viewers probe", f'''
+    slides.append(slide("Result 1: missed up-switches, and what probing gains", f'''
 <div class="two wide-left">
 <div>
 <p class="charttitle">Viewers watching, by hour (UTC)</p>
-{bars(viewers, 620, 150, BLUE, ymax=500)}
-<p class="charttitle">Probes per viewer per hour, by hour (UTC)</p>
-{bars(per_viewer, 620, 150, BLUE, ymax=60)}
+{bars(VIEWERS, 620, 150, BLUE, ymax=500)}
+<p class="charttitle">Probes per viewer per hour, by hour (UTC), lower bound</p>
+{bars(per_viewer, 620, 150, BLUE, ymax=2)}
 </div>
 <div>
-<ul>
-<li>A viewer probes about <b>38 times per hour</b> watched (33 with the high reading).</li>
-<li><b>64 %</b> of all probes come in a viewer's <b>first 2 minutes</b>: the climb from the lowest rung, two probes per rung.</li>
-<li>92–94 % of probes pass.</li>
-<li>A probe asks for about <b>0.87 Mbps</b> for 1 second.</li>
+<ul class="tight">
+<li><b>2,487</b> missed up-switches caught in the day, in 627 streams.</li>
+<li><b>0.96–1.45 probes</b> per hour watched.</li>
+<li>86 % of the time Puffer reached the rung itself later: a median <b>4.5 s</b> later, 18 s or more for 1 in 10.</li>
+<li>13 % ended when the network dropped first.</li>
+<li>In all, viewers spent <b>6 hours</b> more at a higher rung.</li>
+<li>With a <b>5 s</b> wait instead of 10 s: 6,887 caught, 12.4 hours more, for 3–4 probes per hour.</li>
 </ul>
 </div>
-</div>''', "Viewers level off at about 490 from 17:00 to 04:00 UTC (US afternoon and evening)."))
+</div>'''))
 
-    slides.append(slide("Result 2: the cost on the relay", '''
+    slides.append(slide("Result 2: by ABR algorithm", '''
+<table class="grid nums">
+<tr><th>Puffer's ABR</th><th>Hours watched</th><th>Probes per hour (lower–upper)</th><th>Missed up-switches caught</th></tr>
+<tr><td>Fugu, as published (puffer_ttp_20190202)</td><td>1,140</td><td>0.19–0.53</td><td>60</td></tr>
+<tr><td>Fugu variant cl3</td><td>1,123</td><td>0.12–0.59</td><td>43</td></tr>
+<tr><td>Maguro</td><td>1,119</td><td>0.34–0.84</td><td>137</td></tr>
+<tr><td>BBA (linear_bba)</td><td>1,110</td><td>0.47–0.82</td><td>181</td></tr>
+<tr><td>Unagi</td><td>1,145</td><td>0.82–1.41</td><td>339</td></tr>
+<tr><td>Fugu variant cl4</td><td>1,167</td><td>1.88–2.71</td><td>621</td></tr>
+<tr><td>BOLA (bola_causalsim)</td><td>1,090</td><td>2.91–3.25</td><td>1,106</td></tr>
+</table>
+<ul class="tight">
+<li><b>Every ABR missed some up-switches</b>, even the best.</li>
+<li>The better the ABR, the fewer probes: from about 0.1 per hour to 3. The relay's load follows the ABR.</li>
+</ul>''', "Each Puffer session is randomly given one ABR, so the groups see similar viewers and networks."))
+
+    slides.append(slide("Result 3: the cost on the relay", '''
 <div class="two">
 <div class="box">
 <table class="plain nums">
 <tr><td>CPU per viewer, video</td><td>0.33 % of a core</td></tr>
-<tr><td>CPU per viewer, probes</td><td>0.0011–0.0017 % of a core</td></tr>
-<tr><td><b>Probing's share of relay CPU</b></td><td><b>0.3–0.5 %</b></td></tr>
+<tr><td>CPU per viewer, probes</td><td>0.00003–0.00006 % of a core</td></tr>
+<tr><td><b>Probing's share of relay CPU</b></td><td><b>0.01–0.02 %</b></td></tr>
 </table>
 </div>
 <div>
 <p class="boxtitle">Viewers one relay can serve</p>
 <table class="plain nums">
-<tr><td>1 core</td><td>229</td></tr>
-<tr><td>2 cores</td><td>428</td></tr>
-<tr><td>4 cores</td><td>758</td></tr>
-<tr><td>6 cores</td><td>1,019</td></tr>
-<tr><td>8 cores</td><td>1,231</td></tr>
+<tr><td>1 core</td><td>230</td></tr>
+<tr><td>2 cores</td><td>431</td></tr>
+<tr><td>4 cores</td><td>762</td></tr>
+<tr><td>6 cores</td><td>1,024</td></tr>
+<tr><td>8 cores</td><td>1,237</td></tr>
 </table>
 </div>
 </div>
-<p style="margin-top:28px">The video is almost all of the work. At 4.8 Mbps each, 1,231 viewers also need about 6 Gbps of network.</p>''',
+<p style="margin-top:28px">The video is almost all of the work. At 4.8 Mbps each, 1,237 viewers also need about 6 Gbps of network.</p>''',
                          "Each core counted as full at 75 %, where our lab test saw viewers start to fall behind."))
 
-    slides.append(slide("Result 3: probes at the same moment", f'''
+    slides.append(slide("Result 4: probes at the same moment", f'''
 <div class="two wide-left">
 <div>
-<p class="charttitle">Most probes running at once, by audience size</p>
+<p class="charttitle">Most probes running at once, by audience size (lower bound)</p>
 {at_once_chart()}
 </div>
 <div>
-<ul>
-<li>Puffer's own day: at most <b>27</b> probes at once.</li>
-<li>That peak is a real event: <b>22 viewers of one channel</b>, who started hours apart, probed in the same second.
-Something on the channel knocked them all down together.</li>
+<ul class="tight">
+<li>Puffer's own day: at most <b>17</b> probes at once (18 for the upper bound).</li>
+<li>That peak is a real event: <b>17 viewers of one channel, all on BOLA</b>, probed in the same second at 16:56 UTC. Something on the channel held them all below a rung at once.</li>
 <li>So real viewers <b>do fall into step</b>. The in-step line is not only theory.</li>
-<li>Above the dashed line, the relay refuses some probes for a moment. They ask again 1 s later, and the peak passes: see the next slide.</li>
+<li>Even in step, 1,645 viewers peak at 85 probes, about 0.13 of a core, for a moment.</li>
 </ul>
 </div>
 </div>'''))
 
-    slides.append(slide("Result 4: the relay's limit on probes", '''
-<p>Share of probes refused at least once (low reading; the high reading is lower):</p>
+    slides.append(slide("Result 5: the relay's limit on probes", '''
+<p>Share of probes refused at least once, lower bound (spread out; in step in brackets):</p>
 <table class="grid nums center">
 <tr><th>Limit</th><th>329 viewers</th><th>658</th><th>1,645</th><th>3,289</th><th>6,579</th></tr>
-<tr><td>16</td><td>0.9 %</td><td class="bad">over 20 %</td><td></td><td></td><td></td></tr>
-<tr><td>32</td><td>0 %</td><td>0.1 %</td><td class="bad">over 20 %</td><td></td><td></td></tr>
-<tr><td><b>64 (default)</b></td><td>0 %</td><td>0 %</td><td>0.01 % (in step 3.5 %)</td><td class="bad">over 20 %</td><td></td></tr>
-<tr><td>128</td><td>0 %</td><td>0 %</td><td>0 %</td><td>0 % (in step 3.5 %)</td><td class="bad">over 20 %</td></tr>
-<tr><td>256</td><td>0 %</td><td>0 %</td><td>0 %</td><td>0 %</td><td>0 % (in step 3.5 %)</td></tr>
+<tr><td>16</td><td>0.01 %</td><td>0.1 % (0.9 %)</td><td>0.1 % (4.8 %)</td><td>0.2 % (17 %)</td><td>0.8 % (<span class="bad">over 20 %</span>)</td></tr>
+<tr><td>32</td><td>0 %</td><td>0 %</td><td>0 % (1.5 %)</td><td>0 % (4.8 %)</td><td>0.02 % (17 %)</td></tr>
+<tr><td><b>64 (default)</b></td><td>0 %</td><td>0 %</td><td>0 % (0.09 %)</td><td>0 % (1.5 %)</td><td>0 % (4.8 %)</td></tr>
+<tr><td>128</td><td>0 %</td><td>0 %</td><td>0 %</td><td>0 % (0.09 %)</td><td>0 % (1.5 %)</td></tr>
 </table>
-<ul>
-<li>The default of 64 refuses nothing up to 1,645 viewers, more than one 8-core relay serves.</li>
-<li>Too small, a limit fails <b>all at once</b>: refused probes all retry after exactly 1 s and pile up.</li>
-<li><b>Sizing rule: one probe slot per 25 viewers</b> the relay can serve. 64 probes at once cost about 0.1 of a core.</li>
+<ul class="tight">
+<li>With real viewers, the default of 64 <b>never refuses a probe</b> for an audience one 8-core relay serves (about 1,240), even in step.</li>
+<li>Real probing needs far less than 64. The limit is there for <b>floods</b>: a client, or many, asking for probes on purpose. Without it, probes are a cheap way to load a relay.</li>
 </ul>'''))
 
     slides.append(slide("What this does not show", '''
 <ul>
 <li><b>One day of one service.</b> More days (a weekday, a big live event) would show how much it varies.</li>
-<li><b>Puffer's top rung is only 3–5 Mbps.</b> A service with a higher top rung keeps more viewers below the top, so they probe more.</li>
-<li><b>The network speed is estimated</b> from Puffer's chunks, two ways, because neither reading is exact.</li>
+<li><b>After our probes move a viewer up, Puffer's recorded moves go on.</b> A real ABR would react to the higher rung; the replay can't know how.</li>
+<li><b>The network speed is estimated</b> from Puffer's chunks. We use the cautious reading, so the missed up-switches we find are real, and there may be more.</li>
+<li><b>Puffer's top rung is only 3–5 Mbps.</b> A service with a higher top rung keeps more viewers below the top.</li>
 <li><b>The relay costs come from our 6-core lab host.</b> The 8-core numbers are the model's estimate.</li>
-<li>The result is an <b>upper bound</b>: viewers already watching at the start of the day, and one of our player's rules, were left out in the direction that adds probes.</li>
 </ul>'''))
 
     slides.append(slide("Summary", '''
 <ul class="big">
-<li>We replayed one day of <b>real viewers' networks</b> (Stanford's Puffer) through our player's probing rules.</li>
-<li>Probing costs the relay <b>0.3–0.5 %</b> of its CPU. The video is the rest.</li>
-<li>Most probing is the <b>start-up climb</b>, one rung at a time.</li>
-<li>Real viewers <b>fall into step</b> on shared events. The relay's limit on probes at once keeps such bursts, and floods, bounded.</li>
-<li>The default limit of <b>64</b> fits one relay's whole audience, with room to spare.</li>
+<li>We added our probing to <b>Puffer's own ABRs</b>, replayed over one day of real viewers.</li>
+<li>Every ABR, even the best, <b>missed up-switches</b>. Probing caught 2,487 of them and gave viewers 6 hours more at a higher rung.</li>
+<li>The cost is tiny: about <b>1–1.5 probes per hour</b> watched, <b>0.01–0.02 %</b> of the relay's CPU.</li>
+<li>Viewers do fall into step, but probes at once stay far below the relay's limit of 64.</li>
 </ul>''', "Details: dev/probing-abr-load-model.md, section 9. Code: scripts/probing/analysis/puffer_replay.py."))
 
     css = '''

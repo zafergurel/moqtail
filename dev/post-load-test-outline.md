@@ -209,31 +209,28 @@ what those costs mean for a real audience. Present them in this order.
 
 ### 12.4 What real viewers would cost: a day of Puffer
 
-- The lab gives the cost per probe; how often real viewers probe needs real viewers. Puffer, a
-  live TV service Stanford runs for research, publishes a log of every 2 s chunk it sends: when
-  it was sent and acknowledged, its rung and TCP's delivery rate. One day (Sunday 2026-11-29):
-  44,123 streams, 7,894 watch hours, 329 viewers at once on average.
-- The simulation, in one paragraph: take each viewer's network from the log (its chunks'
-  throughput, read low and high since neither is exact), run our player's rules on it (start at
-  the lowest rung, SWMA picks the rung, two passing probes before every up, a probe after 10 s
-  stuck below the top, a growing wait after a fail), put every viewer's probes on one clock,
-  stack copies of the day for bigger audiences, and price media and probes with 12.3's costs.
+- The lab gives the cost per probe; how often real viewers need one needs real viewers. Puffer,
+  a live TV service Stanford runs for research, publishes a log of every 2 s chunk it sends: when
+  it was sent and acknowledged, its rung, and the ABR the viewer had. One day (Sunday
+  2026-11-29): 44,123 streams, 7,894 watch hours, 329 viewers at once on average.
+- Baseline: Puffer's own ABRs (Fugu, BOLA, BBA and others). Probing is a tool for any ABR, so it
+  only gets credit where a good ABR left room. A first try with our own test player measured its
+  slow start-up climb instead, and was dropped.
+- The replay, in one paragraph: each viewer plays what Puffer's ABR chose; where it sat 10 s
+  below a rung its network could carry, our probes run (two passes, up one rung) and the rung
+  holds until Puffer gets there itself or the network drops. Lower bound: probe only where it
+  will pass. Upper bound: probe whenever stalled, as a real player. Then every probe on one
+  clock, copies of the day for bigger audiences, and 12.3's costs.
   `scripts/probing/analysis/puffer_replay.py`.
-- Probing is 0.3–0.5 % of the relay's CPU. A viewer probes 33–38 times an hour watched, and
-  64 % of those are the climb in a stream's first two minutes.
-- Probes at once: at most 27 among Puffer's 329 viewers. That 27 is a real shared event: 22
-  viewers of one channel, whose streams began hours apart, probed in the same second after
-  something on the channel knocked them all down. Audiences fall into step on their own.
-- One 8-core relay carries about 1,230 of these viewers (4.8 Mbps each, so also about 6 Gbps);
-  media is the limit, not probes.
-- The limit of 64 probes at once refuses nothing up to 1,645 viewers, more than one relay
-  carries; with every viewer exactly in step, 1.6–3.5 %, each waiting at most 6 s.
-- A limit that's too small fails all at once: it holds until the busy hour's average number of
-  probes running reaches it, then more than a fifth are refused and pile up, because each
-  refused probe asks again exactly 1 s later. 64 fails at about 3,300 viewers, 32 at 1,650.
-  Rule of thumb: one probe at once per 25 viewers the relay can carry.
-- Answer to 12.2's question, "do the limits hurt normal operation?": not at the default, for
-  anything one relay can serve. They only bite on floods, which is their job.
+- Every ABR missed up-switches: 2,487 caught in the day. Puffer got there itself a median 4.5 s
+  later, 18 s or more for 1 in 10. Viewers gained 6 hours at a higher rung.
+- The cost: 1–1.5 probes per hour watched, 0.01–0.02 % of the relay's CPU. Per ABR it runs from
+  about 0.1 probes an hour (Fugu) to 3 (BOLA): a better ABR needs less probing.
+- Probes at once: at most 17 among Puffer's 329 viewers, a real shared event: 17 viewers of one
+  channel, all on BOLA, in the same second. Audiences fall into step on their own.
+- One 8-core relay carries about 1,240 of these viewers (4.8 Mbps each); media is the limit.
+- The limit of 64 probes at once never refuses a probe for that audience, even in step. Real
+  probing needs far less; the limit is for floods, which is 12.2's point.
 
 ### 12.5 Caveats
 
