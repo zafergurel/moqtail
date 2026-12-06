@@ -47,6 +47,12 @@
       ul ul {
         margin-top: 8px;
       }
+      .body ul.tight {
+        font-size: 19px;
+      }
+      ul.tight li {
+        margin-bottom: 8px;
+      }
       ul.big li {
         font-size: 25px;
         margin-bottom: 22px;
@@ -451,72 +457,79 @@
       <div class="body">
         <div class="two wide-left">
           <div>
-            <table class="grid nums">
-              <tr>
-                <th>Time</th>
-                <th>What happens</th>
-                <th>Network</th>
-              </tr>
-              <tr>
-                <td>0 s</td>
-                <td>Starts watching ABC at the lowest rung, 0.18 Mbps</td>
-                <td></td>
-              </tr>
-              <tr>
-                <td>9.9 s</td>
-                <td>SWMA wants the top rung: probe for it, <b>passes</b></td>
-                <td>10.6 Mbps</td>
-              </tr>
-              <tr>
-                <td>11.4 s</td>
-                <td>10 s below the top: probe the next rung, passes</td>
-                <td>10.6 Mbps</td>
-              </tr>
-              <tr>
-                <td>12.9 s</td>
-                <td>Second pass in a row: move up to 0.34 Mbps</td>
-                <td>6.0 Mbps</td>
-              </tr>
-              <tr>
-                <td>24–105 s</td>
-                <td>The same every 13 s: two probes, one rung up</td>
-                <td>6–18 Mbps</td>
-              </tr>
-              <tr>
-                <td>115.4 s</td>
-                <td>Probe for the top rung <b>fails</b>; wait 5 s</td>
-                <td>2.8 Mbps</td>
-              </tr>
-              <tr>
-                <td>121.9 s</td>
-                <td>Probe again: passes, then passes again</td>
-                <td>3.5 Mbps</td>
-              </tr>
-              <tr>
-                <td>124.9 s</td>
-                <td>At the top rung, 2.98 Mbps; no more probes</td>
-                <td></td>
-              </tr>
-            </table>
+            <svg viewBox="0 0 640 360" width="640" height="360">
+              <line x1="52" x2="624" y1="268.0" y2="268.0" stroke="#e4e3df" />
+              <text x="46" y="272.0" text-anchor="end" font-size="12" fill="#52514e">0 Mbps</text>
+              <line x1="52" x2="624" y1="188.625" y2="188.625" stroke="#e4e3df" />
+              <text x="46" y="192.625" text-anchor="end" font-size="12" fill="#52514e">1 Mbps</text>
+              <line x1="52" x2="624" y1="109.25" y2="109.25" stroke="#e4e3df" />
+              <text x="46" y="113.25" text-anchor="end" font-size="12" fill="#52514e">2 Mbps</text>
+              <line x1="52" x2="624" y1="29.875" y2="29.875" stroke="#e4e3df" />
+              <text x="46" y="33.875" text-anchor="end" font-size="12" fill="#52514e">3 Mbps</text>
+              <polyline
+                points="52.0,253.7 110.8,253.7 110.8,241.0 163.9,241.0 163.9,233.1 217.1,233.1 217.1,228.3 270.2,228.3 270.2,215.6 323.3,215.6 323.3,198.9 376.4,198.9 376.4,179.9 429.5,179.9 429.5,146.6 482.6,146.6 482.6,98.1 562.3,98.1 562.3,31.5 624.0,31.5"
+                fill="none"
+                stroke="#2a78d6"
+                stroke-width="2.5"
+              />
+              <text x="566.8" y="23.5" font-size="13" fill="#0b0b0b">top rung</text>
+              <text x="338.0" y="141.0" text-anchor="end" font-size="13" fill="#0b0b0b">quality played</text>
+              <text x="46" y="298" text-anchor="end" font-size="12" fill="#52514e">probes</text>
+              <circle cx="92.4" cy="294" r="4.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="98.6" cy="294" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="104.7" cy="294" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="151.7" cy="294" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="157.8" cy="294" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="204.8" cy="294" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="210.9" cy="294" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="257.9" cy="294" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="264.0" cy="294" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="311.0" cy="294" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="317.2" cy="294" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="364.1" cy="294" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="370.3" cy="294" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="417.3" cy="294" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="423.4" cy="294" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="470.4" cy="294" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="476.5" cy="294" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <path d="M518.5,289 l10,10 m0,-10 l-10,10" stroke="#0b0b0b" stroke-width="2" />
+              <circle cx="550.0" cy="294" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="556.2" cy="294" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <text x="52.0" y="322" text-anchor="middle" font-size="12" fill="#52514e">0 s</text>
+              <text x="133.7" y="322" text-anchor="middle" font-size="12" fill="#52514e">20 s</text>
+              <text x="215.4" y="322" text-anchor="middle" font-size="12" fill="#52514e">40 s</text>
+              <text x="297.1" y="322" text-anchor="middle" font-size="12" fill="#52514e">60 s</text>
+              <text x="378.9" y="322" text-anchor="middle" font-size="12" fill="#52514e">80 s</text>
+              <text x="460.6" y="322" text-anchor="middle" font-size="12" fill="#52514e">100 s</text>
+              <text x="542.3" y="322" text-anchor="middle" font-size="12" fill="#52514e">120 s</text>
+              <text x="624.0" y="322" text-anchor="middle" font-size="12" fill="#52514e">140 s</text>
+              <circle cx="58" cy="342" r="4.5" fill="#eb6834" />
+              <text x="68" y="346" font-size="12" fill="#52514e">SWMA asks to go up (gate probe)</text>
+              <circle cx="288" cy="342" r="4.5" fill="#52514e" />
+              <text x="298" y="346" font-size="12" fill="#52514e">10 s below the top (stuck probe)</text>
+              <path d="M508,337 l10,10 m0,-10 l-10,10" stroke="#0b0b0b" stroke-width="2" />
+              <text x="524" y="346" font-size="12" fill="#52514e">failed</text>
+            </svg>
           </div>
           <div>
-            <ul>
-              <li>One stream from the real day: 312 s long, network about <b>12.8 Mbps</b>.</li>
+            <ul class="tight">
+              <li>A real viewer of ABC. Network about <b>12.8 Mbps</b>: enough for the top rung from the start.</li>
+              <li><b>SWMA</b> picks the quality; every move up needs <b>two passing probes</b>.</li>
+              <li>9.9 s: SWMA asks for the top rung. Its first probe passes.</li>
               <li>
-                The network could carry the top rung from the start, but the player climbs <b>one rung at a time</b>: 9
-                steps, 20 probes, about 2 minutes.
+                Before its second probe, the <b>10 s timer</b> probes only the next rung. Two passes: one rung up.
               </li>
               <li>
-                Why: the 10 s "stuck" probe comes before SWMA's 15 s wait ends, so SWMA's jump to the top never gets its
-                second probe.
+                After each switch SWMA waits 15 s, the timer only 10 s. The timer always wins:
+                <b>one rung at a time</b>, 9 steps, 20 small probes, 2 minutes.
               </li>
-              <li>This climb is where most probes come from.</li>
             </ul>
           </div>
         </div>
       </div>
       <div class="note">
-        Stream 1261 of the day, low network reading. "Network" is the reading the probe was judged on.
+        Stream 1261 of the day, low network reading. The real player does the same: it judges a probe and starts the
+        timer's probe in the same step.
       </div>
     </section>
     <section class="slide">

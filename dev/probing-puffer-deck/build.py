@@ -103,6 +103,60 @@ def at_once_chart(width=560, height=300):
     return "".join(out)
 
 
+# Stream 1261 (abc), low reading: (seconds, rung Mbps) after each switch; probes (seconds, kind, passed)
+EXAMPLE_RUNGS = [(0, 0.18), (14.4, 0.34), (27.4, 0.44), (40.4, 0.50), (53.4, 0.66), (66.4, 0.87),
+                 (79.4, 1.11), (92.4, 1.53), (105.4, 2.14), (124.9, 2.98)]
+EXAMPLE_PROBES = [(9.9, "gate", True), (11.4, "stuck", True), (12.9, "stuck", True)] + [
+    (t + d, "stuck", True) for t in (24.4, 37.4, 50.4, 63.4, 76.4, 89.4, 102.4) for d in (0, 1.5)] + [
+    (115.4, "stuck", False), (121.9, "stuck", True), (123.4, "stuck", True)]
+
+
+def example_chart(width=640, height=360):
+    """The example viewer's rung over time, with its probes underneath."""
+    left, right, top, bottom = 52, 16, 14, 92
+    plot_w = width - left - right
+    plot_h = height - top - bottom
+    tmax, ymax = 140, 3.2
+
+    def px(t):
+        return left + plot_w * t / tmax
+
+    def py(v):
+        return top + plot_h * (1 - v / ymax)
+
+    out = [f'<svg viewBox="0 0 {width} {height}" width="{width}" height="{height}">']
+    for v in (0, 1, 2, 3):
+        out.append(f'<line x1="{left}" x2="{left + plot_w}" y1="{py(v)}" y2="{py(v)}" stroke="{GRID}"/>')
+        out.append(f'<text x="{left - 6}" y="{py(v) + 4}" text-anchor="end" font-size="12" fill="{INK2}">{v} Mbps</text>')
+    pts = []
+    for i, (t, r) in enumerate(EXAMPLE_RUNGS):
+        end = EXAMPLE_RUNGS[i + 1][0] if i + 1 < len(EXAMPLE_RUNGS) else tmax
+        pts += [f"{px(t):.1f},{py(r):.1f}", f"{px(end):.1f},{py(r):.1f}"]
+    out.append(f'<polyline points="{" ".join(pts)}" fill="none" stroke="{BLUE}" stroke-width="2.5"/>')
+    out.append(f'<text x="{px(126):.1f}" y="{py(2.98) - 8:.1f}" font-size="13" fill="{INK}">top rung</text>')
+    out.append(f'<text x="{px(70):.1f}" y="{py(1.6):.1f}" text-anchor="end" font-size="13" fill="{INK}">quality played</text>')
+
+    lane = top + plot_h + 26
+    out.append(f'<text x="{left - 6}" y="{lane + 4}" text-anchor="end" font-size="12" fill="{INK2}">probes</text>')
+    for t, kind, passed in EXAMPLE_PROBES:
+        color = ORANGE if kind == "gate" else INK2
+        if passed:
+            out.append(f'<circle cx="{px(t):.1f}" cy="{lane}" r="4.5" fill="{color}" stroke="#fcfcfb" stroke-width="1.5"/>')
+        else:
+            out.append(f'<path d="M{px(t) - 5:.1f},{lane - 5} l10,10 m0,-10 l-10,10" stroke="{INK}" stroke-width="2"/>')
+    for t in (0, 20, 40, 60, 80, 100, 120, 140):
+        out.append(f'<text x="{px(t):.1f}" y="{lane + 28}" text-anchor="middle" font-size="12" fill="{INK2}">{t} s</text>')
+    legend = lane + 52
+    out.append(f'<circle cx="{left + 6}" cy="{legend - 4}" r="4.5" fill="{ORANGE}"/>'
+               f'<text x="{left + 16}" y="{legend}" font-size="12" fill="{INK2}">SWMA asks to go up (gate probe)</text>')
+    out.append(f'<circle cx="{left + 236}" cy="{legend - 4}" r="4.5" fill="{INK2}"/>'
+               f'<text x="{left + 246}" y="{legend}" font-size="12" fill="{INK2}">10 s below the top (stuck probe)</text>')
+    out.append(f'<path d="M{left + 456},{legend - 9} l10,10 m0,-10 l-10,10" stroke="{INK}" stroke-width="2"/>'
+               f'<text x="{left + 472}" y="{legend}" font-size="12" fill="{INK2}">failed</text>')
+    out.append("</svg>")
+    return "".join(out)
+
+
 def slide(title, body, note=""):
     foot = f'<div class="note">{note}</div>' if note else ""
     return f'<section class="slide"><h2>{title}</h2><div class="body">{body}</div>{foot}</section>'
@@ -248,30 +302,19 @@ One failed probe in 17 passes anyway, as our earlier tests measured.</li>
 We report both. They differ by about 15 %.</li>
 </ul>'''))
 
-    slides.append(slide("Example: one real viewer, replayed", '''
+    slides.append(slide("Example: one real viewer, replayed", f'''
 <div class="two wide-left">
+<div>{example_chart()}</div>
 <div>
-<table class="grid nums">
-<tr><th>Time</th><th>What happens</th><th>Network</th></tr>
-<tr><td>0 s</td><td>Starts watching ABC at the lowest rung, 0.18 Mbps</td><td></td></tr>
-<tr><td>9.9 s</td><td>SWMA wants the top rung: probe for it, <b>passes</b></td><td>10.6 Mbps</td></tr>
-<tr><td>11.4 s</td><td>10 s below the top: probe the next rung, passes</td><td>10.6 Mbps</td></tr>
-<tr><td>12.9 s</td><td>Second pass in a row: move up to 0.34 Mbps</td><td>6.0 Mbps</td></tr>
-<tr><td>24–105 s</td><td>The same every 13 s: two probes, one rung up</td><td>6–18 Mbps</td></tr>
-<tr><td>115.4 s</td><td>Probe for the top rung <b>fails</b>; wait 5 s</td><td>2.8 Mbps</td></tr>
-<tr><td>121.9 s</td><td>Probe again: passes, then passes again</td><td>3.5 Mbps</td></tr>
-<tr><td>124.9 s</td><td>At the top rung, 2.98 Mbps; no more probes</td><td></td></tr>
-</table>
-</div>
-<div>
-<ul>
-<li>One stream from the real day: 312 s long, network about <b>12.8 Mbps</b>.</li>
-<li>The network could carry the top rung from the start, but the player climbs <b>one rung at a time</b>: 9 steps, 20 probes, about 2 minutes.</li>
-<li>Why: the 10 s "stuck" probe comes before SWMA's 15 s wait ends, so SWMA's jump to the top never gets its second probe.</li>
-<li>This climb is where most probes come from.</li>
+<ul class="tight">
+<li>A real viewer of ABC. Network about <b>12.8 Mbps</b>: enough for the top rung from the start.</li>
+<li><b>SWMA</b> picks the quality; every move up needs <b>two passing probes</b>.</li>
+<li>9.9 s: SWMA asks for the top rung. Its first probe passes.</li>
+<li>Before its second probe, the <b>10 s timer</b> probes only the next rung. Two passes: one rung up.</li>
+<li>After each switch SWMA waits 15 s, the timer only 10 s. The timer always wins: <b>one rung at a time</b>, 9 steps, 20 small probes, 2 minutes.</li>
 </ul>
 </div>
-</div>''', "Stream 1261 of the day, low network reading. \"Network\" is the reading the probe was judged on."))
+</div>''', "Stream 1261 of the day, low network reading. The real player does the same: it judges a probe and starts the timer's probe in the same step."))
 
     slides.append(slide("Steps 4 and 5: bigger audiences and the relay", '''
 <div class="two">
@@ -396,6 +439,7 @@ body { margin: 0; font-family: -apple-system, "Helvetica Neue", Arial, sans-seri
 ul { margin: 0 0 14px; padding-left: 26px; }
 li { margin-bottom: 10px; }
 ul ul { margin-top: 8px; }
+.body ul.tight { font-size: 19px; } ul.tight li { margin-bottom: 8px; }
 ul.big li { font-size: 25px; margin-bottom: 22px; }
 .title { display: flex; flex-direction: column; justify-content: center; }
 .title h1 { font-size: 52px; margin: 0 0 20px; }
