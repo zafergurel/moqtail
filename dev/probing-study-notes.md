@@ -625,6 +625,6 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   stalled). Results: 2,487 missed up-switches caught; Puffer got there itself a median 4.5 s later
   (p90 18 s); 0.96–1.45 probes per watch hour; 0.01–0.02 % of relay CPU; at most 17 at once
   (17 BOLA viewers of `fox` in one second); the limit of 64 never refuses one within a relay's
-  audience. Per ABR, 0.12–0.19 probes/h (Fugu) to 2.9–3.3 (BOLA). With a 5 s wait: 6,887
+  audience (0.09 % at 1,645 fully in step). Per ABR, 0.12–0.19 probes/h (Fugu) to 2.9–3.3 (BOLA). With a 5 s wait: 6,887
   caught, 3.0–3.9 probes/h. The user's rationale, in the deck and model doc 9.2: probing is for
   any ABR; a good ABR needs less, but still some.

@@ -225,7 +225,7 @@ def build():
 <ul class="big">
 <li>Even good ABR algorithms <b>miss up-switches</b>: on a real day, viewers sat below a rung their network could carry <b>2,487 times</b>.</li>
 <li>Probing catches them with about <b>1–1.5 probes per hour</b> watched: <b>0.01–0.02 %</b> of the relay's CPU.</li>
-<li>Probes running at once stay small: at most <b>17</b> among 329 viewers. The relay's limit of 64 never refuses one for an audience one relay can serve.</li>
+<li>Probes running at once stay small: at most <b>17</b> among 329 viewers. The relay's limit of 64 refuses almost none: 0.09 % at 1,645 viewers, even fully in step.</li>
 <li>The better the ABR, the less probing it needs. But even the best ones in the data needed some.</li>
 </ul>'''))
 
@@ -590,7 +590,7 @@ seven US TV channels on their own home internet.</p>
 <tr><td>128</td><td>0 %</td><td>0 %</td><td>0 %</td><td>0 % (0.09 %)</td><td>0 % (1.5 %)</td></tr>
 </table>
 <ul class="tight">
-<li>With real viewers, the default of 64 <b>never refuses a probe</b> for an audience one 8-core relay serves (about 1,240), even in step.</li>
+<li>With real viewers, the default of 64 <b>refuses no probe</b> up to 1,645 viewers spread out, and 0.09 % fully in step: more than one 8-core relay serves (about 1,240).</li>
 <li>Real probing needs far less than 64. The limit is there for <b>floods</b>: a client, or many, asking for probes on purpose. Without it, probes are a cheap way to load a relay.</li>
 </ul>'''))
 

@@ -24,8 +24,8 @@ player's current rules:
 
 The mix is an example, not a measurement. Section 9 replaces it with one day of real viewers
 (Puffer), probing added to Puffer's own ABRs where they missed an up-switch: probing is
-0.01–0.02 % of the relay's CPU, and the default limit of 64 probes at once refuses nothing for
-any audience one 8-core relay can carry.
+0.01–0.02 % of the relay's CPU, and the default limit of 64 probes at once refuses almost none
+(0.09 % at 1,645 viewers fully in step).
 
 ## 2. The model
 
@@ -477,8 +477,8 @@ Probes refused at least once (lower; spread out, in step in brackets):
 |    64 |         0 % |           0 % |  0 % (0.09 %) |  0 % (1.5 %) |    0 % (4.8 %) |
 |   128 |         0 % |           0 % |           0 % | 0 % (0.09 %) |    0 % (1.5 %) |
 
-With real viewers, the default of 64 never refuses a probe for an audience one 8-core relay
-carries, even in step. Real probing needs far less; the limit is there for floods, a client or
+With real viewers, the default of 64 refuses no probe up to 1,645 viewers spread out, and
+0.09 % fully in step: more than one 8-core relay carries. Real probing needs far less; the limit is there for floods, a client or
 many asking for probes on purpose.
 
 ### 9.6 What this doesn't show

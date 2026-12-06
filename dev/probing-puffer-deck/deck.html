@@ -227,8 +227,8 @@
             Probing catches them with about <b>1–1.5 probes per hour</b> watched: <b>0.01–0.02 %</b> of the relay's CPU.
           </li>
           <li>
-            Probes running at once stay small: at most <b>17</b> among 329 viewers. The relay's limit of 64 never
-            refuses one for an audience one relay can serve.
+            Probes running at once stay small: at most <b>17</b> among 329 viewers. The relay's limit of 64 refuses
+            almost none: 0.09 % at 1,645 viewers, even fully in step.
           </li>
           <li>The better the ABR, the less probing it needs. But even the best ones in the data needed some.</li>
         </ul>
@@ -1359,8 +1359,8 @@
         </table>
         <ul class="tight">
           <li>
-            With real viewers, the default of 64 <b>never refuses a probe</b> for an audience one 8-core relay serves
-            (about 1,240), even in step.
+            With real viewers, the default of 64 <b>refuses no probe</b> up to 1,645 viewers spread out, and 0.09 %
+            fully in step: more than one 8-core relay serves (about 1,240).
           </li>
           <li>
             Real probing needs far less than 64. The limit is there for <b>floods</b>: a client, or many, asking for

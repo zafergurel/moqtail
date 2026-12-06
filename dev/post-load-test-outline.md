@@ -229,7 +229,8 @@ what those costs mean for a real audience. Present them in this order.
 - Probes at once: at most 17 among Puffer's 329 viewers, a real shared event: 17 viewers of one
   channel, all on BOLA, in the same second. Audiences fall into step on their own.
 - One 8-core relay carries about 1,240 of these viewers (4.8 Mbps each); media is the limit.
-- The limit of 64 probes at once never refuses a probe for that audience, even in step. Real
+- The limit of 64 probes at once refuses no probe up to 1,645 viewers spread out, 0.09 % fully
+  in step. Real
   probing needs far less; the limit is for floods, which is 12.2's point.
 
 ### 12.5 Caveats
