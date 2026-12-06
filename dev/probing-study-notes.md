@@ -616,3 +616,4 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
 - 2026-12-06: downloaded one Puffer day (2026-11-29) to hp; first look in open items.
 - 2026-12-06: found missed up-switch spots in Puffer; a `fox` event put 20 viewers in step.
 - 2026-12-06: the Puffer replay: probing 0.3–0.5 % of relay CPU; the limit of 64 holds to 1,645 viewers.
+- 2026-12-06: the post outline has the Puffer results (12.4).

@@ -3,7 +3,7 @@
 Source: `dev/probing-study-notes.md` (D15, D17; "The first A2 pass"; "Where the load test's
 delay comes from"; "The load test's limit after the storm"; "`a2-pass2` and the relay host's
 qdisc"; "`a2-sweep`"; "`a2-sweep-off`"; "The relay on one core") and
-`dev/probing-abr-load-model.md` (sections 3.1 and 3.2). Numbers are from there; check them again
+`dev/probing-abr-load-model.md` (sections 3.1, 3.2 and 9). Numbers are from there; check them again
 before publishing.
 
 Working titles:
@@ -148,13 +148,15 @@ Working titles:
   under test.
 - To know what a core buys, pin the device under test. Spread over 12 threads, the relay used
   twice the CPU per viewer it used on one core.
+- Size a limit from a real audience, not a guess. Too small, it fails all at once, not a bit
+  at a time, as refused requests retry in step.
 - Measure cost in the units the work comes in. The relay's cost is per object delivered and per
   packet, not per byte or per Mbps.
 
 ## 12. Results
 
-Two sweeps, Cubic, 50 to 500 viewers, 3 reps, then the relay pinned to 1, 2 and 3 cores.
-Present them in this order.
+Two sweeps, Cubic, 50 to 500 viewers, 3 reps, then the relay pinned to 1, 2 and 3 cores, then
+what those costs mean for a real audience. Present them in this order.
 
 ### 12.1 What a probe costs: limits off (`a2-sweep-off`)
 
@@ -205,11 +207,43 @@ Present them in this order.
   at 1,280 viewers or more). 2 cores served all 2,560 viewers at 70 % per core, more than twice
   one core: more cores share each object's fan-out, so the deadline loosens.
 
-### 12.4 Caveats
+### 12.4 What real viewers would cost: a day of Puffer
+
+- The lab gives the cost per probe; how often real viewers probe needs real viewers. Puffer, a
+  live TV service Stanford runs for research, publishes a log of every 2 s chunk it sends: when
+  it was sent and acknowledged, its rung and TCP's delivery rate. One day (Sunday 2026-11-29):
+  44,123 streams, 7,894 watch hours, 329 viewers at once on average.
+- The simulation, in one paragraph: take each viewer's network from the log (its chunks'
+  throughput, read low and high since neither is exact), run our player's rules on it (start at
+  the lowest rung, SWMA picks the rung, two passing probes before every up, a probe after 10 s
+  stuck below the top, a growing wait after a fail), put every viewer's probes on one clock,
+  stack copies of the day for bigger audiences, and price media and probes with 12.3's costs.
+  `scripts/probing/analysis/puffer_replay.py`.
+- Probing is 0.3–0.5 % of the relay's CPU. A viewer probes 33–38 times an hour watched, and
+  64 % of those are the climb in a stream's first two minutes.
+- Probes at once: at most 27 among Puffer's 329 viewers. That 27 is a real shared event: 22
+  viewers of one channel, whose streams began hours apart, probed in the same second after
+  something on the channel knocked them all down. Audiences fall into step on their own.
+- One 8-core relay carries about 1,230 of these viewers (4.8 Mbps each, so also about 6 Gbps);
+  media is the limit, not probes.
+- The limit of 64 probes at once refuses nothing up to 1,645 viewers, more than one relay
+  carries; with every viewer exactly in step, 1.6–3.5 %, each waiting at most 6 s.
+- A limit that's too small fails all at once: it holds until the busy hour's average number of
+  probes running reaches it, then more than a fifth are refused and pile up, because each
+  refused probe asks again exactly 1 s later. 64 fails at about 3,300 viewers, 32 at 1,650.
+  Rule of thumb: one probe at once per 25 viewers the relay can carry.
+- Answer to 12.2's question, "do the limits hurt normal operation?": not at the default, for
+  anything one relay can serve. They only bite on floods, which is their job.
+
+### 12.5 Caveats
 
 - At 400 and 500 viewers the tester (hp) missed a few hundred packets at most and is flagged.
 - Capacity on 2 and 3 cores is a lower bound, set by the tester. One tester host can't load
   more than one core of this relay with 100 kbps viewers.
+- The Puffer results are one day of one service, whose top rung is 3–5 Mbps; a higher ladder
+  keeps more viewers below the top and probing. 8 cores is the model's extrapolation from a
+  6-core host. Puffer publishes no licence on its pages: cite the dataset, don't republish
+  its files.
 
 ## 13. Open questions for discussion
 
@@ -218,3 +252,7 @@ Present them in this order.
   Not measured.
 - Persisting the GPE fix, and whether a BIOS update removes the storm.
 - A second tester host, to measure the relay's viewer capacity on several cores.
+- A spread retry for refused probes, so a limit that's too small degrades instead of
+  collapsing. And starting viewers above the lowest rung, since the climb is most of the
+  probing.
+- More Puffer days (a weekday, a big live event) and a higher ladder.
