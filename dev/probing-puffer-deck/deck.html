@@ -1,0 +1,844 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Probing load with real viewers</title>
+    <style>
+      @page {
+        size: 1280px 720px;
+        margin: 0;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: -apple-system, 'Helvetica Neue', Arial, sans-serif;
+        color: #0b0b0b;
+        background: #fcfcfb;
+      }
+      .slide {
+        width: 1280px;
+        height: 720px;
+        padding: 56px 72px;
+        page-break-after: always;
+        position: relative;
+        overflow: hidden;
+      }
+      .slide h2 {
+        font-size: 36px;
+        margin: 0 0 28px;
+        font-weight: 650;
+      }
+      .body {
+        font-size: 21px;
+        line-height: 1.45;
+      }
+      .body p {
+        margin: 0 0 14px;
+      }
+      ul {
+        margin: 0 0 14px;
+        padding-left: 26px;
+      }
+      li {
+        margin-bottom: 10px;
+      }
+      ul ul {
+        margin-top: 8px;
+      }
+      ul.big li {
+        font-size: 25px;
+        margin-bottom: 22px;
+      }
+      .title {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+      }
+      .title h1 {
+        font-size: 52px;
+        margin: 0 0 20px;
+      }
+      .title .sub {
+        font-size: 28px;
+        color: #52514e;
+        margin: 0 0 40px;
+      }
+      .title .meta {
+        font-size: 18px;
+        color: #52514e;
+      }
+      .two {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 48px;
+      }
+      .two.wide-left {
+        grid-template-columns: 640px 1fr;
+        gap: 40px;
+      }
+      .box {
+        background: #f1f0ec;
+        border-radius: 10px;
+        padding: 22px 26px;
+      }
+      .boxtitle,
+      .charttitle {
+        font-weight: 650;
+        margin: 0 0 10px !important;
+      }
+      .charttitle {
+        font-size: 17px;
+        color: #52514e;
+      }
+      table {
+        border-collapse: collapse;
+      }
+      table.plain td {
+        padding: 6px 12px 6px 0;
+        vertical-align: top;
+      }
+      table.plain.nums td:last-child {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        padding-left: 24px;
+        white-space: nowrap;
+      }
+      table.grid {
+        width: 100%;
+        font-size: 18px;
+        margin-bottom: 18px;
+      }
+      table.grid th {
+        text-align: left;
+        border-bottom: 2px solid #0b0b0b;
+        padding: 8px 10px;
+      }
+      table.grid td {
+        border-bottom: 1px solid #e4e3df;
+        padding: 8px 10px;
+      }
+      table.grid.center th,
+      table.grid.center td {
+        text-align: center;
+      }
+      table.nums td {
+        font-variant-numeric: tabular-nums;
+      }
+      td.bad {
+        color: #b3261e;
+        font-weight: 600;
+      }
+      .flow {
+        display: flex;
+        align-items: stretch;
+        gap: 10px;
+        margin: 30px 0 40px;
+      }
+      .step {
+        flex: 1;
+        background: #f1f0ec;
+        border-radius: 10px;
+        padding: 18px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        font-size: 18px;
+      }
+      .step b {
+        font-size: 20px;
+      }
+      .step span {
+        color: #52514e;
+        line-height: 1.35;
+      }
+      .arrow {
+        display: flex;
+        align-items: center;
+        font-size: 30px;
+        color: #52514e;
+      }
+      .center {
+        text-align: center;
+      }
+      .note {
+        position: absolute;
+        bottom: 30px;
+        left: 72px;
+        right: 72px;
+        font-size: 15px;
+        color: #52514e;
+      }
+    </style>
+  </head>
+  <body>
+    <section class="slide title">
+      <h1>How much load does probing put on a relay?</h1>
+      <p class="sub">Answered with one day of real viewers from Stanford's Puffer</p>
+      <p class="meta">MOQtail probe tracks study, part 2 · December 2026</p>
+    </section>
+    <section class="slide">
+      <h2>The short answer</h2>
+      <div class="body">
+        <ul class="big">
+          <li>With real viewers, probing is <b>0.3–0.5 %</b> of the relay's CPU. Sending the video is the rest.</li>
+          <li>One 8-core relay can serve about <b>1,230</b> of these viewers. The video limits it, not probing.</li>
+          <li>
+            The relay's limit of <b>64 probes at once</b> never gets in the way for an audience one relay can serve.
+          </li>
+          <li>
+            A limit that is too small fails all at once, not a little at a time. Rule of thumb:
+            <b>one probe slot per 25 viewers</b>.
+          </li>
+        </ul>
+      </div>
+    </section>
+    <section class="slide">
+      <h2>What a probe is</h2>
+      <div class="body">
+        <div class="two">
+          <div>
+            <p>
+              A video player watches at one quality (a <b>rung</b> of the bitrate ladder). Before it moves up a rung, it
+              wants to know the network can carry it.
+            </p>
+            <p>
+              A <b>probe</b> asks the relay for 1 second of extra traffic at the rate of the next rung. If that traffic
+              arrives in time, the probe <b>passes</b> and the player moves up.
+            </p>
+            <p>So every probe is extra work for the relay. The question is how much, for real viewers.</p>
+          </div>
+          <div class="box">
+            <p class="boxtitle">Our player's rules</p>
+            <ul>
+              <li>Start at the lowest rung.</li>
+              <li>Move up only after <b>two passing probes</b> in a row.</li>
+              <li>Below the top rung for 10 s with no change: probe the next rung.</li>
+              <li>After a failed probe, wait 5, 10, 20, then 40 s.</li>
+              <li>Wait 15 s between any two switches.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="slide">
+      <h2>Why we used real data</h2>
+      <div class="body">
+        <div class="two">
+          <div>
+            <p>Our lab load test tells us what <b>one probe costs</b> the relay.</p>
+            <p>
+              It cannot tell us <b>how often real viewers probe</b>. That depends on real networks and real habits: how
+              long people watch, when they switch channels, how often their bandwidth drops.
+            </p>
+            <p>A lab can only guess these. Real data shows them.</p>
+          </div>
+          <div class="box">
+            <p class="boxtitle">Two parts of the answer</p>
+            <table class="plain">
+              <tr>
+                <td>Cost of one probe</td>
+                <td>from our lab load test</td>
+              </tr>
+              <tr>
+                <td>How many probes, and when</td>
+                <td>from real viewers (Puffer)</td>
+              </tr>
+              <tr>
+                <td>Load on the relay</td>
+                <td>the two together</td>
+              </tr>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="slide">
+      <h2>The dataset: Puffer</h2>
+      <div class="body">
+        <div class="two">
+          <div>
+            <p>
+              <b>Puffer</b> is a free live TV service run by Stanford University for research. Real people watch seven
+              US TV channels on their own home internet.
+            </p>
+            <p>Stanford publishes a log of <b>every 2-second video chunk</b> it sends, every day, since 2019.</p>
+            <p>We used one full day: <b>Sunday 29 November 2026</b>.</p>
+          </div>
+          <div class="box">
+            <table class="plain nums">
+              <tr>
+                <td>Viewing sessions</td>
+                <td>2,673</td>
+              </tr>
+              <tr>
+                <td>Streams (one channel in one session)</td>
+                <td>44,123</td>
+              </tr>
+              <tr>
+                <td>Hours watched</td>
+                <td>7,894</td>
+              </tr>
+              <tr>
+                <td>Viewers at once, average</td>
+                <td>329</td>
+              </tr>
+              <tr>
+                <td>Viewers at once, most</td>
+                <td>501</td>
+              </tr>
+              <tr>
+                <td>Video rate per viewer</td>
+                <td>4.8 Mbps</td>
+              </tr>
+              <tr>
+                <td>Rungs per channel</td>
+                <td>10 (0.2 to 5 Mbps)</td>
+              </tr>
+            </table>
+          </div>
+        </div>
+      </div>
+      <div class="note">Source: puffer.stanford.edu/data-description. Files: video_sent, video_acked, video_size.</div>
+    </section>
+    <section class="slide">
+      <h2>What is in each log line</h2>
+      <div class="body">
+        <p>One line per video chunk. We used these fields:</p>
+        <table class="grid">
+          <tr>
+            <th>Field</th>
+            <th>Meaning</th>
+            <th>What we use it for</th>
+          </tr>
+          <tr>
+            <td>time sent</td>
+            <td>when the server sent the chunk</td>
+            <td>the viewer's timeline</td>
+          </tr>
+          <tr>
+            <td>time acknowledged</td>
+            <td>when the viewer confirmed it arrived</td>
+            <td>how long the chunk took</td>
+          </tr>
+          <tr>
+            <td>session, stream</td>
+            <td>which viewer and channel</td>
+            <td>follow one viewer</td>
+          </tr>
+          <tr>
+            <td>size</td>
+            <td>bytes in the chunk</td>
+            <td>network speed = size ÷ time taken</td>
+          </tr>
+          <tr>
+            <td>delivery rate</td>
+            <td>TCP's own speed measure</td>
+            <td>a second reading of network speed</td>
+          </tr>
+          <tr>
+            <td>chunk sizes per rung</td>
+            <td>size of every rung of every chunk</td>
+            <td>the bitrate ladder of each channel</td>
+          </tr>
+        </table>
+        <p>So for every viewer we know <b>their network speed every 2 seconds</b>, from start to end.</p>
+      </div>
+    </section>
+    <section class="slide">
+      <h2>How we used the data</h2>
+      <div class="body">
+        <div class="flow">
+          <div class="step"><b>1. Each viewer's network</b><span>Network speed every 2 s, from the log</span></div>
+          <div class="arrow">→</div>
+          <div class="step">
+            <b>2. Our player on it</b><span>Run our player's rules on that network: when would it probe?</span>
+          </div>
+          <div class="arrow">→</div>
+          <div class="step">
+            <b>3. One clock</b><span>Put all viewers' probes on one timeline and count them second by second</span>
+          </div>
+          <div class="arrow">→</div>
+          <div class="step">
+            <b>4. Bigger audiences</b><span>Stack copies of the day: 2×, 5×, 10×, 20× the viewers</span>
+          </div>
+          <div class="arrow">→</div>
+          <div class="step"><b>5. Relay load</b><span>Cost from the lab test; the limit of probes at once</span></div>
+        </div>
+        <p class="center">No relay is needed for this. It is a replay of real networks through our player's rules.</p>
+      </div>
+    </section>
+    <section class="slide">
+      <h2>Step 2 in detail: replaying a viewer</h2>
+      <div class="body">
+        <ul>
+          <li>
+            We take only the <b>network</b> and the <b>timing</b> from Puffer. Puffer's own quality choices are not
+            used: Puffer changes quality every chunk, and our player does not work that way.
+          </li>
+          <li>
+            Each viewer starts at the lowest rung, and our player's rules decide every move, at the moments Puffer
+            recorded.
+          </li>
+          <li>
+            A probe <b>passes</b> if the viewer's network speed at that moment can carry the next rung with 10 % to
+            spare. One failed probe in 17 passes anyway, as our earlier tests measured.
+          </li>
+          <li>
+            The network speed is read <b>two ways</b>, because neither is exact:
+            <ul>
+              <li>
+                <b>low</b>: chunk size ÷ (time acknowledged − time sent). It includes a round trip, so it reads a bit
+                slow.
+              </li>
+              <li><b>high</b>: TCP's delivery rate. It measures short bursts, so it reads a bit fast.</li>
+            </ul>
+            We report both. They differ by about 15 %.
+          </li>
+        </ul>
+      </div>
+    </section>
+    <section class="slide">
+      <h2>Example: one real viewer, replayed</h2>
+      <div class="body">
+        <div class="two wide-left">
+          <div>
+            <table class="grid nums">
+              <tr>
+                <th>Time</th>
+                <th>What happens</th>
+                <th>Network</th>
+              </tr>
+              <tr>
+                <td>0 s</td>
+                <td>Starts watching ABC at the lowest rung, 0.18 Mbps</td>
+                <td></td>
+              </tr>
+              <tr>
+                <td>9.9 s</td>
+                <td>SWMA wants the top rung: probe for it, <b>passes</b></td>
+                <td>10.6 Mbps</td>
+              </tr>
+              <tr>
+                <td>11.4 s</td>
+                <td>10 s below the top: probe the next rung, passes</td>
+                <td>10.6 Mbps</td>
+              </tr>
+              <tr>
+                <td>12.9 s</td>
+                <td>Second pass in a row: move up to 0.34 Mbps</td>
+                <td>6.0 Mbps</td>
+              </tr>
+              <tr>
+                <td>24–105 s</td>
+                <td>The same every 13 s: two probes, one rung up</td>
+                <td>6–18 Mbps</td>
+              </tr>
+              <tr>
+                <td>115.4 s</td>
+                <td>Probe for the top rung <b>fails</b>; wait 5 s</td>
+                <td>2.8 Mbps</td>
+              </tr>
+              <tr>
+                <td>121.9 s</td>
+                <td>Probe again: passes, then passes again</td>
+                <td>3.5 Mbps</td>
+              </tr>
+              <tr>
+                <td>124.9 s</td>
+                <td>At the top rung, 2.98 Mbps; no more probes</td>
+                <td></td>
+              </tr>
+            </table>
+          </div>
+          <div>
+            <ul>
+              <li>One stream from the real day: 312 s long, network about <b>12.8 Mbps</b>.</li>
+              <li>
+                The network could carry the top rung from the start, but the player climbs <b>one rung at a time</b>: 9
+                steps, 20 probes, about 2 minutes.
+              </li>
+              <li>
+                Why: the 10 s "stuck" probe comes before SWMA's 15 s wait ends, so SWMA's jump to the top never gets its
+                second probe.
+              </li>
+              <li>This climb is where most probes come from.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="note">
+        Stream 1261 of the day, low network reading. "Network" is the reading the probe was judged on.
+      </div>
+    </section>
+    <section class="slide">
+      <h2>Steps 4 and 5: bigger audiences and the relay</h2>
+      <div class="body">
+        <div class="two">
+          <div>
+            <p class="boxtitle">Bigger audiences</p>
+            <p>
+              Puffer had about 329 viewers at once. To see larger audiences we lay copies of the day on top of each
+              other, two ways:
+            </p>
+            <ul>
+              <li>
+                <b>Spread out</b>: each copy moved by up to 10 minutes. Busy hours stay busy, but viewers do not act in
+                the same second.
+              </li>
+              <li>
+                <b>In step</b>: copies line up exactly. Whatever happens to one viewer happens to many at once. This is
+                the worst case.
+              </li>
+            </ul>
+          </div>
+          <div>
+            <p class="boxtitle">The relay</p>
+            <ul>
+              <li>
+                CPU cost of video and probes comes from our lab load test: about <b>11 µs per object</b> plus
+                <b>6.5 µs per packet</b> on one core.
+              </li>
+              <li>Each extra core adds about 7 % overhead per viewer.</li>
+              <li>
+                The relay accepts at most <b>C probes at once</b> (default 64). A refused probe asks again 1 s later.
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="slide">
+      <h2>Result 1: how often viewers probe</h2>
+      <div class="body">
+        <div class="two wide-left">
+          <div>
+            <p class="charttitle">Viewers watching, by hour (UTC)</p>
+            <svg viewBox="0 0 620 150" width="620" height="150">
+              <line x1="44" x2="612" y1="124" y2="124" stroke="#e4e3df" stroke-width="1" />
+              <text x="38" y="128" text-anchor="end" font-size="12" fill="#52514e">0</text>
+              <line x1="44" x2="612" y1="67.0" y2="67.0" stroke="#e4e3df" stroke-width="1" />
+              <text x="38" y="71.0" text-anchor="end" font-size="12" fill="#52514e">250</text>
+              <line x1="44" x2="612" y1="10" y2="10" stroke="#e4e3df" stroke-width="1" />
+              <text x="38" y="14" text-anchor="end" font-size="12" fill="#52514e">500</text>
+              <rect x="45.0" y="95.2" width="21.7" height="28.8" rx="2" fill="#2a78d6" />
+              <text x="55.8" y="142" text-anchor="middle" font-size="12" fill="#52514e">11:00</text>
+              <rect x="68.7" y="93.9" width="21.7" height="30.1" rx="2" fill="#2a78d6" />
+              <rect x="92.3" y="89.5" width="21.7" height="34.5" rx="2" fill="#2a78d6" />
+              <rect x="116.0" y="72.1" width="21.7" height="51.9" rx="2" fill="#2a78d6" />
+              <text x="126.8" y="142" text-anchor="middle" font-size="12" fill="#52514e">14:00</text>
+              <rect x="139.7" y="39.5" width="21.7" height="84.5" rx="2" fill="#2a78d6" />
+              <rect x="163.3" y="15.5" width="21.7" height="108.5" rx="2" fill="#2a78d6" />
+              <rect x="187.0" y="12.3" width="21.7" height="111.7" rx="2" fill="#2a78d6" />
+              <text x="197.8" y="142" text-anchor="middle" font-size="12" fill="#52514e">17:00</text>
+              <rect x="210.7" y="12.3" width="21.7" height="111.7" rx="2" fill="#2a78d6" />
+              <rect x="234.3" y="12.3" width="21.7" height="111.7" rx="2" fill="#2a78d6" />
+              <rect x="258.0" y="12.3" width="21.7" height="111.7" rx="2" fill="#2a78d6" />
+              <text x="268.8" y="142" text-anchor="middle" font-size="12" fill="#52514e">20:00</text>
+              <rect x="281.7" y="12.4" width="21.7" height="111.6" rx="2" fill="#2a78d6" />
+              <rect x="305.3" y="12.3" width="21.7" height="111.7" rx="2" fill="#2a78d6" />
+              <rect x="329.0" y="12.3" width="21.7" height="111.7" rx="2" fill="#2a78d6" />
+              <text x="339.8" y="142" text-anchor="middle" font-size="12" fill="#52514e">23:00</text>
+              <rect x="352.7" y="13.2" width="21.7" height="110.8" rx="2" fill="#2a78d6" />
+              <rect x="376.3" y="13.1" width="21.7" height="110.9" rx="2" fill="#2a78d6" />
+              <rect x="400.0" y="14.8" width="21.7" height="109.2" rx="2" fill="#2a78d6" />
+              <text x="410.8" y="142" text-anchor="middle" font-size="12" fill="#52514e">02:00</text>
+              <rect x="423.7" y="14.0" width="21.7" height="110.0" rx="2" fill="#2a78d6" />
+              <rect x="447.3" y="39.4" width="21.7" height="84.6" rx="2" fill="#2a78d6" />
+              <rect x="471.0" y="77.5" width="21.7" height="46.5" rx="2" fill="#2a78d6" />
+              <text x="481.8" y="142" text-anchor="middle" font-size="12" fill="#52514e">05:00</text>
+              <rect x="494.7" y="90.0" width="21.7" height="34.0" rx="2" fill="#2a78d6" />
+              <rect x="518.3" y="100.4" width="21.7" height="23.6" rx="2" fill="#2a78d6" />
+              <rect x="542.0" y="105.4" width="21.7" height="18.6" rx="2" fill="#2a78d6" />
+              <text x="552.8" y="142" text-anchor="middle" font-size="12" fill="#52514e">08:00</text>
+              <rect x="565.7" y="107.6" width="21.7" height="16.4" rx="2" fill="#2a78d6" />
+              <rect x="589.3" y="108.7" width="21.7" height="15.3" rx="2" fill="#2a78d6" />
+            </svg>
+            <p class="charttitle">Probes per viewer per hour, by hour (UTC)</p>
+            <svg viewBox="0 0 620 150" width="620" height="150">
+              <line x1="44" x2="612" y1="124" y2="124" stroke="#e4e3df" stroke-width="1" />
+              <text x="38" y="128" text-anchor="end" font-size="12" fill="#52514e">0</text>
+              <line x1="44" x2="612" y1="67.0" y2="67.0" stroke="#e4e3df" stroke-width="1" />
+              <text x="38" y="71.0" text-anchor="end" font-size="12" fill="#52514e">30</text>
+              <line x1="44" x2="612" y1="10" y2="10" stroke="#e4e3df" stroke-width="1" />
+              <text x="38" y="14" text-anchor="end" font-size="12" fill="#52514e">60</text>
+              <rect x="45.0" y="95.6" width="21.7" height="28.4" rx="2" fill="#2a78d6" />
+              <text x="55.8" y="142" text-anchor="middle" font-size="12" fill="#52514e">11:00</text>
+              <rect x="68.7" y="80.7" width="21.7" height="43.3" rx="2" fill="#2a78d6" />
+              <rect x="92.3" y="81.4" width="21.7" height="42.6" rx="2" fill="#2a78d6" />
+              <rect x="116.0" y="49.8" width="21.7" height="74.2" rx="2" fill="#2a78d6" />
+              <text x="126.8" y="142" text-anchor="middle" font-size="12" fill="#52514e">14:00</text>
+              <rect x="139.7" y="52.5" width="21.7" height="71.5" rx="2" fill="#2a78d6" />
+              <rect x="163.3" y="50.0" width="21.7" height="74.0" rx="2" fill="#2a78d6" />
+              <rect x="187.0" y="55.4" width="21.7" height="68.6" rx="2" fill="#2a78d6" />
+              <text x="197.8" y="142" text-anchor="middle" font-size="12" fill="#52514e">17:00</text>
+              <rect x="210.7" y="41.2" width="21.7" height="82.8" rx="2" fill="#2a78d6" />
+              <rect x="234.3" y="56.7" width="21.7" height="67.3" rx="2" fill="#2a78d6" />
+              <rect x="258.0" y="50.4" width="21.7" height="73.6" rx="2" fill="#2a78d6" />
+              <text x="268.8" y="142" text-anchor="middle" font-size="12" fill="#52514e">20:00</text>
+              <rect x="281.7" y="47.7" width="21.7" height="76.3" rx="2" fill="#2a78d6" />
+              <rect x="305.3" y="73.5" width="21.7" height="50.5" rx="2" fill="#2a78d6" />
+              <rect x="329.0" y="81.4" width="21.7" height="42.6" rx="2" fill="#2a78d6" />
+              <text x="339.8" y="142" text-anchor="middle" font-size="12" fill="#52514e">23:00</text>
+              <rect x="352.7" y="51.5" width="21.7" height="72.5" rx="2" fill="#2a78d6" />
+              <rect x="376.3" y="33.7" width="21.7" height="90.3" rx="2" fill="#2a78d6" />
+              <rect x="400.0" y="49.7" width="21.7" height="74.3" rx="2" fill="#2a78d6" />
+              <text x="410.8" y="142" text-anchor="middle" font-size="12" fill="#52514e">02:00</text>
+              <rect x="423.7" y="33.7" width="21.7" height="90.3" rx="2" fill="#2a78d6" />
+              <rect x="447.3" y="22.6" width="21.7" height="101.4" rx="2" fill="#2a78d6" />
+              <rect x="471.0" y="14.4" width="21.7" height="109.6" rx="2" fill="#2a78d6" />
+              <text x="481.8" y="142" text-anchor="middle" font-size="12" fill="#52514e">05:00</text>
+              <rect x="494.7" y="42.2" width="21.7" height="81.8" rx="2" fill="#2a78d6" />
+              <rect x="518.3" y="37.9" width="21.7" height="86.1" rx="2" fill="#2a78d6" />
+              <rect x="542.0" y="61.2" width="21.7" height="62.8" rx="2" fill="#2a78d6" />
+              <text x="552.8" y="142" text-anchor="middle" font-size="12" fill="#52514e">08:00</text>
+              <rect x="565.7" y="86.7" width="21.7" height="37.3" rx="2" fill="#2a78d6" />
+              <rect x="589.3" y="91.9" width="21.7" height="32.1" rx="2" fill="#2a78d6" />
+            </svg>
+          </div>
+          <div>
+            <ul>
+              <li>A viewer probes about <b>38 times per hour</b> watched (33 with the high reading).</li>
+              <li>
+                <b>64 %</b> of all probes come in a viewer's <b>first 2 minutes</b>: the climb from the lowest rung, two
+                probes per rung.
+              </li>
+              <li>92–94 % of probes pass.</li>
+              <li>A probe asks for about <b>0.87 Mbps</b> for 1 second.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="note">Viewers level off at about 490 from 17:00 to 04:00 UTC (US afternoon and evening).</div>
+    </section>
+    <section class="slide">
+      <h2>Result 2: the cost on the relay</h2>
+      <div class="body">
+        <div class="two">
+          <div class="box">
+            <table class="plain nums">
+              <tr>
+                <td>CPU per viewer, video</td>
+                <td>0.33 % of a core</td>
+              </tr>
+              <tr>
+                <td>CPU per viewer, probes</td>
+                <td>0.0011–0.0017 % of a core</td>
+              </tr>
+              <tr>
+                <td><b>Probing's share of relay CPU</b></td>
+                <td><b>0.3–0.5 %</b></td>
+              </tr>
+            </table>
+          </div>
+          <div>
+            <p class="boxtitle">Viewers one relay can serve</p>
+            <table class="plain nums">
+              <tr>
+                <td>1 core</td>
+                <td>229</td>
+              </tr>
+              <tr>
+                <td>2 cores</td>
+                <td>428</td>
+              </tr>
+              <tr>
+                <td>4 cores</td>
+                <td>758</td>
+              </tr>
+              <tr>
+                <td>6 cores</td>
+                <td>1,019</td>
+              </tr>
+              <tr>
+                <td>8 cores</td>
+                <td>1,231</td>
+              </tr>
+            </table>
+          </div>
+        </div>
+        <p style="margin-top: 28px">
+          The video is almost all of the work. At 4.8 Mbps each, 1,231 viewers also need about 6 Gbps of network.
+        </p>
+      </div>
+      <div class="note">Each core counted as full at 75 %, where our lab test saw viewers start to fall behind.</div>
+    </section>
+    <section class="slide">
+      <h2>Result 3: probes at the same moment</h2>
+      <div class="body">
+        <div class="two wide-left">
+          <div>
+            <p class="charttitle">Most probes running at once, by audience size</p>
+            <svg viewBox="0 0 560 300" width="560" height="300">
+              <line x1="50" x2="470" y1="260.0" y2="260.0" stroke="#e4e3df" />
+              <text x="44" y="264.0" text-anchor="end" font-size="12" fill="#52514e">0</text>
+              <line x1="50" x2="470" y1="178.00000000000003" y2="178.00000000000003" stroke="#e4e3df" />
+              <text x="44" y="182.00000000000003" text-anchor="end" font-size="12" fill="#52514e">200</text>
+              <line x1="50" x2="470" y1="96.00000000000001" y2="96.00000000000001" stroke="#e4e3df" />
+              <text x="44" y="100.00000000000001" text-anchor="end" font-size="12" fill="#52514e">400</text>
+              <line x1="50" x2="470" y1="14.0" y2="14.0" stroke="#e4e3df" />
+              <text x="44" y="18.0" text-anchor="end" font-size="12" fill="#52514e">600</text>
+              <text x="50.0" y="282" text-anchor="middle" font-size="12" fill="#52514e">0</text>
+              <text x="170.0" y="282" text-anchor="middle" font-size="12" fill="#52514e">2,000</text>
+              <text x="290.0" y="282" text-anchor="middle" font-size="12" fill="#52514e">4,000</text>
+              <text x="410.0" y="282" text-anchor="middle" font-size="12" fill="#52514e">6,000</text>
+              <text x="260.0" y="298" text-anchor="middle" font-size="12" fill="#52514e">
+                viewers watching (average)
+              </text>
+              <line
+                x1="50"
+                x2="470"
+                y1="233.76"
+                y2="233.76"
+                stroke="#52514e"
+                stroke-width="1.5"
+                stroke-dasharray="5 4"
+              />
+              <text x="476" y="237.76" font-size="12" fill="#52514e">limit 64</text>
+              <polyline
+                points="69.7,248.9 89.5,237.9 148.7,204.7 247.3,149.3 444.7,38.6"
+                fill="none"
+                stroke="#eb6834"
+                stroke-width="2"
+              />
+              <circle cx="69.7" cy="248.9" r="4.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2" />
+              <circle cx="89.5" cy="237.9" r="4.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2" />
+              <circle cx="148.7" cy="204.7" r="4.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2" />
+              <circle cx="247.3" cy="149.3" r="4.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2" />
+              <circle cx="444.7" cy="38.6" r="4.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2" />
+              <text x="452.7" y="42.6" font-size="13" fill="#0b0b0b">in step</text>
+              <polyline
+                points="69.7,248.9 89.5,242.8 148.7,230.1 247.3,206.3 444.7,164.1"
+                fill="none"
+                stroke="#2a78d6"
+                stroke-width="2"
+              />
+              <circle cx="69.7" cy="248.9" r="4.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2" />
+              <circle cx="89.5" cy="242.8" r="4.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2" />
+              <circle cx="148.7" cy="230.1" r="4.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2" />
+              <circle cx="247.3" cy="206.3" r="4.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2" />
+              <circle cx="444.7" cy="164.1" r="4.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2" />
+              <text x="452.7" y="168.1" font-size="13" fill="#0b0b0b">spread out</text>
+            </svg>
+          </div>
+          <div>
+            <ul>
+              <li>Puffer's own day: at most <b>27</b> probes at once.</li>
+              <li>
+                That peak is a real event: <b>22 viewers of one channel</b>, who started hours apart, probed in the same
+                second. Something on the channel knocked them all down together.
+              </li>
+              <li>So real viewers <b>do fall into step</b>. The in-step line is not only theory.</li>
+              <li>
+                Above the dashed line, the relay refuses some probes for a moment. They ask again 1 s later, and the
+                peak passes: see the next slide.
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="slide">
+      <h2>Result 4: the relay's limit on probes</h2>
+      <div class="body">
+        <p>Share of probes refused at least once (low reading; the high reading is lower):</p>
+        <table class="grid nums center">
+          <tr>
+            <th>Limit</th>
+            <th>329 viewers</th>
+            <th>658</th>
+            <th>1,645</th>
+            <th>3,289</th>
+            <th>6,579</th>
+          </tr>
+          <tr>
+            <td>16</td>
+            <td>0.9 %</td>
+            <td class="bad">over 20 %</td>
+            <td></td>
+            <td></td>
+            <td></td>
+          </tr>
+          <tr>
+            <td>32</td>
+            <td>0 %</td>
+            <td>0.1 %</td>
+            <td class="bad">over 20 %</td>
+            <td></td>
+            <td></td>
+          </tr>
+          <tr>
+            <td><b>64 (default)</b></td>
+            <td>0 %</td>
+            <td>0 %</td>
+            <td>0.01 % (in step 3.5 %)</td>
+            <td class="bad">over 20 %</td>
+            <td></td>
+          </tr>
+          <tr>
+            <td>128</td>
+            <td>0 %</td>
+            <td>0 %</td>
+            <td>0 %</td>
+            <td>0 % (in step 3.5 %)</td>
+            <td class="bad">over 20 %</td>
+          </tr>
+          <tr>
+            <td>256</td>
+            <td>0 %</td>
+            <td>0 %</td>
+            <td>0 %</td>
+            <td>0 %</td>
+            <td>0 % (in step 3.5 %)</td>
+          </tr>
+        </table>
+        <ul>
+          <li>The default of 64 refuses nothing up to 1,645 viewers, more than one 8-core relay serves.</li>
+          <li>Too small, a limit fails <b>all at once</b>: refused probes all retry after exactly 1 s and pile up.</li>
+          <li>
+            <b>Sizing rule: one probe slot per 25 viewers</b> the relay can serve. 64 probes at once cost about 0.1 of a
+            core.
+          </li>
+        </ul>
+      </div>
+    </section>
+    <section class="slide">
+      <h2>What this does not show</h2>
+      <div class="body">
+        <ul>
+          <li><b>One day of one service.</b> More days (a weekday, a big live event) would show how much it varies.</li>
+          <li>
+            <b>Puffer's top rung is only 3–5 Mbps.</b> A service with a higher top rung keeps more viewers below the
+            top, so they probe more.
+          </li>
+          <li>
+            <b>The network speed is estimated</b> from Puffer's chunks, two ways, because neither reading is exact.
+          </li>
+          <li><b>The relay costs come from our 6-core lab host.</b> The 8-core numbers are the model's estimate.</li>
+          <li>
+            The result is an <b>upper bound</b>: viewers already watching at the start of the day, and one of our
+            player's rules, were left out in the direction that adds probes.
+          </li>
+        </ul>
+      </div>
+    </section>
+    <section class="slide">
+      <h2>Summary</h2>
+      <div class="body">
+        <ul class="big">
+          <li>
+            We replayed one day of <b>real viewers' networks</b> (Stanford's Puffer) through our player's probing rules.
+          </li>
+          <li>Probing costs the relay <b>under half a percent</b> of its CPU. The video is the rest.</li>
+          <li>Most probing is the <b>start-up climb</b>, one rung at a time.</li>
+          <li>Real viewers <b>fall into step</b> on shared events, so the relay needs a limit on probes at once.</li>
+          <li>The default limit of <b>64</b> fits one relay's whole audience, with room to spare.</li>
+        </ul>
+      </div>
+      <div class="note">
+        Details: dev/probing-abr-load-model.md, section 9. Code: scripts/probing/analysis/puffer_replay.py.
+      </div>
+    </section>
+  </body>
+</html>

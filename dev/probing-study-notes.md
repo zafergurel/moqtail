@@ -617,3 +617,4 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
 - 2026-12-06: found missed up-switch spots in Puffer; a `fox` event put 20 viewers in step.
 - 2026-12-06: the Puffer replay: probing 0.3–0.5 % of relay CPU; the limit of 64 holds to 1,645 viewers.
 - 2026-12-06: the post outline has the Puffer results (12.4).
+- 2026-12-06: a PDF deck of the Puffer results for the advisor (`dev/probing-puffer-deck/`). Its example viewer (stream 1261) shows the climb's cause: the 10 s stuck probe fires before SWMA's 15 s cool-off ends, so SWMA's jump to the top never gets its second pass; the player climbs one rung at a time (9 steps, 20 probes, ~2 min on a 12.8 Mbps network).
