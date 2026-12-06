@@ -146,10 +146,14 @@ EXAMPLE_PROBES = [(9.9, "gate", True), (11.4, "stuck", True), (12.9, "stuck", Tr
     (t + d, "stuck", True) for t in (24.4, 37.4, 50.4, 63.4, 76.4, 89.4, 102.4) for d in (0, 1.5)] + [
     (115.4, "stuck", False), (121.9, "stuck", True), (123.4, "stuck", True)]
 
+# Stream 1261 per chunk: (seconds, rung Puffer's own player chose, highest rung the network carried
+# over UP_MARGIN), from the same log
+EXAMPLE_REAL = [[0.0, 10, 10], [0.2, 8, 10], [0.7, 10, 10], [1.5, 8, 10], [2.4, 10, 10], [3.2, 10, 10], [3.5, 10, 10], [3.8, 10, 10], [4.2, 10, 10], [4.5, 10, 10], [5.8, 10, 10], [7.7, 10, 10], [9.9, 10, 10], [12.6, 10, 10], [14.6, 10, 10], [16.3, 10, 10], [18.7, 10, 10], [20.5, 10, 10], [22.1, 10, 10], [24.2, 10, 10], [25.9, 10, 10], [28.3, 10, 10], [29.8, 10, 10], [32.0, 10, 10], [34.4, 10, 10], [36.0, 10, 10], [38.2, 10, 10], [40.6, 10, 10], [42.9, 10, 10], [45.2, 10, 10], [46.6, 10, 10], [48.1, 10, 10], [49.9, 10, 10], [52.2, 10, 10], [54.0, 10, 10], [55.9, 10, 10], [58.0, 10, 10], [60.2, 10, 10], [61.9, 10, 10], [63.9, 10, 10], [65.9, 10, 10], [67.9, 10, 10], [69.8, 10, 10], [71.8, 10, 10], [73.8, 10, 10], [76.2, 10, 10], [78.4, 10, 10], [80.1, 10, 10], [82.0, 10, 10], [84.0, 10, 10], [86.1, 10, 10], [87.9, 10, 10], [89.7, 10, 10], [92.4, 10, 10], [94.3, 10, 10], [95.9, 10, 10], [98.5, 10, 10], [99.9, 10, 10], [101.8, 10, 10], [103.8, 10, 10], [105.7, 10, 10], [108.6, 10, 10], [110.6, 10, 10], [112.6, 10, 10], [114.8, 10, 9], [116.4, 10, 10], [118.3, 10, 10], [120.5, 10, 10], [122.0, 10, 10], [123.9, 10, 10], [126.2, 10, 10], [128.2, 10, 10], [131.1, 10, 10], [132.8, 10, 10], [134.2, 10, 10], [136.3, 10, 10], [138.2, 10, 10]]
 
-def example_chart(width=660, height=380):
+
+def example_chart(width=680, height=410):
     """The example viewer's rung over time, with its probes underneath."""
-    left, right, top, bottom = 150, 16, 10, 92
+    left, right, top, bottom = 150, 16, 10, 112
     plot_w = width - left - right
     plot_h = height - top - bottom
     tmax = 140
@@ -166,6 +170,13 @@ def example_chart(width=660, height=380):
         out.append(f'<line x1="{left}" x2="{left + plot_w}" y1="{py(rung)}" y2="{py(rung)}" stroke="{GRID}"/>')
         out.append(f'<text x="{left - 8}" y="{py(rung) + 4}" text-anchor="end" font-size="12" fill="{INK2}">'
                    f'{rung} · {fmt.split("-")[0].split("x")[1]}p · {mbps:.2f} Mbps</text>')
+    real = []
+    for i, (t, rung, _) in enumerate(EXAMPLE_REAL):
+        end = EXAMPLE_REAL[i + 1][0] if i + 1 < len(EXAMPLE_REAL) else tmax
+        real += [f"{px(t):.1f},{py(rung) + 3:.1f}", f"{px(end):.1f},{py(rung) + 3:.1f}"]
+    out.append(f'<polyline points="{" ".join(real)}" fill="none" stroke="{ORANGE}" stroke-width="2.5"/>')
+    for t, _, carried in EXAMPLE_REAL:
+        out.append(f'<circle cx="{px(t):.1f}" cy="{py(carried) - 5:.1f}" r="2.6" fill="#fcfcfb" stroke="{INK2}" stroke-width="1"/>')
     pts = []
     for i, (t, rung) in enumerate(EXAMPLE_RUNGS):
         end = EXAMPLE_RUNGS[i + 1][0] if i + 1 < len(EXAMPLE_RUNGS) else tmax
@@ -182,13 +193,20 @@ def example_chart(width=660, height=380):
             out.append(f'<path d="M{px(t) - 5:.1f},{lane - 5} l10,10 m0,-10 l-10,10" stroke="{INK}" stroke-width="2"/>')
     for t in (0, 20, 40, 60, 80, 100, 120, 140):
         out.append(f'<text x="{px(t):.1f}" y="{lane + 28}" text-anchor="middle" font-size="12" fill="{INK2}">{t} s</text>')
-    legend = lane + 52
+    legend = lane + 50
+    out.append(f'<line x1="{left}" x2="{left + 18}" y1="{legend - 4}" y2="{legend - 4}" stroke="{BLUE}" stroke-width="2.5"/>'
+               f'<text x="{left + 24}" y="{legend}" font-size="12" fill="{INK}">our player (replayed)</text>')
+    out.append(f'<line x1="{left + 160}" x2="{left + 178}" y1="{legend - 4}" y2="{legend - 4}" stroke="{ORANGE}" stroke-width="2.5"/>'
+               f'<text x="{left + 184}" y="{legend}" font-size="12" fill="{INK}">Puffer\'s player (recorded)</text>')
+    out.append(f'<circle cx="{left + 346}" cy="{legend - 4}" r="3" fill="#fcfcfb" stroke="{INK2}" stroke-width="1"/>'
+               f'<text x="{left + 354}" y="{legend}" font-size="12" fill="{INK}">rung the network could carry</text>')
+    legend += 20
     out.append(f'<circle cx="{left + 6}" cy="{legend - 4}" r="4.5" fill="{ORANGE}"/>'
-               f'<text x="{left + 16}" y="{legend}" font-size="12" fill="{INK2}">SWMA asks to go up</text>')
-    out.append(f'<circle cx="{left + 150}" cy="{legend - 4}" r="4.5" fill="{INK2}"/>'
-               f'<text x="{left + 160}" y="{legend}" font-size="12" fill="{INK2}">10 s below the top</text>')
-    out.append(f'<path d="M{left + 296},{legend - 9} l10,10 m0,-10 l-10,10" stroke="{INK}" stroke-width="2"/>'
-               f'<text x="{left + 312}" y="{legend}" font-size="12" fill="{INK2}">failed</text>')
+               f'<text x="{left + 16}" y="{legend}" font-size="12" fill="{INK2}">probe: SWMA asks to go up</text>')
+    out.append(f'<circle cx="{left + 190}" cy="{legend - 4}" r="4.5" fill="{INK2}"/>'
+               f'<text x="{left + 200}" y="{legend}" font-size="12" fill="{INK2}">probe: 10 s below the top</text>')
+    out.append(f'<path d="M{left + 370},{legend - 9} l10,10 m0,-10 l-10,10" stroke="{INK}" stroke-width="2"/>'
+               f'<text x="{left + 386}" y="{legend}" font-size="12" fill="{INK2}">failed probe</text>')
     out.append("</svg>")
     return "".join(out)
 
@@ -337,7 +355,43 @@ seven US TV channels on their own home internet.</p>
 <div class="arrow">→</div>
 <div class="step"><b>5. Relay load</b><span>Cost from the lab test; the limit of probes at once</span></div>
 </div>
-<div class="box"><p class="boxtitle">What "replay" means</p><p>Re-running the recorded day with one thing changed: the player. Each viewer's real start time, channel and network speed every 2 s stay as Puffer recorded them; our player's rules decide the quality and the probes. Like re-driving a recorded trip in a simulator: same road and traffic, a new driver.</p><p style="margin:0">It is a calculation over the log: no relay runs and nothing is sent. All 44,123 streams take about 2 minutes.</p></div>'''))
+<p class="center">Steps 1 and 2 are a <b>replay</b>: the next slide explains it.</p>'''))
+
+    slides.append(slide("What a replay is", '''
+<div class="replay">
+<div class="box">
+<p class="boxtitle">Recorded by Puffer</p>
+<ul class="tight">
+<li>When each viewer started and stopped</li>
+<li>Which channel they watched</li>
+<li>Their network speed, every 2 s</li>
+<li><span class="struck">Which rung Puffer's player chose</span>: not used</li>
+</ul>
+</div>
+<div class="plus">+</div>
+<div class="box">
+<p class="boxtitle">Our player's rules</p>
+<ul class="tight">
+<li>Start at the lowest rung</li>
+<li>SWMA picks the rung</li>
+<li>Two passing probes before every move up</li>
+<li>A probe after 10 s below the top</li>
+</ul>
+</div>
+<div class="plus">=</div>
+<div class="box">
+<p class="boxtitle">Replayed</p>
+<ul class="tight">
+<li>The rung our player would have played</li>
+<li>Every probe it would have sent: when, how big, pass or fail</li>
+</ul>
+</div>
+</div>
+<ul>
+<li>A replay re-runs the recorded day with <b>one thing changed: the player</b>. Like re-driving a recorded trip in a simulator: same road and traffic, a new driver.</li>
+<li>For each viewer we step through the log, 2 s at a time, and apply our player's rules to the network speed at that moment. A probe passes if that speed can carry the next rung.</li>
+<li>It is a calculation over the log: <b>no relay runs</b> and nothing is sent. All 44,123 streams take about 2 minutes.</li>
+</ul>'''))
 
     slides.append(slide("Step 2 in detail: replaying a viewer", '''
 <ul>
@@ -357,11 +411,10 @@ We report both. They differ by about 15 %.</li>
 <div>{example_chart()}</div>
 <div>
 <ul class="tight">
-<li>A real viewer of ABC. Network about <b>12.8 Mbps</b>: enough for the top rung (10, 720p, 2.98 Mbps) from the start.</li>
-<li><b>SWMA</b> picks the quality; every move up needs <b>two passing probes</b>.</li>
-<li>9.9 s: SWMA asks for rung 10. Its first probe passes.</li>
-<li>Before its second probe, the <b>10 s timer</b> probes only rung 2. Two passes: up to rung 2.</li>
-<li>After each switch SWMA waits 15 s, the timer only 10 s. The timer always wins: <b>one rung at a time</b>, 9 steps, 20 small probes, 2 minutes.</li>
+<li>A real viewer of ABC. The <b>small circles</b>: the network could carry the top rung almost all the time.</li>
+<li><b>Orange</b>: what Puffer's player really did. It played the top rung from the start.</li>
+<li><b>Blue</b>: our player on the same network. It starts at rung 1 and climbs <b>one rung at a time</b>: 9 steps, 20 small probes, 2 minutes.</li>
+<li>Why one rung: at 9.9 s SWMA asks for rung 10 and its probe passes, but before its second probe the <b>10 s timer</b> probes only the next rung. After each switch SWMA waits 15 s, the timer only 10 s, so the timer always wins.</li>
 </ul>
 </div>
 </div>''', "Stream 1261 of the day, low network reading. The real player does the same: it judges a probe and starts the timer's probe in the same step."))
@@ -550,7 +603,7 @@ ul.big li { font-size: 25px; margin-bottom: 22px; }
 .title .meta { font-size: 18px; color: #52514e; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; }
 .two.wide-left { grid-template-columns: 640px 1fr; gap: 40px; }
-.two.example { grid-template-columns: 660px 1fr; gap: 32px; }
+.two.example { grid-template-columns: 680px 1fr; gap: 28px; }
 table.grid.small { font-size: 16px; } table.grid.small td, table.grid.small th { padding: 5px 8px; }
 .box { background: #f1f0ec; border-radius: 10px; padding: 22px 26px; }
 .boxtitle, .charttitle { font-weight: 650; margin: 0 0 10px !important; }
@@ -570,6 +623,10 @@ td.bad { color: #b3261e; font-weight: 600; }
 .step span { color: #52514e; line-height: 1.35; }
 .arrow { display: flex; align-items: center; font-size: 30px; color: #52514e; }
 .center { text-align: center; }
+.replay { display: flex; align-items: stretch; gap: 14px; margin-bottom: 26px; }
+.replay .box { flex: 1; padding: 18px 20px; }
+.replay .plus { display: flex; align-items: center; font-size: 34px; color: #52514e; }
+.struck { text-decoration: line-through; color: #8a8984; }
 .note { position: absolute; bottom: 30px; left: 72px; right: 72px; font-size: 15px; color: #52514e; }
 '''
     html = f'<!DOCTYPE html><html><head><meta charset="utf-8"><title>Probing load with real viewers</title><style>{css}</style></head><body>{"".join(slides)}</body></html>'

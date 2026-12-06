@@ -85,8 +85,8 @@
         gap: 40px;
       }
       .two.example {
-        grid-template-columns: 660px 1fr;
-        gap: 32px;
+        grid-template-columns: 680px 1fr;
+        gap: 28px;
       }
       table.grid.small {
         font-size: 16px;
@@ -178,6 +178,26 @@
       }
       .center {
         text-align: center;
+      }
+      .replay {
+        display: flex;
+        align-items: stretch;
+        gap: 14px;
+        margin-bottom: 26px;
+      }
+      .replay .box {
+        flex: 1;
+        padding: 18px 20px;
+      }
+      .replay .plus {
+        display: flex;
+        align-items: center;
+        font-size: 34px;
+        color: #52514e;
+      }
+      .struck {
+        text-decoration: line-through;
+        color: #8a8984;
       }
       .note {
         position: absolute;
@@ -578,18 +598,55 @@
           <div class="arrow">→</div>
           <div class="step"><b>5. Relay load</b><span>Cost from the lab test; the limit of probes at once</span></div>
         </div>
-        <div class="box">
-          <p class="boxtitle">What "replay" means</p>
-          <p>
-            Re-running the recorded day with one thing changed: the player. Each viewer's real start time, channel and
-            network speed every 2 s stay as Puffer recorded them; our player's rules decide the quality and the probes.
-            Like re-driving a recorded trip in a simulator: same road and traffic, a new driver.
-          </p>
-          <p style="margin: 0">
-            It is a calculation over the log: no relay runs and nothing is sent. All 44,123 streams take about 2
-            minutes.
-          </p>
+        <p class="center">Steps 1 and 2 are a <b>replay</b>: the next slide explains it.</p>
+      </div>
+    </section>
+    <section class="slide">
+      <h2>What a replay is</h2>
+      <div class="body">
+        <div class="replay">
+          <div class="box">
+            <p class="boxtitle">Recorded by Puffer</p>
+            <ul class="tight">
+              <li>When each viewer started and stopped</li>
+              <li>Which channel they watched</li>
+              <li>Their network speed, every 2 s</li>
+              <li><span class="struck">Which rung Puffer's player chose</span>: not used</li>
+            </ul>
+          </div>
+          <div class="plus">+</div>
+          <div class="box">
+            <p class="boxtitle">Our player's rules</p>
+            <ul class="tight">
+              <li>Start at the lowest rung</li>
+              <li>SWMA picks the rung</li>
+              <li>Two passing probes before every move up</li>
+              <li>A probe after 10 s below the top</li>
+            </ul>
+          </div>
+          <div class="plus">=</div>
+          <div class="box">
+            <p class="boxtitle">Replayed</p>
+            <ul class="tight">
+              <li>The rung our player would have played</li>
+              <li>Every probe it would have sent: when, how big, pass or fail</li>
+            </ul>
+          </div>
         </div>
+        <ul>
+          <li>
+            A replay re-runs the recorded day with <b>one thing changed: the player</b>. Like re-driving a recorded trip
+            in a simulator: same road and traffic, a new driver.
+          </li>
+          <li>
+            For each viewer we step through the log, 2 s at a time, and apply our player's rules to the network speed at
+            that moment. A probe passes if that speed can carry the next rung.
+          </li>
+          <li>
+            It is a calculation over the log: <b>no relay runs</b> and nothing is sent. All 44,123 streams take about 2
+            minutes.
+          </li>
+        </ul>
       </div>
     </section>
     <section class="slide">
@@ -627,98 +684,174 @@
       <div class="body">
         <div class="two example">
           <div>
-            <svg viewBox="0 0 660 380" width="660" height="380">
-              <line x1="150" x2="644" y1="288.0" y2="288.0" stroke="#e4e3df" />
-              <text x="142" y="292.0" text-anchor="end" font-size="12" fill="#52514e">1 · 240p · 0.18 Mbps</text>
-              <line x1="150" x2="644" y1="257.1111111111111" y2="257.1111111111111" stroke="#e4e3df" />
-              <text x="142" y="261.1111111111111" text-anchor="end" font-size="12" fill="#52514e">
-                2 · 360p · 0.34 Mbps
-              </text>
-              <line x1="150" x2="644" y1="226.22222222222223" y2="226.22222222222223" stroke="#e4e3df" />
-              <text x="142" y="230.22222222222223" text-anchor="end" font-size="12" fill="#52514e">
-                3 · 360p · 0.44 Mbps
-              </text>
-              <line x1="150" x2="644" y1="195.33333333333334" y2="195.33333333333334" stroke="#e4e3df" />
-              <text x="142" y="199.33333333333334" text-anchor="end" font-size="12" fill="#52514e">
-                4 · 480p · 0.50 Mbps
-              </text>
-              <line x1="150" x2="644" y1="164.44444444444446" y2="164.44444444444446" stroke="#e4e3df" />
-              <text x="142" y="168.44444444444446" text-anchor="end" font-size="12" fill="#52514e">
-                5 · 480p · 0.66 Mbps
-              </text>
-              <line x1="150" x2="644" y1="133.55555555555554" y2="133.55555555555554" stroke="#e4e3df" />
-              <text x="142" y="137.55555555555554" text-anchor="end" font-size="12" fill="#52514e">
-                6 · 480p · 0.87 Mbps
-              </text>
-              <line x1="150" x2="644" y1="102.66666666666667" y2="102.66666666666667" stroke="#e4e3df" />
-              <text x="142" y="106.66666666666667" text-anchor="end" font-size="12" fill="#52514e">
-                7 · 720p · 1.11 Mbps
-              </text>
-              <line x1="150" x2="644" y1="71.77777777777777" y2="71.77777777777777" stroke="#e4e3df" />
-              <text x="142" y="75.77777777777777" text-anchor="end" font-size="12" fill="#52514e">
-                8 · 720p · 1.53 Mbps
-              </text>
-              <line x1="150" x2="644" y1="40.888888888888886" y2="40.888888888888886" stroke="#e4e3df" />
-              <text x="142" y="44.888888888888886" text-anchor="end" font-size="12" fill="#52514e">
-                9 · 720p · 2.14 Mbps
-              </text>
-              <line x1="150" x2="644" y1="10.0" y2="10.0" stroke="#e4e3df" />
+            <svg viewBox="0 0 680 410" width="680" height="410">
+              <line x1="150" x2="664" y1="298.0" y2="298.0" stroke="#e4e3df" />
+              <text x="142" y="302.0" text-anchor="end" font-size="12" fill="#52514e">1 · 240p · 0.18 Mbps</text>
+              <line x1="150" x2="664" y1="266.0" y2="266.0" stroke="#e4e3df" />
+              <text x="142" y="270.0" text-anchor="end" font-size="12" fill="#52514e">2 · 360p · 0.34 Mbps</text>
+              <line x1="150" x2="664" y1="234.0" y2="234.0" stroke="#e4e3df" />
+              <text x="142" y="238.0" text-anchor="end" font-size="12" fill="#52514e">3 · 360p · 0.44 Mbps</text>
+              <line x1="150" x2="664" y1="202.0" y2="202.0" stroke="#e4e3df" />
+              <text x="142" y="206.0" text-anchor="end" font-size="12" fill="#52514e">4 · 480p · 0.50 Mbps</text>
+              <line x1="150" x2="664" y1="170.0" y2="170.0" stroke="#e4e3df" />
+              <text x="142" y="174.0" text-anchor="end" font-size="12" fill="#52514e">5 · 480p · 0.66 Mbps</text>
+              <line x1="150" x2="664" y1="138.0" y2="138.0" stroke="#e4e3df" />
+              <text x="142" y="142.0" text-anchor="end" font-size="12" fill="#52514e">6 · 480p · 0.87 Mbps</text>
+              <line x1="150" x2="664" y1="106.0" y2="106.0" stroke="#e4e3df" />
+              <text x="142" y="110.0" text-anchor="end" font-size="12" fill="#52514e">7 · 720p · 1.11 Mbps</text>
+              <line x1="150" x2="664" y1="74.0" y2="74.0" stroke="#e4e3df" />
+              <text x="142" y="78.0" text-anchor="end" font-size="12" fill="#52514e">8 · 720p · 1.53 Mbps</text>
+              <line x1="150" x2="664" y1="42.0" y2="42.0" stroke="#e4e3df" />
+              <text x="142" y="46.0" text-anchor="end" font-size="12" fill="#52514e">9 · 720p · 2.14 Mbps</text>
+              <line x1="150" x2="664" y1="10.0" y2="10.0" stroke="#e4e3df" />
               <text x="142" y="14.0" text-anchor="end" font-size="12" fill="#52514e">10 · 720p · 2.98 Mbps</text>
               <polyline
-                points="150.0,288.0 200.8,288.0 200.8,257.1 246.7,257.1 246.7,226.2 292.6,226.2 292.6,195.3 338.4,195.3 338.4,164.4 384.3,164.4 384.3,133.6 430.2,133.6 430.2,102.7 476.0,102.7 476.0,71.8 521.9,71.8 521.9,40.9 590.7,40.9 590.7,10.0 644.0,10.0"
+                points="150.0,13.0 150.7,13.0 150.7,77.0 152.6,77.0 152.6,13.0 155.5,13.0 155.5,77.0 158.8,77.0 158.8,13.0 161.7,13.0 161.7,13.0 162.8,13.0 162.8,13.0 164.0,13.0 164.0,13.0 165.4,13.0 165.4,13.0 166.5,13.0 166.5,13.0 171.3,13.0 171.3,13.0 178.3,13.0 178.3,13.0 186.3,13.0 186.3,13.0 196.3,13.0 196.3,13.0 203.6,13.0 203.6,13.0 209.8,13.0 209.8,13.0 218.7,13.0 218.7,13.0 225.3,13.0 225.3,13.0 231.1,13.0 231.1,13.0 238.8,13.0 238.8,13.0 245.1,13.0 245.1,13.0 253.9,13.0 253.9,13.0 259.4,13.0 259.4,13.0 267.5,13.0 267.5,13.0 276.3,13.0 276.3,13.0 282.2,13.0 282.2,13.0 290.2,13.0 290.2,13.0 299.1,13.0 299.1,13.0 307.5,13.0 307.5,13.0 315.9,13.0 315.9,13.0 321.1,13.0 321.1,13.0 326.6,13.0 326.6,13.0 333.2,13.0 333.2,13.0 341.6,13.0 341.6,13.0 348.3,13.0 348.3,13.0 355.2,13.0 355.2,13.0 362.9,13.0 362.9,13.0 371.0,13.0 371.0,13.0 377.3,13.0 377.3,13.0 384.6,13.0 384.6,13.0 391.9,13.0 391.9,13.0 399.3,13.0 399.3,13.0 406.3,13.0 406.3,13.0 413.6,13.0 413.6,13.0 421.0,13.0 421.0,13.0 429.8,13.0 429.8,13.0 437.8,13.0 437.8,13.0 444.1,13.0 444.1,13.0 451.1,13.0 451.1,13.0 458.4,13.0 458.4,13.0 466.1,13.0 466.1,13.0 472.7,13.0 472.7,13.0 479.3,13.0 479.3,13.0 489.2,13.0 489.2,13.0 496.2,13.0 496.2,13.0 502.1,13.0 502.1,13.0 511.6,13.0 511.6,13.0 516.8,13.0 516.8,13.0 523.8,13.0 523.8,13.0 531.1,13.0 531.1,13.0 538.1,13.0 538.1,13.0 548.7,13.0 548.7,13.0 556.1,13.0 556.1,13.0 563.4,13.0 563.4,13.0 571.5,13.0 571.5,13.0 577.4,13.0 577.4,13.0 584.3,13.0 584.3,13.0 592.4,13.0 592.4,13.0 597.9,13.0 597.9,13.0 604.9,13.0 604.9,13.0 613.3,13.0 613.3,13.0 620.7,13.0 620.7,13.0 631.3,13.0 631.3,13.0 637.6,13.0 637.6,13.0 642.7,13.0 642.7,13.0 650.4,13.0 650.4,13.0 657.4,13.0 657.4,13.0 664.0,13.0"
+                fill="none"
+                stroke="#eb6834"
+                stroke-width="2.5"
+              />
+              <circle cx="150.0" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="150.7" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="152.6" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="155.5" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="158.8" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="161.7" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="162.8" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="164.0" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="165.4" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="166.5" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="171.3" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="178.3" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="186.3" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="196.3" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="203.6" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="209.8" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="218.7" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="225.3" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="231.1" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="238.8" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="245.1" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="253.9" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="259.4" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="267.5" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="276.3" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="282.2" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="290.2" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="299.1" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="307.5" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="315.9" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="321.1" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="326.6" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="333.2" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="341.6" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="348.3" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="355.2" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="362.9" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="371.0" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="377.3" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="384.6" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="391.9" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="399.3" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="406.3" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="413.6" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="421.0" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="429.8" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="437.8" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="444.1" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="451.1" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="458.4" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="466.1" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="472.7" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="479.3" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="489.2" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="496.2" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="502.1" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="511.6" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="516.8" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="523.8" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="531.1" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="538.1" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="548.7" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="556.1" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="563.4" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="571.5" cy="37.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="577.4" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="584.3" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="592.4" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="597.9" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="604.9" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="613.3" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="620.7" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="631.3" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="637.6" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="642.7" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="650.4" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <circle cx="657.4" cy="5.0" r="2.6" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <polyline
+                points="150.0,298.0 202.9,298.0 202.9,266.0 250.6,266.0 250.6,234.0 298.3,234.0 298.3,202.0 346.1,202.0 346.1,170.0 393.8,170.0 393.8,138.0 441.5,138.0 441.5,106.0 489.2,106.0 489.2,74.0 537.0,74.0 537.0,42.0 608.6,42.0 608.6,10.0 664.0,10.0"
                 fill="none"
                 stroke="#2a78d6"
                 stroke-width="2.5"
               />
-              <text x="142" y="318" text-anchor="end" font-size="12" fill="#52514e">probes</text>
-              <circle cx="184.9" cy="314" r="4.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="190.2" cy="314" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="195.5" cy="314" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="236.1" cy="314" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="241.4" cy="314" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="282.0" cy="314" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="287.3" cy="314" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="327.8" cy="314" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="333.1" cy="314" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="373.7" cy="314" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="379.0" cy="314" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="419.6" cy="314" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="424.9" cy="314" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="465.5" cy="314" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="470.7" cy="314" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="511.3" cy="314" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="516.6" cy="314" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <path d="M552.2,309 l10,10 m0,-10 l-10,10" stroke="#0b0b0b" stroke-width="2" />
-              <circle cx="580.1" cy="314" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <circle cx="585.4" cy="314" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
-              <text x="150.0" y="342" text-anchor="middle" font-size="12" fill="#52514e">0 s</text>
-              <text x="220.6" y="342" text-anchor="middle" font-size="12" fill="#52514e">20 s</text>
-              <text x="291.1" y="342" text-anchor="middle" font-size="12" fill="#52514e">40 s</text>
-              <text x="361.7" y="342" text-anchor="middle" font-size="12" fill="#52514e">60 s</text>
-              <text x="432.3" y="342" text-anchor="middle" font-size="12" fill="#52514e">80 s</text>
-              <text x="502.9" y="342" text-anchor="middle" font-size="12" fill="#52514e">100 s</text>
-              <text x="573.4" y="342" text-anchor="middle" font-size="12" fill="#52514e">120 s</text>
-              <text x="644.0" y="342" text-anchor="middle" font-size="12" fill="#52514e">140 s</text>
-              <circle cx="156" cy="362" r="4.5" fill="#eb6834" />
-              <text x="166" y="366" font-size="12" fill="#52514e">SWMA asks to go up</text>
-              <circle cx="300" cy="362" r="4.5" fill="#52514e" />
-              <text x="310" y="366" font-size="12" fill="#52514e">10 s below the top</text>
-              <path d="M446,357 l10,10 m0,-10 l-10,10" stroke="#0b0b0b" stroke-width="2" />
-              <text x="462" y="366" font-size="12" fill="#52514e">failed</text>
+              <text x="142" y="328" text-anchor="end" font-size="12" fill="#52514e">probes</text>
+              <circle cx="186.3" cy="324" r="4.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="191.9" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="197.4" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="239.6" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="245.1" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="287.3" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="292.8" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="335.0" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="340.5" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="382.8" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="388.3" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="430.5" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="436.0" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="478.2" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="483.7" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="526.0" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="531.5" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <path d="M568.7,319 l10,10 m0,-10 l-10,10" stroke="#0b0b0b" stroke-width="2" />
+              <circle cx="597.5" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <circle cx="603.1" cy="324" r="4.5" fill="#52514e" stroke="#fcfcfb" stroke-width="1.5" />
+              <text x="150.0" y="352" text-anchor="middle" font-size="12" fill="#52514e">0 s</text>
+              <text x="223.4" y="352" text-anchor="middle" font-size="12" fill="#52514e">20 s</text>
+              <text x="296.9" y="352" text-anchor="middle" font-size="12" fill="#52514e">40 s</text>
+              <text x="370.3" y="352" text-anchor="middle" font-size="12" fill="#52514e">60 s</text>
+              <text x="443.7" y="352" text-anchor="middle" font-size="12" fill="#52514e">80 s</text>
+              <text x="517.1" y="352" text-anchor="middle" font-size="12" fill="#52514e">100 s</text>
+              <text x="590.6" y="352" text-anchor="middle" font-size="12" fill="#52514e">120 s</text>
+              <text x="664.0" y="352" text-anchor="middle" font-size="12" fill="#52514e">140 s</text>
+              <line x1="150" x2="168" y1="370" y2="370" stroke="#2a78d6" stroke-width="2.5" />
+              <text x="174" y="374" font-size="12" fill="#0b0b0b">our player (replayed)</text>
+              <line x1="310" x2="328" y1="370" y2="370" stroke="#eb6834" stroke-width="2.5" />
+              <text x="334" y="374" font-size="12" fill="#0b0b0b">Puffer's player (recorded)</text>
+              <circle cx="496" cy="370" r="3" fill="#fcfcfb" stroke="#52514e" stroke-width="1" />
+              <text x="504" y="374" font-size="12" fill="#0b0b0b">rung the network could carry</text>
+              <circle cx="156" cy="390" r="4.5" fill="#eb6834" />
+              <text x="166" y="394" font-size="12" fill="#52514e">probe: SWMA asks to go up</text>
+              <circle cx="340" cy="390" r="4.5" fill="#52514e" />
+              <text x="350" y="394" font-size="12" fill="#52514e">probe: 10 s below the top</text>
+              <path d="M520,385 l10,10 m0,-10 l-10,10" stroke="#0b0b0b" stroke-width="2" />
+              <text x="536" y="394" font-size="12" fill="#52514e">failed probe</text>
             </svg>
           </div>
           <div>
             <ul class="tight">
               <li>
-                A real viewer of ABC. Network about <b>12.8 Mbps</b>: enough for the top rung (10, 720p, 2.98 Mbps) from
-                the start.
+                A real viewer of ABC. The <b>small circles</b>: the network could carry the top rung almost all the
+                time.
               </li>
-              <li><b>SWMA</b> picks the quality; every move up needs <b>two passing probes</b>.</li>
-              <li>9.9 s: SWMA asks for rung 10. Its first probe passes.</li>
-              <li>Before its second probe, the <b>10 s timer</b> probes only rung 2. Two passes: up to rung 2.</li>
+              <li><b>Orange</b>: what Puffer's player really did. It played the top rung from the start.</li>
               <li>
-                After each switch SWMA waits 15 s, the timer only 10 s. The timer always wins:
-                <b>one rung at a time</b>, 9 steps, 20 small probes, 2 minutes.
+                <b>Blue</b>: our player on the same network. It starts at rung 1 and climbs <b>one rung at a time</b>: 9
+                steps, 20 small probes, 2 minutes.
+              </li>
+              <li>
+                Why one rung: at 9.9 s SWMA asks for rung 10 and its probe passes, but before its second probe the
+                <b>10 s timer</b> probes only the next rung. After each switch SWMA waits 15 s, the timer only 10 s, so
+                the timer always wins.
               </li>
             </ul>
           </div>
