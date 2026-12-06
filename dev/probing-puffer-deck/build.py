@@ -337,7 +337,7 @@ seven US TV channels on their own home internet.</p>
 <div class="arrow">→</div>
 <div class="step"><b>5. Relay load</b><span>Cost from the lab test; the limit of probes at once</span></div>
 </div>
-<p class="center">No relay is needed for this. It is a replay of real networks through our player's rules.</p>'''))
+<div class="box"><p class="boxtitle">What "replay" means</p><p>Re-running the recorded day with one thing changed: the player. Each viewer's real start time, channel and network speed every 2 s stay as Puffer recorded them; our player's rules decide the quality and the probes. Like re-driving a recorded trip in a simulator: same road and traffic, a new driver.</p><p style="margin:0">It is a calculation over the log: no relay runs and nothing is sent. All 44,123 streams take about 2 minutes.</p></div>'''))
 
     slides.append(slide("Step 2 in detail: replaying a viewer", '''
 <ul>
