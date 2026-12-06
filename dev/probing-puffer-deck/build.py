@@ -103,41 +103,77 @@ def at_once_chart(width=560, height=300):
     return "".join(out)
 
 
+# Each channel's ladder on the day, from video_size: (Mbps, format) per rung; format is
+# resolution-CRF (lower CRF, higher quality)
+LADDERS = {
+    "abc": [(0.18, "426x240-26"), (0.34, "640x360-26"), (0.44, "640x360-24"), (0.50, "854x480-26"), (0.66, "854x480-24"),
+            (0.87, "854x480-22"), (1.11, "1280x720-26"), (1.53, "1280x720-24"), (2.14, "1280x720-22"), (2.98, "1280x720-20")],
+    "cbs": [(0.20, "426x240-26"), (0.47, "640x360-24"), (0.55, "854x480-26"), (0.72, "854x480-24"), (1.02, "1280x720-26"),
+            (1.35, "1280x720-24"), (1.82, "1280x720-22"), (2.52, "1280x720-20"), (2.95, "1920x1080-24"), (4.11, "1920x1080-22")],
+    "fox": [(0.23, "426x240-26"), (0.42, "640x360-26"), (0.54, "640x360-24"), (0.63, "854x480-26"), (0.82, "854x480-24"),
+            (1.09, "854x480-22"), (1.39, "1280x720-26"), (1.86, "1280x720-24"), (2.51, "1280x720-22"), (3.38, "1280x720-20")],
+    "kpyx": [(0.16, "426x240-26"), (0.39, "640x360-24"), (0.46, "854x480-26"), (0.60, "854x480-24"), (0.87, "1280x720-26"),
+             (1.16, "1280x720-24"), (1.62, "1280x720-22"), (2.33, "1280x720-20"), (2.85, "1920x1080-24"), (4.15, "1920x1080-22")],
+    "kron": [(0.20, "426x240-26"), (0.37, "640x360-26"), (0.50, "640x360-24"), (0.57, "854x480-26"), (0.76, "854x480-24"),
+             (1.03, "854x480-22"), (1.36, "1280x720-26"), (1.87, "1280x720-24"), (2.58, "1280x720-22"), (3.53, "1280x720-20")],
+    "nbc": [(0.21, "426x240-26"), (0.50, "640x360-24"), (0.60, "854x480-26"), (0.79, "854x480-24"), (1.15, "1280x720-26"),
+            (1.55, "1280x720-24"), (2.15, "1280x720-22"), (3.04, "1280x720-20"), (3.67, "1920x1080-24"), (5.09, "1920x1080-22")],
+    "pbs": [(0.15, "426x240-26"), (0.37, "640x360-24"), (0.44, "854x480-26"), (0.58, "854x480-24"), (0.86, "1280x720-26"),
+            (1.18, "1280x720-24"), (1.65, "1280x720-22"), (2.37, "1280x720-20"), (2.96, "1920x1080-24"), (4.11, "1920x1080-22")],
+}
+
+
+def label(fmt):
+    """'1280x720-20' as '720p, CRF 20'."""
+    size, crf = fmt.split("-")
+    return f"{size.split('x')[1]}p, CRF {crf}"
+
+
+def ladder_table():
+    head = "".join(f"<th>{c.upper()}</th>" for c in LADDERS)
+    rows = []
+    for i in range(10):
+        cells = "".join(f"<td>{LADDERS[c][i][0]:.2f}</td>" for c in LADDERS)
+        rows.append(f"<tr><td><b>{i + 1}</b></td><td>{label(LADDERS['abc'][i][1])}</td>{cells}</tr>")
+    return (f'<table class="grid nums center small"><tr><th>Rung</th><th>ABC format</th>{head}</tr>'
+            + "".join(rows) + "</table>")
+
+
 # Stream 1261 (abc), low reading: (seconds, rung Mbps) after each switch; probes (seconds, kind, passed)
-EXAMPLE_RUNGS = [(0, 0.18), (14.4, 0.34), (27.4, 0.44), (40.4, 0.50), (53.4, 0.66), (66.4, 0.87),
-                 (79.4, 1.11), (92.4, 1.53), (105.4, 2.14), (124.9, 2.98)]
+EXAMPLE_RUNGS = [(0, 1), (14.4, 2), (27.4, 3), (40.4, 4), (53.4, 5), (66.4, 6), (79.4, 7), (92.4, 8), (105.4, 9),
+                 (124.9, 10)]
 EXAMPLE_PROBES = [(9.9, "gate", True), (11.4, "stuck", True), (12.9, "stuck", True)] + [
     (t + d, "stuck", True) for t in (24.4, 37.4, 50.4, 63.4, 76.4, 89.4, 102.4) for d in (0, 1.5)] + [
     (115.4, "stuck", False), (121.9, "stuck", True), (123.4, "stuck", True)]
 
 
-def example_chart(width=640, height=360):
+def example_chart(width=660, height=380):
     """The example viewer's rung over time, with its probes underneath."""
-    left, right, top, bottom = 52, 16, 14, 92
+    left, right, top, bottom = 150, 16, 10, 92
     plot_w = width - left - right
     plot_h = height - top - bottom
-    tmax, ymax = 140, 3.2
+    tmax = 140
 
     def px(t):
         return left + plot_w * t / tmax
 
-    def py(v):
-        return top + plot_h * (1 - v / ymax)
+    def py(rung):
+        return top + plot_h * (10 - rung) / 9
 
     out = [f'<svg viewBox="0 0 {width} {height}" width="{width}" height="{height}">']
-    for v in (0, 1, 2, 3):
-        out.append(f'<line x1="{left}" x2="{left + plot_w}" y1="{py(v)}" y2="{py(v)}" stroke="{GRID}"/>')
-        out.append(f'<text x="{left - 6}" y="{py(v) + 4}" text-anchor="end" font-size="12" fill="{INK2}">{v} Mbps</text>')
+    for rung in range(1, 11):
+        mbps, fmt = LADDERS["abc"][rung - 1]
+        out.append(f'<line x1="{left}" x2="{left + plot_w}" y1="{py(rung)}" y2="{py(rung)}" stroke="{GRID}"/>')
+        out.append(f'<text x="{left - 8}" y="{py(rung) + 4}" text-anchor="end" font-size="12" fill="{INK2}">'
+                   f'{rung} · {fmt.split("-")[0].split("x")[1]}p · {mbps:.2f} Mbps</text>')
     pts = []
-    for i, (t, r) in enumerate(EXAMPLE_RUNGS):
+    for i, (t, rung) in enumerate(EXAMPLE_RUNGS):
         end = EXAMPLE_RUNGS[i + 1][0] if i + 1 < len(EXAMPLE_RUNGS) else tmax
-        pts += [f"{px(t):.1f},{py(r):.1f}", f"{px(end):.1f},{py(r):.1f}"]
+        pts += [f"{px(t):.1f},{py(rung):.1f}", f"{px(end):.1f},{py(rung):.1f}"]
     out.append(f'<polyline points="{" ".join(pts)}" fill="none" stroke="{BLUE}" stroke-width="2.5"/>')
-    out.append(f'<text x="{px(126):.1f}" y="{py(2.98) - 8:.1f}" font-size="13" fill="{INK}">top rung</text>')
-    out.append(f'<text x="{px(70):.1f}" y="{py(1.6):.1f}" text-anchor="end" font-size="13" fill="{INK}">quality played</text>')
 
     lane = top + plot_h + 26
-    out.append(f'<text x="{left - 6}" y="{lane + 4}" text-anchor="end" font-size="12" fill="{INK2}">probes</text>')
+    out.append(f'<text x="{left - 8}" y="{lane + 4}" text-anchor="end" font-size="12" fill="{INK2}">probes</text>')
     for t, kind, passed in EXAMPLE_PROBES:
         color = ORANGE if kind == "gate" else INK2
         if passed:
@@ -148,11 +184,11 @@ def example_chart(width=640, height=360):
         out.append(f'<text x="{px(t):.1f}" y="{lane + 28}" text-anchor="middle" font-size="12" fill="{INK2}">{t} s</text>')
     legend = lane + 52
     out.append(f'<circle cx="{left + 6}" cy="{legend - 4}" r="4.5" fill="{ORANGE}"/>'
-               f'<text x="{left + 16}" y="{legend}" font-size="12" fill="{INK2}">SWMA asks to go up (gate probe)</text>')
-    out.append(f'<circle cx="{left + 236}" cy="{legend - 4}" r="4.5" fill="{INK2}"/>'
-               f'<text x="{left + 246}" y="{legend}" font-size="12" fill="{INK2}">10 s below the top (stuck probe)</text>')
-    out.append(f'<path d="M{left + 456},{legend - 9} l10,10 m0,-10 l-10,10" stroke="{INK}" stroke-width="2"/>'
-               f'<text x="{left + 472}" y="{legend}" font-size="12" fill="{INK2}">failed</text>')
+               f'<text x="{left + 16}" y="{legend}" font-size="12" fill="{INK2}">SWMA asks to go up</text>')
+    out.append(f'<circle cx="{left + 150}" cy="{legend - 4}" r="4.5" fill="{INK2}"/>'
+               f'<text x="{left + 160}" y="{legend}" font-size="12" fill="{INK2}">10 s below the top</text>')
+    out.append(f'<path d="M{left + 296},{legend - 9} l10,10 m0,-10 l-10,10" stroke="{INK}" stroke-width="2"/>'
+               f'<text x="{left + 312}" y="{legend}" font-size="12" fill="{INK2}">failed</text>')
     out.append("</svg>")
     return "".join(out)
 
@@ -275,6 +311,20 @@ seven US TV channels on their own home internet.</p>
 </table>
 <p>So for every viewer we know <b>their network speed every 2 seconds</b>, from start to end.</p>'''))
 
+    slides.append(slide("The bitrate ladder", f'''
+<div class="two wide-left">
+<div>{ladder_table()}</div>
+<div>
+<ul class="tight">
+<li>Puffer encodes every chunk in <b>10 versions</b>: the rungs of the ladder.</li>
+<li>Each rung is a resolution and an encoder quality setting (CRF: lower is better quality and more bits).</li>
+<li>The bitrate of a rung is its average over the day, from the size of every chunk.</li>
+<li>Each channel has its own ladder: from about <b>0.2 Mbps</b> (240p) to <b>3–5 Mbps</b> (720p or 1080p).</li>
+<li>Our player moves along these rungs. A probe for rung n+1 asks for (rung n+1 ÷ 0.9) − rung n.</li>
+</ul>
+</div>
+</div>''', "Mbps per rung per channel on 2026-11-29. Rungs within 10 % of each other would count as one; none were."))
+
     slides.append(slide("How we used the data", '''
 <div class="flow">
 <div class="step"><b>1. Each viewer's network</b><span>Network speed every 2 s, from the log</span></div>
@@ -303,14 +353,14 @@ We report both. They differ by about 15 %.</li>
 </ul>'''))
 
     slides.append(slide("Example: one real viewer, replayed", f'''
-<div class="two wide-left">
+<div class="two example">
 <div>{example_chart()}</div>
 <div>
 <ul class="tight">
-<li>A real viewer of ABC. Network about <b>12.8 Mbps</b>: enough for the top rung from the start.</li>
+<li>A real viewer of ABC. Network about <b>12.8 Mbps</b>: enough for the top rung (10, 720p, 2.98 Mbps) from the start.</li>
 <li><b>SWMA</b> picks the quality; every move up needs <b>two passing probes</b>.</li>
-<li>9.9 s: SWMA asks for the top rung. Its first probe passes.</li>
-<li>Before its second probe, the <b>10 s timer</b> probes only the next rung. Two passes: one rung up.</li>
+<li>9.9 s: SWMA asks for rung 10. Its first probe passes.</li>
+<li>Before its second probe, the <b>10 s timer</b> probes only rung 2. Two passes: up to rung 2.</li>
 <li>After each switch SWMA waits 15 s, the timer only 10 s. The timer always wins: <b>one rung at a time</b>, 9 steps, 20 small probes, 2 minutes.</li>
 </ul>
 </div>
@@ -447,6 +497,8 @@ ul.big li { font-size: 25px; margin-bottom: 22px; }
 .title .meta { font-size: 18px; color: #52514e; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; }
 .two.wide-left { grid-template-columns: 640px 1fr; gap: 40px; }
+.two.example { grid-template-columns: 660px 1fr; gap: 32px; }
+table.grid.small { font-size: 16px; } table.grid.small td, table.grid.small th { padding: 5px 8px; }
 .box { background: #f1f0ec; border-radius: 10px; padding: 22px 26px; }
 .boxtitle, .charttitle { font-weight: 650; margin: 0 0 10px !important; }
 .charttitle { font-size: 17px; color: #52514e; }
