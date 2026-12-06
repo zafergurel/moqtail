@@ -80,7 +80,12 @@ As of 2026-12-04.
     real sessions. Candidate: Stanford Puffer (`video_sent`: per-chunk format and
     `delivery_rate`, live TV, since 2019). Replay the player's probe rules offline over each
     session's throughput, then apply the model. Catch: an app-limited rate hides headroom above
-    the current rung. Licence not stated. Waiting on approval to download one day (several GB).
+    the current rung. Licence not stated. One day downloaded to hp (the user's approval):
+    `~/projects/moqtail-probing/puffer/2026-11-29T11_2026-11-30T11/`, 14 GB unpacked. First
+    look: 2,673 sessions, 44,639 streams, 7,899 watch hours, 494 streams at once (median
+    minute), 688 at most. Stream length deciles 3–680 s: most streams are channel surfing.
+    7 channels, 10 rungs each, 0.15–4.6 Mbps. 91 % of chunks at the top rung; 7.7 % below it
+    with a delivery rate past the next rung / 0.9. Next: replay the probe rules per stream.
   - Relay CPU = N × (α·r + κ·λ). r is a viewer's mean media rate; λ is its probes a second;
     α ≈ 0.164 % of a core per Mbps of media; κ ≈ 3.2–4.0 ms of CPU per `d1000-r1222223`
     probe, from `a2-sweep` and `a2-sweep-off`. A probe byte costs about 1.7–1.9 media bytes.
@@ -587,3 +592,4 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   on the player's waits breaks a group in step up within two minutes; a spread retry on the
   relay cuts refusals 3.6 to 13 times.
 - 2026-12-06: plan to take λ from real ABR sessions (Puffer) instead of a replay test.
+- 2026-12-06: downloaded one Puffer day (2026-11-29) to hp; first look in open items.
