@@ -358,9 +358,9 @@ Something on the channel knocked them all down together.</li>
     slides.append(slide("Summary", '''
 <ul class="big">
 <li>We replayed one day of <b>real viewers' networks</b> (Stanford's Puffer) through our player's probing rules.</li>
-<li>Probing costs the relay <b>under half a percent</b> of its CPU. The video is the rest.</li>
+<li>Probing costs the relay <b>0.3–0.5 %</b> of its CPU. The video is the rest.</li>
 <li>Most probing is the <b>start-up climb</b>, one rung at a time.</li>
-<li>Real viewers <b>fall into step</b> on shared events, so the relay needs a limit on probes at once.</li>
+<li>Real viewers <b>fall into step</b> on shared events. The relay's limit on probes at once keeps such bursts, and floods, bounded.</li>
 <li>The default limit of <b>64</b> fits one relay's whole audience, with room to spare.</li>
 </ul>''', "Details: dev/probing-abr-load-model.md, section 9. Code: scripts/probing/analysis/puffer_replay.py."))
 
