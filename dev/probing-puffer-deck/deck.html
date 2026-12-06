@@ -747,9 +747,8 @@
                 <b>6.5 µs per packet</b> on one core.
               </li>
               <li>
-                More cores share the work less efficiently: each extra core makes a viewer cost about
-                <b>7 % more</b> than on one core, relative to that viewer's own cost (on 8 cores, 1.49 times). It
-                applies to video and probes alike, so probing's share does not change.
+                More cores help a bit less each: a viewer costs about <b>7 % more</b> per extra core, relative to its
+                own cost (next slides).
               </li>
               <li>
                 The relay accepts at most <b>C probes at once</b> (default 64). A refused probe asks again 1 s later.
@@ -757,6 +756,132 @@
             </ul>
           </div>
         </div>
+      </div>
+    </section>
+    <section class="slide">
+      <h2>How the relay spends CPU on video (lab)</h2>
+      <div class="body">
+        <div class="two">
+          <div>
+            <p class="boxtitle">The experiment</p>
+            <ul class="tight">
+              <li>Our relay pinned to <b>one core</b>; a second machine plays hundreds to thousands of viewers.</li>
+              <li>Three test streams, each with more viewers until they start to fall behind. 3 repeats each.</li>
+              <li>CPU per object = the relay's CPU ÷ objects delivered to all viewers.</li>
+            </ul>
+            <table class="grid nums small">
+              <tr>
+                <th>Stream</th>
+                <th>Packets / object</th>
+                <th>Measured</th>
+                <th>Model</th>
+              </tr>
+              <tr>
+                <td>100 kbps, 30 obj/s</td>
+                <td>1</td>
+                <td>17.5 µs</td>
+                <td>17.5 µs</td>
+              </tr>
+              <tr>
+                <td>1 Mbps, 30 obj/s</td>
+                <td>3</td>
+                <td>28.3 µs</td>
+                <td>30.5 µs</td>
+              </tr>
+              <tr>
+                <td>1 Mbps, 10 obj/s</td>
+                <td>9</td>
+                <td>70 µs</td>
+                <td>69.5 µs</td>
+              </tr>
+            </table>
+          </div>
+          <div>
+            <p class="boxtitle">What we learned</p>
+            <ul class="tight">
+              <li>The cost is <b>not per byte</b>: the two 1 Mbps streams send the same bytes but cost differently.</li>
+              <li>
+                It is <b>per object</b> sent to a viewer, plus <b>per packet</b>:<br /><b
+                  >11 µs per object + 6.5 µs per packet</b
+                >.
+              </li>
+              <li>
+                A Puffer viewer at 4.8 Mbps, sent as one object per frame at 30 frames/s, is 15 packets per object:<br />30
+                × (11 + 6.5 × 15) µs = 3.3 ms each second = <b>0.33 % of a core</b>.
+              </li>
+              <li>
+                A probe at 0.87 Mbps, 50 small objects/s: about 0.0015 % of a core per viewer, averaged over the day.
+              </li>
+              <li>
+                Viewers start to fall behind at <b>75–85 %</b> CPU, not 100 %: every object must reach every viewer
+                before the next one is due. So we count a core as full at 75 %.
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="note">From the a2-core runs (MOQtail probe tracks study, part 2, load test A2).</div>
+    </section>
+    <section class="slide">
+      <h2>More cores: each one helps a bit less (lab)</h2>
+      <div class="body">
+        <div class="two">
+          <div>
+            <p class="boxtitle">Measured: CPU per viewer, relative to one core</p>
+            <table class="grid nums small">
+              <tr>
+                <th>Relay on</th>
+                <th>CPU per viewer</th>
+              </tr>
+              <tr>
+                <td>1 core</td>
+                <td>1.00×</td>
+              </tr>
+              <tr>
+                <td>2 cores</td>
+                <td>1.08×</td>
+              </tr>
+              <tr>
+                <td>3 cores</td>
+                <td>1.14×</td>
+              </tr>
+              <tr>
+                <td>6 cores, 12 threads</td>
+                <td>1.96×</td>
+              </tr>
+            </table>
+            <p>
+              1–3 cores: same 100 kbps stream, same viewers; only the cores change. The 12-thread row is a 1 Mbps
+              stream.
+            </p>
+          </div>
+          <div>
+            <p class="boxtitle">What it means</p>
+            <ul class="tight">
+              <li>
+                Each extra core makes every viewer cost about <b>7 % more</b> of what it costs on one core. Not 7 % of a
+                core.
+              </li>
+              <li>
+                So on 8 cores a viewer costs 1.49× (0.49 % instead of 0.33 % of a core), and 8 cores give about
+                <b>5.4 cores' worth</b> of capacity.
+              </li>
+              <li>
+                It applies to video and probes alike, so <b>probing's share stays the same</b> on any number of cores.
+              </li>
+              <li>
+                The 7 % rule predicts 1.77× at 12 threads; we measured 1.96× there, with hyperthreads and another
+                stream. Close enough for a rule of thumb.
+              </li>
+              <li>
+                Above one core the test machine ran out before the relay did, so viewer counts there are estimates.
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="note">
+        From the a2-core, a2-core2 and a2-core3 runs (100 kbps stream, 640 and 1,280 viewers) and a2-sweep (12 threads).
       </div>
     </section>
     <section class="slide">
