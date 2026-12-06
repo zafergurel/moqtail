@@ -412,7 +412,7 @@ We report both. They differ by about 15 %.</li>
 <li>Viewers start to fall behind at <b>75–85 %</b> CPU, not 100 %: every object must reach every viewer before the next one is due. So we count a core as full at 75 %.</li>
 </ul>
 </div>
-</div>''', "From the a2-core runs (MOQtail probe tracks study, part 2, load test A2)."))
+</div>''', "An object is one unit the relay forwards, here one video frame. A packet carries at most about 1,400 bytes, so a 4.2 KB object (1 Mbps at 30/s) is 3 packets. From the a2-core runs, load test A2."))
 
     slides.append(slide("More cores: each one helps a bit less (lab)", '''
 <div class="two">
