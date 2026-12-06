@@ -2,7 +2,8 @@
 
 Source: `dev/probing-study-notes.md` (D15, D17; "The first A2 pass"; "Where the load test's
 delay comes from"; "The load test's limit after the storm"; "`a2-pass2` and the relay host's
-qdisc"; "`a2-sweep`"). Numbers are from there; check them again
+qdisc"; "`a2-sweep`"; "`a2-sweep-off`"; "The relay on one core") and
+`dev/probing-abr-load-model.md` (sections 3.1 and 3.2). Numbers are from there; check them again
 before publishing.
 
 Working titles:
@@ -121,6 +122,16 @@ Working titles:
   (`cpupower idle-set -D 10`), and re-enables them all on exit.
 - The tester-limit rule gained UDP receive-buffer errors and the NIC's missed packets (read
   from `ethtool -S`). The second would have caught culprit 3 on the first run.
+- For the per-core runs, three more tester limits, each found when a result looked wrong:
+  - hp's client could open only 1,024 files, one per viewer's UDP socket: past about 1,020
+    viewers new viewers failed to connect, and the search read it as the relay's limit. A load
+    test now raises it to 65,536.
+  - The USB adapter's missed-packet counter is 16 bits and wraps: one trial scored −62,540
+    missed packets. The scoring now reads it modulo 65,536.
+  - One viewer of 160 that failed to connect, with the relay at 11 %, ended a search at 155. One
+    failed connection no longer fails a trial; two do.
+- `--relay-cpu` pins the relay to a list of physical cores, and keeps the publisher off them
+  and their hyperthread siblings.
 - RFC 2544 already says this: calibrate the tester before trusting the device under test.
 
 ## 11. Takeaways
@@ -135,10 +146,15 @@ Working titles:
 - A laptop makes a poor load tester unless its power management is pinned.
 - Variance is a clue: a tenfold spread on the same load means something outside the process
   under test.
+- To know what a core buys, pin the device under test. Spread over 12 threads, the relay used
+  twice the CPU per viewer it used on one core.
+- Measure cost in the units the work comes in. The relay's cost is per object delivered and per
+  packet, not per byte or per Mbps.
 
 ## 12. Results
 
-Two sweeps, Cubic, 50 to 500 viewers, 3 reps. Present them in this order.
+Two sweeps, Cubic, 50 to 500 viewers, 3 reps, then the relay pinned to 1, 2 and 3 cores.
+Present them in this order.
 
 ### 12.1 What a probe costs: limits off (`a2-sweep-off`)
 
@@ -150,7 +166,7 @@ Two sweeps, Cubic, 50 to 500 viewers, 3 reps. Present them in this order.
 - aligned (every viewer probes in the same second) fills the link: at 500 viewers the probe
   second needs 1.12 Gbps, the relay sends 977 Mbps, and 171 to 198 viewers run late in every
   rep. The mean rate is only 570 Mbps: another burst the average hides.
-- The relay's CPU follows packets, not bytes: about 20 µs per packet sent.
+- How the relay's CPU splits between objects and packets is in 12.3.
 
 ### 12.2 Why a relay limits probes: default limits (`a2-sweep`)
 
@@ -164,10 +180,36 @@ Two sweeps, Cubic, 50 to 500 viewers, 3 reps. Present them in this order.
 - The point for readers: the limits keep the relay scaling whatever its subscribers ask for. A
   relay that serves probes without them turns a flood of probe requests into a cheap DoS.
 
-### 12.3 Caveats
+### 12.3 What one core serves, and what more cores add (`a2-core-*`)
+
+- The relay pinned to one core, no probes, a capacity search, 3 reps:
+
+  | Track                  | Packets per object | One core serves                   | CPU per viewer |
+  | ---------------------- | -----------------: | --------------------------------- | -------------: |
+  | 100 kbps, 30 objects/s |                  1 | 1,415 viewers [1,370–1,550]       |        0.053 % |
+  | 1 Mbps, 30 objects/s   |                  3 | ≥ 640 (the link ran out at 1,000) |        0.085 % |
+  | 1 Mbps, 10 objects/s   |                  9 | 320–640 (the link's bursts)       |        0.070 % |
+
+- One core can almost fill a 1 Gbps link with 1 Mbps viewers: 85 % of the core at 1,000.
+- The cost is per object and per packet: the two 1 Mbps tracks send the same bytes and packets
+  and differ by 20 %. About 11 µs per object delivered to a viewer plus 6.5 µs per packet fits
+  all three. This corrects the "about 20 µs per packet" of the first sweeps.
+- Viewers run late from 75–85 % of the core, not 100 %: each object has to reach every viewer
+  before the next is due. One more burst that the average hides.
+- The 10 objects/s track fails on the link, with the relay at 45 %: a 12.5 KB object to 640
+  viewers is an 8 MB burst, 64 ms on 1 Gbps, over the 50 ms bound.
+- More cores, diminishing returns: each core added costs about 7 % more CPU per viewer (1.08
+  at 2 cores, 1.14 at 3; 1.96 on all 12 threads). In usable CPU, 2 cores are worth 1.87 and 3
+  are worth 2.6.
+- Viewer capacity past one core: hp, the tester, ran out first (missed packets in 5 of 7 trials
+  at 1,280 viewers or more). 2 cores served all 2,560 viewers at 70 % per core, more than twice
+  one core: more cores share each object's fan-out, so the deadline loosens.
+
+### 12.4 Caveats
 
 - At 400 and 500 viewers the tester (hp) missed a few hundred packets at most and is flagged.
-- The relay's own limit is still to come: one core, a low-rate track.
+- Capacity on 2 and 3 cores is a lower bound, set by the tester. One tester host can't load
+  more than one core of this relay with 100 kbps viewers.
 
 ## 13. Open questions for discussion
 
@@ -175,3 +217,4 @@ Two sweeps, Cubic, 50 to 500 viewers, 3 reps. Present them in this order.
   bursts. Should a relay pace fan-out across connections, not only within each one?
   Not measured.
 - Persisting the GPE fix, and whether a BIOS update removes the storm.
+- A second tester host, to measure the relay's viewer capacity on several cores.
