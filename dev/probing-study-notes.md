@@ -86,6 +86,11 @@ As of 2026-12-04.
     minute), 688 at most. Stream length deciles 3–680 s: most streams are channel surfing.
     7 channels, 10 rungs each, 0.15–4.6 Mbps. 91 % of chunks at the top rung; 7.7 % below it
     with a delivery rate past the next rung / 0.9. Next: replay the probe rules per stream.
+    Replay plan, reviewed: keep Puffer's own rung choices and add our probes on top (an
+    upper bound); probes fire on 'gate' as well as 'stuck'; bracket capacity between
+    size / (ack − sent) and `delivery_rate`; judge with part 1's measured error rates, not a
+    clean threshold; cost probes per object and packet; `pilot6-base` predates ff08b858, so
+    the Python port is checked against a short new run of the current player.
   - Relay CPU = N × (α·r + κ·λ). r is a viewer's mean media rate; λ is its probes a second;
     α ≈ 0.164 % of a core per Mbps of media; κ ≈ 3.2–4.0 ms of CPU per `d1000-r1222223`
     probe, from `a2-sweep` and `a2-sweep-off`. A probe byte costs about 1.7–1.9 media bytes.
