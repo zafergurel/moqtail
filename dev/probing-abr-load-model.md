@@ -358,6 +358,22 @@ channel in one session), 7,894 watch hours, 329 viewers at once on average and 5
 Each channel has 10 rungs, from 0.15–0.23 Mbps to 3.0–5.1 Mbps; the viewers' media averaged
 4.8 Mbps.
 
+Why this day:
+
+- **Recent.** Puffer has grown since 2019: a typical day's log is five times larger (median
+  32 MB in 2019, 155 MB in 2026). A recent day matches the service as it is now.
+- **Busy.** A busy day is the hard case for a relay: more viewers at once and more chances for
+  them to probe together. If the load and the limit hold on a busy day, they hold on a quiet
+  one.
+- **A whole day.** All 24 hours, so no interval is picked by hand.
+
+How it was picked: the larger of two recent days (2026-11-29 and 2026-12-04), then ranked
+against every published day by the size of its `video_sent` log, which grows with the hours
+watched. It is busier than 99 % of the 2,855 days since 2019 and 96 % of the last 12 months;
+it is the Sunday after US Thanksgiving. Over the last 12 months a weekday's log is about half
+a weekend day's (median 128 against 236 MB). So it is a stress case, not an average day: a
+typical weekday and a big live event (the 2024 Super Bowl, 386 MB) would show the range.
+
 ### 9.2 How the simulation works
 
 Puffer's viewers didn't probe, so the replay asks: if each of them had watched with our player

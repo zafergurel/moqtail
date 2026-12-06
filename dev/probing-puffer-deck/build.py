@@ -187,6 +187,27 @@ seven US TV channels on their own home internet.</p>
 </div>
 </div>''', "Source: puffer.stanford.edu/data-description. Files: video_sent, video_acked, video_size."))
 
+    slides.append(slide("Why this day: Sunday 29 November 2026", '''
+<div class="two">
+<div>
+<p class="boxtitle">The reasons</p>
+<ul>
+<li><b>Recent.</b> Puffer has grown since 2019: a typical day's log is five times larger. A recent day matches the service as it is now.</li>
+<li><b>Busy.</b> A busy day is the hard case for a relay: more viewers at once, and more chances for many viewers to probe together. If the load and the limit are fine on a busy day, they are fine on a quiet one.</li>
+<li><b>A whole day.</b> All 24 hours, quiet and busy, so no hours are picked by hand.</li>
+</ul>
+</div>
+<div class="box">
+<p class="boxtitle">How busy it is</p>
+<table class="plain nums">
+<tr><td>Busier than, of all 2,855 days since 2019</td><td>99 %</td></tr>
+<tr><td>Busier than, of the last 12 months</td><td>96 %</td></tr>
+<tr><td>Typical weekday, last 12 months</td><td>about half as busy</td></tr>
+</table>
+<p style="margin-top:14px;font-size:17px;color:#52514e">"Busy" is the size of the day's log, which grows with the hours watched. It is the Sunday after US Thanksgiving.</p>
+</div>
+</div>''', "We took the larger of two recent days, then ranked it against every published day. It is a stress case, not an average day."))
+
     slides.append(slide("What is in each log line", '''
 <p>One line per video chunk. We used these fields:</p>
 <table class="grid">
