@@ -303,6 +303,22 @@ seven US TV channels on their own home internet.</p>
 </div>
 </div>''', "Source: puffer.stanford.edu/data-description. Files: video_sent, video_acked, video_size."))
 
+    slides.append(slide("Puffer's ABR algorithms", '''
+<p>Puffer runs a randomised experiment: each session gets one ABR algorithm at random, and the log says which.
+On our day there were seven, all with BBR congestion control:</p>
+<table class="grid small">
+<tr><th>Name in the log</th><th>What it is</th><th>Hours watched</th></tr>
+<tr><td>puffer_ttp_20190202</td><td><b>Fugu</b>, Puffer's own ABR as published in the Puffer paper. TTP is its transmission-time predictor; the name carries the date 2019-02-02.</td><td>1,140</td></tr>
+<tr><td>fugu_variant_cl3</td><td>A newer <b>Fugu</b> variant (same algorithm type).</td><td>1,123</td></tr>
+<tr><td>fugu_variant_cl4</td><td>Another newer <b>Fugu</b> variant.</td><td>1,167</td></tr>
+<tr><td>linear_bba</td><td><b>BBA</b>, buffer-based (Huang et al., SIGCOMM 2014), with a linear map from buffer to bitrate.</td><td>1,110</td></tr>
+<tr><td>bola_causalsim</td><td><b>BOLA</b>, buffer-based, the ABR also used in dash.js.</td><td>1,090</td></tr>
+<tr><td>maguro</td><td>A newer Puffer algorithm.</td><td>1,119</td></tr>
+<tr><td>unagi</td><td>A newer Puffer algorithm.</td><td>1,145</td></tr>
+</table>
+<p>Each got about 1,100 hours, and the random assignment means each saw similar viewers and networks. So differences between them come from the algorithm.</p>''',
+    "From the day's experiment settings (logs/expt_settings). Puffer's pages don't describe the Fugu variants, maguro or unagi."))
+
     slides.append(slide("Why this day: Sunday 29 November 2026", '''
 <div class="two">
 <div>
