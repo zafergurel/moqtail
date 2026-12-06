@@ -380,7 +380,7 @@ We report both. They differ by about 15 %.</li>
 <p class="boxtitle">The relay</p>
 <ul>
 <li>CPU cost of video and probes comes from our lab load test: about <b>11 µs per object</b> plus <b>6.5 µs per packet</b> on one core.</li>
-<li>Each extra core adds about 7 % overhead per viewer.</li>
+<li>More cores share the work less efficiently: each extra core makes a viewer cost about <b>7 % more</b> than on one core, relative to that viewer's own cost (on 8 cores, 1.49 times). It applies to video and probes alike, so probing's share does not change.</li>
 <li>The relay accepts at most <b>C probes at once</b> (default 64). A refused probe asks again 1 s later.</li>
 </ul>
 </div>
