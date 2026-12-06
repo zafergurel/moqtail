@@ -91,6 +91,13 @@ As of 2026-12-04.
     size / (ack − sent) and `delivery_rate`; judge with part 1's measured error rates, not a
     clean threshold; cost probes per object and packet; `pilot6-base` predates ff08b858, so
     the Python port is checked against a short new run of the current player.
+    Missed up-switch spots (first pass, scratch script): below the top for 10 s, throughput
+    (`delivery_rate`) ≥ next rung / 0.9, no move up. Puffer's buffer sits at its 15 s cap,
+    so it can't mark spots; its ABR changes rung almost every chunk, so "10 s on one rung"
+    is never met. Result: 1,700 of 44,639 streams, 65 of 696 h below top; one probe per 10 s
+    gives 4.1 probes per watch hour, 19 starting per minute (median), 142 at most, up to 21
+    in one second. The 21: distinct sessions, 20 on `fox`: a shared channel event puts
+    viewers in step (cause not checked yet).
   - Relay CPU = N × (α·r + κ·λ). r is a viewer's mean media rate; λ is its probes a second;
     α ≈ 0.164 % of a core per Mbps of media; κ ≈ 3.2–4.0 ms of CPU per `d1000-r1222223`
     probe, from `a2-sweep` and `a2-sweep-off`. A probe byte costs about 1.7–1.9 media bytes.
@@ -598,3 +605,4 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   relay cuts refusals 3.6 to 13 times.
 - 2026-12-06: plan to take λ from real ABR sessions (Puffer) instead of a replay test.
 - 2026-12-06: downloaded one Puffer day (2026-11-29) to hp; first look in open items.
+- 2026-12-06: found missed up-switch spots in Puffer; a `fox` event put 20 viewers in step.
