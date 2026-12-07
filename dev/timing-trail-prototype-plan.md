@@ -54,15 +54,15 @@ Two properties make it cheap and useful:
 
 ### What changes
 
-| Part                         | Change                                                                                                                         | Default                          |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------- |
-| moqtail-rs                   | The trail codec, the object property, the message parameter and the setup option                                               | —                                |
-| Relay (`apps/relay`)         | Adds its times to traced objects and to control responses; a new `trails` API feature and Prometheus histograms                | API feature off                  |
-| Rust client (`apps/client`)  | `--timing-trail <N>`: traces objects on the publisher; asks for the control trail and prints per-stage times on the subscriber | off                              |
-| moqtail-ts client            | A hook to stamp an object just before it is sent                                                                               | unused unless set                |
-| moqtail-ts player            | A read-only `observer` plugin feature, and an opt-in `measure` plugin with `TimingMetrics`                                     | not loaded                       |
-| client-js app                | A `measure` toggle, a Timing tab, and real capture and encode times from the browser publisher                                 | off                              |
-| Dashboard (`apps/dashboard`) | A Timing page from the publisher to the edge relay: where time goes, per request, per session, per object                      | shows nothing until traces exist |
+| Part                         | Change                                                                                                                                | Default                              |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| moqtail-rs                   | The trail codec, the object property, the message parameter and the setup option                                                      | —                                    |
+| Relay (`apps/relay`)         | A `Trail` hook seam in the core; a timing plugin that adds the relay's times to objects and control responses; a `trails` API feature | plugin not built in; API feature off |
+| Rust client (`apps/client`)  | `--timing-trail <N>`: traces objects on the publisher; asks for the control trail and prints per-stage times on the subscriber        | off                                  |
+| moqtail-ts client            | A hook to stamp an object just before it is sent                                                                                      | unused unless set                    |
+| moqtail-ts player            | A read-only `observer` plugin feature, and an opt-in `measure` plugin with `TimingMetrics`                                            | not loaded                           |
+| client-js app                | A `measure` toggle, a Timing tab, and real capture and encode times from the browser publisher                                        | off                                  |
+| Dashboard (`apps/dashboard`) | A Timing page from the publisher to the edge relay: where time goes, per request, per session, per object                             | shows nothing until traces exist     |
 
 Nothing changes for anyone who does not turn it on: untraced objects carry no extra bytes, relays that do not know
 the object property forward it untouched, the control trail is sent only to peers that asked for it, and apps that
@@ -332,20 +332,43 @@ now)`. Phase 2 reuses it for the message parameter.
 - Every subgroup header the client opens already promises the properties field (`SubgroupHeader::new_with_explicit_id`
   is called with it set), so a traced object needs no header change.
 
-### 3.3 apps/relay: ingress and egress
+### 3.3 apps/relay: a timing plugin
 
-- Node ID: the relay's existing mesh `hop_id` when it is set. Otherwise a new key `timing_trail.node_id`, and
-  `timing_trail.enabled` (default true). Update `apps/relay/relay.example.yaml`, `docs/relay/configure.md` and
-  `docs/relay/reference/cli.md`.
-- Ingress: where a live object arrives, before `cache.add_object` (`apps/relay/src/server/track/ingest.rs`), push
-  stage 0x5 if the object has a trail. Objects an upstream FETCH brings in (`cache_fetched_object`) get it too.
-- Egress, live: in `stream_writer.rs` before `serialize_subgroup_parts`, and in `delivery.rs` for datagrams, push
-  stage 0x6 on that subscriber's copy.
-- Egress, from cache: FETCH responses and subscription fills push 0x7. Find both paths in `requests/` and
-  `subscription/fill.rs`.
-- Datagrams: skip the egress entry if the datagram would exceed its size limit, and set the overflow flag.
-- Tests: an object without a trail is forwarded byte for byte; with a trail, the subscriber sees ingress and egress
-  in order; two subscribers get different last entries.
+The trail lives in a relay plugin, the way probe tracks do on `feat/probe-tracks`: a crate under
+`apps/relay/plugins/`, behind a cargo feature, joined to the core through a `relay-hooks` seam. The core calls the
+hook at a few points and knows nothing about trails. A relay built without the feature has none of the code, which
+gives the baseline for the cost measurements in 3.5.
+
+- Seam, `libs/relay-hooks/src/trail.rs`: a `Trail` trait the plugin implements, with `install` and `handler()` like
+  `SessionTracks`. When nothing is installed, each call site costs one `None` check.
+
+  ```rust
+  /// Stamps timing entries on traced objects and control messages. A plugin implements it.
+  pub trait Trail: Send + Sync {
+    /// An object arrived, before it is cached. Phase 1.
+    fn object_in(&self, track: &FullTrackName, properties: &mut Vec<KeyValuePair>);
+    /// One subscriber's copy is about to be serialized; `size_limit` is set for datagrams. Phase 1.
+    fn object_out(&self, egress: Egress, properties: &mut Vec<KeyValuePair>, size_limit: Option<usize>);
+    /// Whether to offer and accept the TIMING_TRAIL setup option. Phase 2.
+    fn negotiates(&self) -> bool;
+    /// A request or response passes a stage; `parameters` is the message's own list. Phase 2.
+    fn control(&self, stage: ControlStage, request: RequestRef, parameters: &mut Vec<KeyValuePair>);
+  }
+  ```
+
+  `Egress` names the subscription (connection and request ID) and whether the copy is live or from the cache, so
+  the plugin can write 0x6 or 0x7 and keep the egress record for 5.3.
+
+- Call sites in the core, each one line:
+  - Ingress: before `cache.add_object` in `track/ingest.rs`, for live objects and for `cache_fetched_object`.
+  - Egress, live: in `stream_writer.rs` before `serialize_subgroup_parts`, and in `delivery.rs` for datagrams.
+  - Egress, from cache: the FETCH response and subscription fill paths (`requests/`, `subscription/fill.rs`).
+- Plugin, `apps/relay/plugins/timing` (crate `relay-timing`, feature `timing-trail`): uses the codec from 3.1,
+  pushes 0x5, 0x6 and 0x7, and sets the overflow flag when a datagram would exceed its limit.
+- Settings under `timing_trail:` in `relay-hooks/src/settings.rs`, as probe does: `node_id` (default: the mesh
+  `hop_id`). Update `apps/relay/relay.example.yaml`, `docs/relay/configure.md` and `docs/relay/reference/cli.md`.
+- Tests: built without the feature, or with it and an object without a trail, the object is forwarded byte for
+  byte; with a trail, the subscriber sees ingress and egress in order; two subscribers get different last entries.
 
 ### 3.4 apps/client: subscriber
 
@@ -370,12 +393,15 @@ The payload is in 1.1 and 1.5, the flow and its rules in section 2.
 - moqtail-rs: the `TIMING_TRAIL` message parameter and the Request Trace ID parameter, reusing the codec from 3.1;
   the `TIMING_TRAIL` setup option, a flag with no value. Both parameter types become known to the parser, so peers
   that negotiated the option can read them.
-- apps/relay:
-  - Remember per session whether the peer sent the setup option, and send the option upstream.
-  - Stamp 0x11 on receipt and 0x15 on send in the control message handlers (`message_handlers/`, `requests/`).
-  - On the forwarding path, stamp 0x12 and 0x13, and copy the upstream entries into every downstream response the
-    upstream answer serves. The answered-locally path writes 0x14.
-  - Keep the trace ID with the request so the API (5.3) can list request chains.
+- apps/relay core, through the `Trail` seam (3.3):
+  - Send the setup option, and accept it from a peer, only when `negotiates()` says so; remember per session
+    whether the peer sent it, and pass control parameters to and from that peer only then.
+  - Call `control` at each stage in the control message handlers (`message_handlers/`, `requests/`): on receipt,
+    on forwarding upstream, on the upstream answer, on answering locally, and on sending the response.
+  - On the forwarding path, hand the upstream answer's parameters to every downstream response it serves, so the
+    plugin can copy the shared entries into each.
+- Timing plugin: writes 0x11 to 0x15, copies upstream entries, and keeps the trace ID with each request so the API
+  (5.3) can list request chains.
 - apps/client: with `--timing-trail`, send the setup option and a trace ID on SUBSCRIBE and FETCH; print the control
   trail as in 1.6, and time to first frame (response received, then first object received).
 - Tests: a two-relay chain gives a trail with both relays in order and the round trips of 1.6; a second subscriber
@@ -415,11 +441,14 @@ Links between them:
 
 ### 5.3 Collection
 
-- Relay API, new feature `trails` (off by default):
+- The timing plugin keeps the records: each egress record and each control trail, in a ring buffer of a
+  configurable size. The API plugin reads them through `relay-hooks`, as it reads the core's state through
+  `Inspect`, so neither plugin depends on the other.
+- Relay API, new feature `trails` (off by default, empty when the timing plugin is not built in):
   - `GET /trails/objects`: recent traced objects, filterable by track, namespace, session and request. Each record
     is one egress: the trail, the subscription it was written for, and the relay's own entries.
   - `GET /trails/requests`: recent control trails, by trace ID, session, track.
-  - Kept in a ring buffer of a configurable size; the trails also go to the `events` stream for live views.
+  - The trails also go to the `events` stream for live views.
 - Prometheus: per-span histograms (publisher, each link, each relay, the estimated last link, request round trip per
   link, time to first object) labelled by namespace and track only, behind the existing `latency_detail` levels.
   Object, request and session never become labels: they would explode the series count. Those dimensions are served
@@ -596,3 +625,6 @@ The numbers from 3.5, 5.6 and the browser runs go into the draft repo, following
 6. Object trail negotiation: the prototype has none, so every relay passes object trails to every peer. The draft
    needs the setup option to cover the object trail too, so a relay can strip trails toward peers that did not ask,
    for privacy. The control trail already needs it (1.1).
+7. Base branch: the `apps/relay/core` and `apps/relay/plugins/` layout and the `relay-hooks` plugin seam come from
+   `feat/probe-tracks`, which is not on main yet. Build on it, or, if timing lands first, add the `Trail` seam to
+   main's layout (`apps/relay`, `apps/relay-api`) and move the plugin with the rest when probe lands.
