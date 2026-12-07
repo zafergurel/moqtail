@@ -59,7 +59,7 @@ Two properties make it cheap and useful:
 | moqtail-rs                   | The trail codec, the object property, the message parameter and the setup option                                                      | —                                    |
 | Relay (`apps/relay`)         | A `Trail` hook seam in the core; a timing plugin that adds the relay's times to objects and control responses; a `trails` API feature | plugin not built in; API feature off |
 | Rust client (`apps/client`)  | `--timing-trail <N>`: traces objects on the publisher; asks for the control trail and prints per-stage times on the subscriber        | off                                  |
-| moqtail-ts client            | A hook to stamp an object just before it is sent                                                                                      | unused unless set                    |
+| moqtail-ts client            | A hook to stamp an object just before it is sent; the two control trail message parameters                                            | unused unless set                    |
 | moqtail-ts player            | A read-only `observer` plugin feature, and an opt-in `measure` plugin with `TimingMetrics`                                            | not loaded                           |
 | client-js app                | A `measure` toggle, a Timing tab, and real capture and encode times from the browser publisher                                        | off                                  |
 | Dashboard (`apps/dashboard`) | A Timing page from the publisher to the edge relay: where time goes, per request, per session, per object                             | shows nothing until traces exist     |
@@ -105,9 +105,10 @@ Subgroup object (properties-present header type)
 - Its type field is a delta from the previous KVP: `0x3801` (`B8 01`) when it is the only property, or `0x37F1`
   (`B7 F1`) after a LOC Timestamp (0x10).
 
-The control trail is a message parameter with the same value format, on SUBSCRIBE_OK, FETCH_OK, PUBLISH_OK,
-REQUEST_OK and REQUEST_ERROR. For PUBLISH and PUBLISH_NAMESPACE, which travel from the publisher toward
-subscribers, it rides on the forwarded request instead (section 2).
+The control trail is a message parameter with the same value format, on SUBSCRIBE_OK, FETCH_OK and REQUEST_OK
+(PUBLISH_OK is an alias of REQUEST_OK in moqtail-rs). REQUEST_ERROR has no parameters field, so a refused
+request's trail stays on the relays that saw it, in their records (5.3). For PUBLISH and PUBLISH_NAMESPACE, which
+travel from the publisher toward subscribers, it rides on the forwarded request instead (section 2).
 
 - Type: an odd prototype value outside the message parameters moqtail-rs defines (0x02–0x25 today), fixed in 3.1.
 - The request carries a second parameter, the Request Trace ID: 16 bytes, the W3C trace ID when
@@ -116,6 +117,9 @@ subscribers, it rides on the forwarded request instead (section 2).
 - A peer that receives an unknown message parameter closes the session with a protocol violation (moqtail-rs does
   this in `MessageParameter::deserialize`). So, unlike the object property, the control trail is sent only to a peer
   that sent the `TIMING_TRAIL` setup option. A relay sends the option upstream only if it supports the trail.
+  Setup options are safe to send: receivers ignore unknown ones (`Setup::validate_incoming`).
+- moqtail-ts skips message parameter types it does not know, and its `MessageParameters` is a typed object, so the
+  TS client must learn both parameters before the player can send the trace ID or read the trail (6.6).
 
 ### 1.2 Trail value
 
@@ -346,23 +350,31 @@ gives the baseline for the cost measurements in 3.5.
   /// Stamps timing entries on traced objects and control messages. A plugin implements it.
   pub trait Trail: Send + Sync {
     /// An object arrived, before it is cached. Phase 1.
-    fn object_in(&self, track: &FullTrackName, properties: &mut Vec<KeyValuePair>);
+    fn object_in(&self, track: &FullTrackName, properties: &mut Option<Vec<ObjectProperty>>);
     /// One subscriber's copy is about to be serialized; `size_limit` is set for datagrams. Phase 1.
-    fn object_out(&self, egress: Egress, properties: &mut Vec<KeyValuePair>, size_limit: Option<usize>);
+    fn object_out(&self, egress: Egress, properties: &mut Option<Vec<ObjectProperty>>, size_limit: Option<usize>);
     /// Whether to offer and accept the TIMING_TRAIL setup option. Phase 2.
     fn negotiates(&self) -> bool;
     /// A request or response passes a stage; `parameters` is the message's own list. Phase 2.
-    fn control(&self, stage: ControlStage, request: RequestRef, parameters: &mut Vec<KeyValuePair>);
+    fn control(&self, stage: ControlStage, request: RequestRef, parameters: &mut Vec<MessageParameter>);
+    /// The records the API serves (5.3). Phase 3.
+    fn records(&self, query: TrailQuery) -> TrailRecords;
   }
   ```
 
-  `Egress` names the subscription (connection and request ID) and whether the copy is live or from the cache, so
-  the plugin can write 0x6 or 0x7 and keep the egress record for 5.3.
+  Properties are `ObjectProperty` values, as `Object` and `Datagram` hold them; a trail is
+  `ObjectProperty::TimingTrail` once 3.1 adds it. `Egress` names the subscription (connection and request ID) and
+  whether the copy is live or from the cache, so the plugin can write 0x6 or 0x7 and keep the egress record for 5.3.
 
 - Call sites in the core, each one line:
-  - Ingress: before `cache.add_object` in `track/ingest.rs`, for live objects and for `cache_fetched_object`.
+  - Ingress, in `track/ingest.rs`: `new_subgroup_object` already clones the object for the cache and for the
+    fan-out event; stamp one copy before both. `new_datagram` caches a converted object but fans out the original
+    `Datagram`, so stamp the datagram's properties before both. `cache_fetched_object` too.
   - Egress, live: in `stream_writer.rs` before `serialize_subgroup_parts`, and in `delivery.rs` for datagrams.
-  - Egress, from cache: the FETCH response and subscription fill paths (`requests/`, `subscription/fill.rs`).
+    `serialize_subgroup_parts` returns the header and properties apart from the payload, so a per-subscriber
+    property block does not copy the payload.
+  - Egress, from cache: FETCH delivery (`message_handlers/fetch_handler/delivery.rs`) and subscription fills
+    (`subscription/fill.rs`).
 - Plugin, `apps/relay/plugins/timing` (crate `relay-timing`, feature `timing-trail`): uses the codec from 3.1,
   pushes 0x5, 0x6 and 0x7, and sets the overflow flag when a datagram would exceed its limit.
 - Settings under `timing_trail:` in `relay-hooks/src/settings.rs`, as probe does: `node_id` (default: the mesh
@@ -391,8 +403,8 @@ gives the baseline for the cost measurements in 3.5.
 The payload is in 1.1 and 1.5, the flow and its rules in section 2.
 
 - moqtail-rs: the `TIMING_TRAIL` message parameter and the Request Trace ID parameter, reusing the codec from 3.1;
-  the `TIMING_TRAIL` setup option, a flag with no value. Both parameter types become known to the parser, so peers
-  that negotiated the option can read them.
+  the `TIMING_TRAIL` setup option, an even type with value 1. Both parameter types become known to
+  `MessageParameter::deserialize`, so peers that negotiated the option can read them.
 - apps/relay core, through the `Trail` seam (3.3):
   - Send the setup option, and accept it from a peer, only when `negotiates()` says so; remember per session
     whether the peer sent it, and pass control parameters to and from that peer only then.
@@ -506,8 +518,10 @@ side-effect free, so bundlers drop it.
   (`element/worker/transfer.ts`), so the trail reaches the webcodecs transform and the playout sink untouched.
 - The playout engine (`elements/playout/engine.ts`) keeps bare `VideoFrame`s and draws them in `#draw`. That is
   the render point; the sink has to remember which location a traced frame came from.
-- The client already sends extra `parameters` on SUBSCRIBE and returns the SUBSCRIBE_OK's parameters
-  (`client/types.ts`), so the control trail needs no client change.
+- The client sends `parameters` on SUBSCRIBE and returns the SUBSCRIBE_OK's parameters (`client/types.ts`), but
+  `MessageParameters` is typed and the codec skips unknown types (`model/parameter_codec.ts`). The two control
+  trail parameters need fields there (6.6). Setup options need no change: `SetupOptions.extensions` carries raw
+  pairs.
 
 ### 6.2 What to add
 
@@ -539,9 +553,10 @@ object, stage, at }`, so an untraced stream costs nothing.
   grows a UI; one package avoids version skew with the wire format.
 - Object trail: no setup option needed. Relays that don't know the property forward it untouched, so the plugin
   works against any relay and simply sees fewer entries.
-- Control trail: the plugin's `setup` adds the `TIMING_TRAIL` setup option, and `negotiated` tells it whether the
-  relay accepted. Only then does `requestParameters` add the trace ID, since a relay without support would close the
-  session on an unknown parameter (1.1).
+- Control trail: the plugin's `setup` adds the `TIMING_TRAIL` setup option to `extensions`, and `negotiated`
+  records whether the relay sent it back. Only then does `requestParameters` add the trace ID, since a relay
+  without support would close the session on an unknown parameter (1.1). `negotiated` always returns true: false
+  would drop the whole plugin, and the object trail works with any relay.
 - `features` returns one `observer` that decodes the trail (codec kept in the plugin folder until a second module
   needs it), adds the trace ID to each request, and joins object, decode and render events by location.
 - Config: `onRecord(record)` gets one record per traced object (the full trail plus receive, decode and render) and
@@ -592,7 +607,13 @@ the publisher stages the Rust client can't.
   and `subgroupHeaderFor` always promises the properties field. So capture, encode and packaged entries need no
   library change. The send entry does: see 6.6.
 
-### 6.6 moqtail-ts client: a send hook
+### 6.6 moqtail-ts client: a send hook and two parameters
+
+- `MessageParameters` gets `timingTrail?: Uint8Array` and `requestTraceId?: Uint8Array`, encoded and decoded in
+  `model/parameter_codec.ts` with the type values 3.1 and 4 fix. The client does not interpret them. Test: both
+  round-trip on SUBSCRIBE and SUBSCRIBE_OK.
+
+The send hook:
 
 The app hands objects to a publication through a stream; the publication writes them later, after its lock and
 any stream setup. Only the publication knows the moment an object goes out, and it has no hook there today.

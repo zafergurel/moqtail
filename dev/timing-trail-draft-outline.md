@@ -124,9 +124,10 @@ Registry with initial values. Publisher stages follow `video-timing` names.
 
 ## 8a. Control trail
 
-- The same entry format as a message parameter on SUBSCRIBE_OK, FETCH_OK, PUBLISH_OK, REQUEST_OK and
-  REQUEST_ERROR, with stages: request received, upstream request sent, upstream response received, answered from
-  local state, response sent.
+- The same entry format as a message parameter on SUBSCRIBE_OK, FETCH_OK and REQUEST_OK (which also answers
+  PUBLISH), with stages: request received, upstream request sent, upstream response received, answered from local
+  state, response sent. REQUEST_ERROR has no parameters field, so a refused request's trail stays with the relays
+  that saw it.
 - Each relay copies the upstream response's trail into its downstream response and adds its own entries, since
   message parameters apply to one hop only.
 - A request trace ID on the request lets every hop log the same chain. Reuse the trace ID of
