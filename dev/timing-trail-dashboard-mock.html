@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Timing page mock</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.11"></script>
+    <style type="text/tailwindcss">
+      @layer base {
+        html {
+          color-scheme: dark;
+        }
+        body {
+          @apply bg-neutral-950 text-neutral-200 antialiased;
+        }
+        th {
+          @apply px-2 py-1.5 text-left text-[11px] font-semibold tracking-widest text-neutral-500 uppercase;
+        }
+        td {
+          @apply border-t border-white/6 px-2 py-1.5 font-mono text-xs whitespace-nowrap text-neutral-300 tabular-nums;
+        }
+        select {
+          @apply rounded-md border border-neutral-700/80 bg-neutral-900 px-2 py-1 text-xs text-neutral-200 outline-none;
+        }
+      }
+      @layer components {
+        .card {
+          @apply rounded-xl border border-white/6 bg-neutral-900/60 p-4;
+        }
+        .card-title {
+          @apply text-[11px] font-semibold tracking-widest text-neutral-500 uppercase;
+        }
+        .stat {
+          @apply rounded-xl border border-white/6 bg-neutral-900/60 p-3;
+        }
+        .badge {
+          @apply rounded border px-1.5 py-0.5 font-mono text-[10px];
+        }
+        .seg-pub {
+          @apply bg-violet-500/70;
+        }
+        .seg-net {
+          @apply bg-sky-500/70;
+        }
+        .seg-relay {
+          @apply bg-emerald-500/80;
+        }
+        .est {
+          background-image: repeating-linear-gradient(135deg, rgb(0 0 0 / 0.35) 0 4px, transparent 4px 8px);
+        }
+        .chip {
+          @apply cursor-pointer rounded-lg border border-neutral-700/80 bg-neutral-900 px-2.5 py-1 text-xs text-neutral-400;
+        }
+        .chip-on {
+          @apply border-blue-500/60 text-neutral-100;
+        }
+        tr.sel td {
+          @apply bg-blue-500/10;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="min-h-screen">
+      <header class="sticky top-0 z-10 border-b border-white/6 bg-neutral-950/80 backdrop-blur-sm">
+        <div class="flex h-12 items-center justify-between gap-4 px-4 md:px-5">
+          <div class="flex items-center gap-2.5">
+            <span class="h-4 w-4 rounded bg-blue-500"></span>
+            <span class="text-sm font-semibold tracking-tight">MOQtail Relay</span>
+            <span class="text-neutral-700 select-none">·</span>
+            <span class="flex items-center gap-1.5 text-xs text-neutral-400"
+              ><span class="h-2 w-2 rounded-full bg-emerald-400"></span>Connected</span
+            >
+          </div>
+          <div class="flex items-center gap-3">
+            <span class="badge border-amber-500/30 bg-amber-500/15 text-amber-300">mock · sample data</span>
+            <select aria-label="Relay">
+              <option>relay-b (edge)</option>
+              <option>relay-a (origin)</option>
+            </select>
+          </div>
+        </div>
+        <nav aria-label="Pages" class="flex gap-1 overflow-x-auto px-3 md:px-4">
+          <a class="border-b-2 border-transparent px-2 py-2 text-xs font-medium whitespace-nowrap text-neutral-400"
+            >Overview</a
+          >
+          <a class="border-b-2 border-transparent px-2 py-2 text-xs font-medium whitespace-nowrap text-neutral-400"
+            >Connections</a
+          >
+          <a class="border-b-2 border-transparent px-2 py-2 text-xs font-medium whitespace-nowrap text-neutral-400"
+            >Tracks</a
+          >
+          <a class="border-b-2 border-transparent px-2 py-2 text-xs font-medium whitespace-nowrap text-neutral-400"
+            >Namespaces</a
+          >
+          <a class="border-b-2 border-transparent px-2 py-2 text-xs font-medium whitespace-nowrap text-neutral-400"
+            >Latency</a
+          >
+          <a
+            aria-current="page"
+            class="flex items-center gap-1.5 border-b-2 border-blue-500 px-2 py-2 text-xs font-medium whitespace-nowrap text-neutral-100"
+            >Timing <span class="badge border-blue-500/30 bg-blue-500/15 text-blue-300">new</span></a
+          >
+          <a class="border-b-2 border-transparent px-2 py-2 text-xs font-medium whitespace-nowrap text-neutral-400"
+            >Upstreams</a
+          >
+          <a class="border-b-2 border-transparent px-2 py-2 text-xs font-medium whitespace-nowrap text-neutral-400"
+            >Cluster</a
+          >
+          <a class="border-b-2 border-transparent px-2 py-2 text-xs font-medium whitespace-nowrap text-neutral-400"
+            >Live events</a
+          >
+          <a class="border-b-2 border-transparent px-2 py-2 text-xs font-medium whitespace-nowrap text-neutral-400"
+            >Settings</a
+          >
+        </nav>
+      </header>
+
+      <main class="mx-auto max-w-7xl space-y-4 p-4 md:p-5">
+        <section class="card">
+          <p class="text-xs leading-relaxed text-neutral-400">
+            A preview of the Timing page the timing trail adds. Traced objects carry the time each stage handled them,
+            from capture to render; control responses carry the time each relay spent on a request. All numbers below
+            are invented to show the layout.
+            <br />The relay sees a trail up to its own egress, so this page covers the network part: publisher, links
+            and relays. The last link is estimated from the subscriber connection's RTT. Decode and render stay on the
+            subscriber, whose own Timing view has the whole path.
+          </p>
+          <div class="mt-3 flex flex-wrap items-center gap-2">
+            <span class="text-[11px] font-semibold tracking-widest text-neutral-500 uppercase">View by</span>
+            <a href="#overall" class="chip chip-on">Overall</a>
+            <a href="#tracks" class="chip">Namespace · track</a>
+            <a href="#requests" class="chip">Request</a>
+            <a href="#sessions" class="chip">Session</a>
+            <a href="#object" class="chip">Object</a>
+            <span class="ml-auto flex flex-wrap items-center gap-2">
+              <select aria-label="Namespace">
+                <option>moqtail/testsrc</option>
+                <option>all namespaces</option>
+              </select>
+              <select aria-label="Window">
+                <option>60s</option>
+                <option>10s</option>
+                <option>5m</option>
+              </select>
+            </span>
+          </div>
+        </section>
+
+        <div id="overall" class="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div class="stat">
+            <div class="card-title">Traced objects</div>
+            <div class="mt-1 font-mono text-xl font-semibold text-neutral-100 tabular-nums">1 284</div>
+            <div class="mt-0.5 text-[11px] text-neutral-500">1 in 30 groups, 3 tracks</div>
+          </div>
+          <div class="stat">
+            <div class="card-title">Capture → edge egress p50</div>
+            <div class="mt-1 font-mono text-xl font-semibold text-neutral-100 tabular-nums">37.0 ms</div>
+            <div class="mt-0.5 text-[11px] text-neutral-500">+ last link ≈ 21 ms (RTT / 2)</div>
+          </div>
+          <div class="stat">
+            <div class="card-title">Time to first object p50</div>
+            <div class="mt-1 font-mono text-xl font-semibold text-neutral-100 tabular-nums">412 ms</div>
+            <div class="mt-0.5 text-[11px] text-neutral-500">join 96 ms · wait for key 316 ms</div>
+          </div>
+          <div class="stat">
+            <div class="card-title">Synchronized clocks</div>
+            <div class="mt-1 font-mono text-xl font-semibold text-neutral-100 tabular-nums">3 / 4</div>
+            <div class="mt-0.5 text-[11px] text-neutral-500">relay-b unsynchronized: its link is an estimate</div>
+          </div>
+        </div>
+
+        <section class="card">
+          <header class="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 class="card-title">Where the time goes · p50 per stage</h2>
+            <div class="flex flex-wrap items-center gap-3 text-[11px] text-neutral-400">
+              <span class="flex items-center gap-1"><span class="seg-pub h-2.5 w-2.5 rounded-sm"></span>Publisher</span>
+              <span class="flex items-center gap-1"><span class="seg-net h-2.5 w-2.5 rounded-sm"></span>Network</span>
+              <span class="flex items-center gap-1"
+                ><span class="seg-relay h-2.5 w-2.5 rounded-sm"></span>Inside relays</span
+              >
+              <span class="flex items-center gap-1"
+                ><span class="seg-net est h-2.5 w-2.5 rounded-sm"></span>Estimate</span
+              >
+            </div>
+          </header>
+          <div class="space-y-1.5">
+            <div class="grid grid-cols-[1fr_auto] items-center gap-3 text-xs">
+              <div class="flex h-7 overflow-hidden rounded-md">
+                <div class="seg-pub" style="width: 15.5%" title="capture to send 9.0 ms"></div>
+                <div class="seg-net" style="width: 31%" title="publisher to relay-a 18.0 ms"></div>
+                <div class="seg-relay" style="width: 1%" title="inside relay-a 0.35 ms"></div>
+                <div class="seg-net est" style="width: 15.9%" title="relay-a to relay-b 9.2 ms, estimate"></div>
+                <div class="seg-relay" style="width: 1%" title="inside relay-b 0.41 ms"></div>
+                <div class="seg-net est" style="width: 35.6%" title="relay-b to subscriber about 21 ms, RTT / 2"></div>
+              </div>
+              <span class="font-mono tabular-nums text-neutral-300">≈ 58 ms</span>
+            </div>
+            <ol class="flex flex-wrap gap-x-4 gap-y-1 pt-1 font-mono text-[11px] text-neutral-400 tabular-nums">
+              <li>capture → send <span class="text-neutral-200">9.0</span></li>
+              <li>→ relay-a <span class="text-neutral-200">18.0</span></li>
+              <li>in relay-a <span class="text-neutral-200">0.35</span></li>
+              <li>→ relay-b <span class="text-neutral-200">9.2</span> est</li>
+              <li>in relay-b <span class="text-neutral-200">0.41</span></li>
+              <li>→ subscriber <span class="text-neutral-200">≈ 21</span> RTT / 2</li>
+            </ol>
+          </div>
+        </section>
+
+        <section id="tracks" class="card">
+          <header class="mb-3"><h2 class="card-title">Per namespace and track</h2></header>
+          <div class="overflow-x-auto">
+            <table class="w-full border-collapse text-left">
+              <thead>
+                <tr>
+                  <th>Track</th>
+                  <th class="w-1/2">p50 by stage, to the subscriber</th>
+                  <th>p50</th>
+                  <th>p95</th>
+                  <th>Traced</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>moqtail/testsrc · video-1080p</td>
+                  <td>
+                    <div class="flex h-3 overflow-hidden rounded-sm">
+                      <div class="seg-pub" style="width: 15.5%"></div>
+                      <div class="seg-net" style="width: 82.5%"></div>
+                      <div class="seg-relay" style="width: 2%"></div>
+                    </div>
+                  </td>
+                  <td>58.0 ms</td>
+                  <td>97.3 ms</td>
+                  <td>612</td>
+                </tr>
+                <tr>
+                  <td>moqtail/testsrc · video-360p</td>
+                  <td>
+                    <div class="flex h-3 overflow-hidden rounded-sm">
+                      <div class="seg-pub" style="width: 9%"></div>
+                      <div class="seg-net" style="width: 89%"></div>
+                      <div class="seg-relay" style="width: 2%"></div>
+                    </div>
+                  </td>
+                  <td>50.6 ms</td>
+                  <td>74.8 ms</td>
+                  <td>410</td>
+                </tr>
+                <tr>
+                  <td>moqtail/testsrc · audio</td>
+                  <td>
+                    <div class="flex h-3 overflow-hidden rounded-sm">
+                      <div class="seg-pub" style="width: 6%"></div>
+                      <div class="seg-net" style="width: 92%"></div>
+                      <div class="seg-relay" style="width: 2%"></div>
+                    </div>
+                  </td>
+                  <td>52.1 ms</td>
+                  <td>66.0 ms</td>
+                  <td>262</td>
+                </tr>
+                <tr>
+                  <td class="text-neutral-500">moqtail/testsrc · all</td>
+                  <td>
+                    <div class="flex h-3 overflow-hidden rounded-sm">
+                      <div class="seg-pub" style="width: 11%"></div>
+                      <div class="seg-net" style="width: 87%"></div>
+                      <div class="seg-relay" style="width: 2%"></div>
+                    </div>
+                  </td>
+                  <td>55.4 ms</td>
+                  <td>88.9 ms</td>
+                  <td>1 284</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <div class="grid gap-4 lg:grid-cols-2">
+          <section id="requests" class="card">
+            <header class="mb-3"><h2 class="card-title">Requests</h2></header>
+            <div class="overflow-x-auto">
+              <table class="w-full border-collapse text-left">
+                <thead>
+                  <tr>
+                    <th>Trace</th>
+                    <th>Kind</th>
+                    <th>Track</th>
+                    <th>Answered at</th>
+                    <th>Join</th>
+                    <th>First object</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr class="sel">
+                    <td>4bf9…2a01</td>
+                    <td>SUBSCRIBE</td>
+                    <td>video-1080p</td>
+                    <td>publisher</td>
+                    <td>96 ms</td>
+                    <td>412 ms</td>
+                  </tr>
+                  <tr>
+                    <td>9c11…77e4</td>
+                    <td>SUBSCRIBE</td>
+                    <td>video-1080p</td>
+                    <td>
+                      <span class="badge border-emerald-500/30 bg-emerald-500/15 text-emerald-300">relay-b, local</span>
+                    </td>
+                    <td>0.6 ms</td>
+                    <td>188 ms</td>
+                  </tr>
+                  <tr>
+                    <td>0de3…b19c</td>
+                    <td>FETCH</td>
+                    <td>video-1080p</td>
+                    <td>
+                      <span class="badge border-emerald-500/30 bg-emerald-500/15 text-emerald-300">relay-b, cache</span>
+                    </td>
+                    <td>1.1 ms</td>
+                    <td>4.6 ms</td>
+                  </tr>
+                  <tr>
+                    <td>71a0…5f3d</td>
+                    <td>SUBSCRIBE</td>
+                    <td>audio</td>
+                    <td>relay-a</td>
+                    <td>31 ms</td>
+                    <td>74 ms</td>
+                  </tr>
+                  <tr>
+                    <td>e204…c8a7</td>
+                    <td>SUBSCRIBE</td>
+                    <td>video-360p</td>
+                    <td><span class="badge border-red-500/30 bg-red-500/15 text-red-300">error at relay-a</span></td>
+                    <td>45 ms</td>
+                    <td>—</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="card">
+            <header class="mb-3 flex items-center justify-between gap-2">
+              <h2 class="card-title">Request 4bf9…2a01 · hop by hop</h2>
+              <span class="text-[11px] text-neutral-500">each bar is one node's own clock</span>
+            </header>
+            <div class="space-y-1.5 text-xs">
+              <div class="grid grid-cols-[90px_1fr_88px] items-center gap-2">
+                <span class="text-neutral-400">player</span>
+                <div class="relative h-4 rounded bg-white/4">
+                  <div class="absolute h-4 rounded seg-net" style="left: 0; width: 100%"></div>
+                </div>
+                <span class="text-right font-mono tabular-nums">96.0 ms</span>
+              </div>
+              <div class="grid grid-cols-[90px_1fr_88px] items-center gap-2">
+                <span class="text-neutral-400">relay-b</span>
+                <div class="relative h-4 rounded bg-white/4">
+                  <div class="absolute h-4 rounded seg-relay" style="left: 9%; width: 0.8%"></div>
+                  <div class="absolute h-4 rounded bg-white/10" style="left: 9.8%; width: 80.4%"></div>
+                  <div class="absolute h-4 rounded seg-relay" style="left: 90.2%; width: 0.8%"></div>
+                </div>
+                <span class="text-right font-mono tabular-nums">0.7 ms own</span>
+              </div>
+              <div class="grid grid-cols-[90px_1fr_88px] items-center gap-2">
+                <span class="text-neutral-400">relay-a</span>
+                <div class="relative h-4 rounded bg-white/4">
+                  <div class="absolute h-4 rounded seg-relay" style="left: 19%; width: 1%"></div>
+                  <div class="absolute h-4 rounded bg-white/10" style="left: 20%; width: 60%"></div>
+                  <div class="absolute h-4 rounded seg-relay" style="left: 80%; width: 1%"></div>
+                </div>
+                <span class="text-right font-mono tabular-nums">1.1 ms own</span>
+              </div>
+              <div class="grid grid-cols-[90px_1fr_88px] items-center gap-2">
+                <span class="text-neutral-400">publisher</span>
+                <div class="relative h-4 rounded bg-white/4">
+                  <div class="absolute h-4 rounded seg-pub" style="left: 39%; width: 22%"></div>
+                </div>
+                <span class="text-right font-mono tabular-nums">21.0 ms</span>
+              </div>
+              <p class="pt-1 text-[11px] leading-relaxed text-neutral-500">
+                Grey: waiting for the next hop. relay-b and relay-a spent under 2 ms of their own; the publisher took 21
+                ms to accept. After SUBSCRIBE_OK, relay-b sent the first object 316 ms later, at the next keyframe
+                group.
+              </p>
+            </div>
+            <div class="mt-4">
+              <div class="card-title mb-2">Objects delivered under this request · capture → edge egress</div>
+              <div class="flex h-12 items-end gap-0.5">
+                <div class="w-full rounded-t-sm seg-net" style="height: 55%"></div>
+                <div class="w-full rounded-t-sm seg-net" style="height: 52%"></div>
+                <div class="w-full rounded-t-sm seg-net" style="height: 58%"></div>
+                <div class="w-full rounded-t-sm seg-net" style="height: 54%"></div>
+                <div class="w-full rounded-t-sm bg-red-400/80" style="height: 96%"></div>
+                <div class="w-full rounded-t-sm seg-net" style="height: 61%"></div>
+                <div class="w-full rounded-t-sm seg-net" style="height: 53%"></div>
+                <div class="w-full rounded-t-sm seg-net" style="height: 50%"></div>
+                <div class="w-full rounded-t-sm seg-net" style="height: 57%"></div>
+                <div class="w-full rounded-t-sm seg-net" style="height: 55%"></div>
+                <div class="w-full rounded-t-sm seg-net" style="height: 52%"></div>
+                <div class="w-full rounded-t-sm seg-net" style="height: 60%"></div>
+                <div class="w-full rounded-t-sm seg-net" style="height: 56%"></div>
+                <div class="w-full rounded-t-sm seg-net" style="height: 54%"></div>
+                <div class="w-full rounded-t-sm seg-net" style="height: 58%"></div>
+                <div class="w-full rounded-t-sm seg-net" style="height: 53%"></div>
+              </div>
+              <div class="mt-1 flex justify-between text-[10px] text-neutral-500">
+                <span>group 4120</span><span>slowest: 71.0 ms, group 4124 (opens the object view)</span
+                ><span>group 4135</span>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <section id="sessions" class="card">
+          <header class="mb-3"><h2 class="card-title">Sessions</h2></header>
+          <div class="overflow-x-auto">
+            <table class="w-full border-collapse text-left">
+              <thead>
+                <tr>
+                  <th>Session</th>
+                  <th>Role</th>
+                  <th>Remote</th>
+                  <th>Requests</th>
+                  <th>Traced objects</th>
+                  <th>p50</th>
+                  <th>p95</th>
+                  <th>Clock</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>relay-b · 209615789</td>
+                  <td>subscriber</td>
+                  <td>10.0.4.17</td>
+                  <td>3</td>
+                  <td>612</td>
+                  <td>58.0 ms</td>
+                  <td>97.3 ms</td>
+                  <td><span class="badge border-emerald-500/30 bg-emerald-500/15 text-emerald-300">ntp</span></td>
+                </tr>
+                <tr>
+                  <td>relay-b · 209615802</td>
+                  <td>subscriber</td>
+                  <td>10.0.4.31</td>
+                  <td>2</td>
+                  <td>410</td>
+                  <td>50.6 ms</td>
+                  <td>74.8 ms</td>
+                  <td><span class="badge border-amber-500/30 bg-amber-500/15 text-amber-300">unsynced</span></td>
+                </tr>
+                <tr>
+                  <td>relay-b · 209615377</td>
+                  <td>upstream</td>
+                  <td>relay-a</td>
+                  <td>4</td>
+                  <td>1 284</td>
+                  <td>36.9 ms</td>
+                  <td>51.2 ms</td>
+                  <td><span class="badge border-amber-500/30 bg-amber-500/15 text-amber-300">unsynced</span></td>
+                </tr>
+                <tr>
+                  <td>relay-a · 117004211</td>
+                  <td>publisher</td>
+                  <td>10.0.1.5</td>
+                  <td>1</td>
+                  <td>1 284</td>
+                  <td>27.0 ms</td>
+                  <td>33.8 ms</td>
+                  <td><span class="badge border-emerald-500/30 bg-emerald-500/15 text-emerald-300">ntp</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="object" class="card">
+          <header class="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 class="card-title">Object · video-1080p · group 4124 · object 0</h2>
+            <span class="flex items-center gap-2 text-[11px] text-neutral-500"
+              >trail ≈ 62 B · 9 entries, as relay-b sent it
+              <span class="badge border-neutral-500/30 bg-neutral-500/15 text-neutral-300">live, no cache</span></span
+            >
+          </header>
+          <div class="space-y-1 text-xs">
+            <div class="grid grid-cols-[150px_1fr_70px] items-center gap-2 text-[10px] text-neutral-500">
+              <span>stage</span>
+              <div class="flex justify-between"><span>0</span><span>30 ms</span><span>60 ms</span></div>
+              <span class="text-right">took</span>
+            </div>
+            <div class="grid grid-cols-[150px_1fr_70px] items-center gap-2">
+              <span class="text-neutral-400">capture → encode</span>
+              <div class="relative h-3.5 rounded bg-white/4">
+                <div class="absolute h-3.5 rounded seg-pub" style="left: 0; width: 1%"></div>
+              </div>
+              <span class="text-right font-mono tabular-nums">0.6</span>
+            </div>
+            <div class="grid grid-cols-[150px_1fr_70px] items-center gap-2">
+              <span class="text-neutral-400">encode</span>
+              <div class="relative h-3.5 rounded bg-white/4">
+                <div class="absolute h-3.5 rounded seg-pub" style="left: 1%; width: 11.3%"></div>
+              </div>
+              <span class="text-right font-mono tabular-nums">6.8</span>
+            </div>
+            <div class="grid grid-cols-[150px_1fr_70px] items-center gap-2">
+              <span class="text-neutral-400">package + send queue</span>
+              <div class="relative h-3.5 rounded bg-white/4">
+                <div class="absolute h-3.5 rounded seg-pub" style="left: 12.3%; width: 2.7%"></div>
+              </div>
+              <span class="text-right font-mono tabular-nums">1.6</span>
+            </div>
+            <div class="grid grid-cols-[150px_1fr_70px] items-center gap-2">
+              <span class="text-neutral-400">publisher → relay-a</span>
+              <div class="relative h-3.5 rounded bg-white/4">
+                <div class="absolute h-3.5 rounded seg-net" style="left: 15%; width: 30%"></div>
+              </div>
+              <span class="text-right font-mono tabular-nums">18.0</span>
+            </div>
+            <div class="grid grid-cols-[150px_1fr_70px] items-center gap-2">
+              <span class="text-neutral-400">inside relay-a</span>
+              <div class="relative h-3.5 rounded bg-white/4">
+                <div class="absolute h-3.5 rounded seg-relay" style="left: 45%; width: 0.8%"></div>
+              </div>
+              <span class="text-right font-mono tabular-nums">0.35</span>
+            </div>
+            <div class="grid grid-cols-[150px_1fr_70px] items-center gap-2">
+              <span class="text-neutral-400"
+                >relay-a → relay-b
+                <span class="badge border-amber-500/30 bg-amber-500/15 text-amber-300">est</span></span
+              >
+              <div class="relative h-3.5 rounded bg-white/4">
+                <div class="absolute h-3.5 rounded seg-net est" style="left: 45.6%; width: 15.3%"></div>
+              </div>
+              <span class="text-right font-mono tabular-nums">9.2</span>
+            </div>
+            <div class="grid grid-cols-[150px_1fr_70px] items-center gap-2">
+              <span class="text-neutral-400">inside relay-b</span>
+              <div class="relative h-3.5 rounded bg-white/4">
+                <div class="absolute h-3.5 rounded seg-relay" style="left: 60.9%; width: 0.8%"></div>
+              </div>
+              <span class="text-right font-mono tabular-nums">0.41</span>
+            </div>
+            <div class="grid grid-cols-[150px_1fr_70px] items-center gap-2">
+              <span class="text-neutral-400"
+                >relay-b → subscriber
+                <span class="badge border-amber-500/30 bg-amber-500/15 text-amber-300">rtt/2</span></span
+              >
+              <div class="relative h-3.5 rounded bg-white/4">
+                <div class="absolute h-3.5 rounded seg-net est" style="left: 61.6%; width: 35%"></div>
+              </div>
+              <span class="text-right font-mono tabular-nums">≈ 21</span>
+            </div>
+            <div class="grid grid-cols-[150px_1fr_70px] items-center gap-2 border-t border-white/6 pt-1.5">
+              <span class="font-medium text-neutral-200">capture → edge egress</span>
+              <div></div>
+              <span class="text-right font-mono font-semibold tabular-nums text-neutral-100">37.0</span>
+            </div>
+          </div>
+          <p class="mt-3 text-[11px] leading-relaxed text-neutral-500">
+            Times inside one node are exact on its own clock. Times between nodes need both clocks synchronized; relay-b
+            reports an unsynchronized clock, so the link into it is drawn as an estimate. The relay cannot see when the
+            subscriber received the object, so the last link is half the connection's smoothed RTT. Decode and render
+            are on the subscriber's own Timing view.
+          </p>
+        </section>
+      </main>
+    </div>
+  </body>
+</html>
