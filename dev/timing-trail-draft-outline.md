@@ -131,7 +131,10 @@ Registry with initial values. Publisher stages follow `video-timing` names.
   message parameters apply to one hop only.
 - A request trace ID on the request lets every hop log the same chain. Reuse the trace ID of
   draft-sharma-moq-trace-context, which already continues a trace across relays but puts no times on the wire.
-- Each hop's time comes from one clock, so the control trail needs no clock sync.
+- Each hop's time comes from one clock, so the control trail needs no clock sync. It also gives each link's round
+  trip exactly: a relay's upstream wait minus the upstream node's own residence.
+- MOQT treats an unknown message parameter as a protocol violation, so the control trail and the trace ID are sent
+  only to a peer that sent the `TIMING_TRAIL` setup option.
 - With the first object's trail, it gives time to first frame broken down by hop.
 
 ## 8b. Reporting
