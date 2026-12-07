@@ -258,7 +258,7 @@ sequenceDiagram
 
   Note over P,S1: Setup: each session sends the TIMING_TRAIL setup option
   P->>A: PUBLISH_NAMESPACE
-  Note over A: namespace known; no subscribers yet
+  Note over A: namespace known, no subscribers yet
 
   Note over P,S1: Request: the control trail grows on the way back
   S1->>B: SUBSCRIBE (trace id)
@@ -283,7 +283,7 @@ sequenceDiagram
   A->>B: copy for B + A-out(live)
   Note over B: add ingress, then cache
   B->>S1: copy for S1 + B-out(live)
-  S1->>S1: add local receive; first object closes time to first frame
+  S1->>S1: add local receive, first object closes time to first frame
 
   Note over B,S2: 4.5 s later: late join, answered at the edge
   S2->>B: SUBSCRIBE (new trace id)
