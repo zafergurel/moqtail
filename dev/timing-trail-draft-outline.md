@@ -6,7 +6,7 @@ Working name: `draft-gurel-moq-timing-trail-00` (Standards Track, individual).
 
 This draft takes pieces that already exist and fills one gap: a per-object, ordered record of when each stage
 handled an object, from encoder to renderer. It defines no new capture timestamp and no collector. It needs no
-clock-sync protocol: each hop's clock offset is estimated from the trail and the QUIC minimum RTT, and carried in the
+clock-sync protocol: each hop measures its clock offset to the previous hop with a ping and pong, the exchange NTP uses, and carries it in the
 trail. Timing reports reuse the trail format on an ordinary MOQT track.
 
 | Reused, not redefined                                                                   | From                                                                                     |
@@ -47,7 +47,7 @@ not per MOQT object across relays.
 - The subscriber adds receive, decode and render. It may send the completed trail back as a timing report when the
   edge relay asks for one (8b).
 - Key point: residence times need no clock sync. Link times use per-hop offsets that each receiving node estimates
-  and writes into the trail, with an error bound of half the minimum RTT. A trail is useful even when clocks are not
+  and writes into the trail, with an error bound of half the exchange's round trip. A trail is useful even when clocks are not
   synchronized. IOAM's transit delay rests on the same idea; TEMPO, the only MOQ timing draft with relay
   stamps, requires NTP on every relay.
 - Figure: publisher → relay A → relay B → subscriber, with the entries each one writes.
@@ -88,9 +88,11 @@ Registry with initial values. Publisher stages follow `video-timing` names.
     - Clock (8): source (unsynced, NTP, PTP), and a bit saying an offset follows.
     - Time (µs). The first entry (stage 0x0) is absolute, since the Unix epoch. Later entries are signed zigzag
       deltas from the previous entry.
-    - Optional Offset (zigzag µs) and Offset Error (µs): this node's clock minus the previous node's, estimated as
-      the minimum over a window of (ingress − previous node's last entry), minus half the QUIC minimum RTT. The error
-      is half the minimum RTT. Requests passing the same link give NTP's four timestamps and a better sample.
+    - Optional Offset (zigzag µs) and Offset Error (µs): this node's clock minus the previous node's, from a
+      TIMING_PING / TIMING_PONG exchange on the control stream (NTP's four timestamps), keeping the exchange with the
+      smallest round trip in a window. The error is half that round trip. The transport RTT is not used: it is
+      measured at another layer than the timestamps, so it gives no valid bound. Requests passing the same link give
+      the same four timestamps for free.
 - Size: about 5 to 8 bytes per entry; a 4-relay path costs under 64 bytes per traced object.
 - Maximum entries (configurable, default 16). A relay that would exceed it sets the overflow flag and stops appending.
 
@@ -123,8 +125,7 @@ Registry with initial values. Publisher stages follow `video-timing` names.
   offsets it reads every entry on the publisher's clock: it is the only node that always has the whole path.
 - It sends them upstream only in a timing report (8b). MQF's Object Entry is fixed (Group ID, Object ID, Status,
   receive delta), so it cannot carry per-object decode and render without an MQF format change.
-- Browser players can take receive and render times from `requestVideoFrameCallback`, and the minimum RTT from
-  WebTransport `getStats()`.
+- Browser players can take receive and render times from `requestVideoFrameCallback`.
 
 ## 8a. Control trail
 
@@ -200,6 +201,7 @@ Registry with initial values. Publisher stages follow `video-timing` names.
 - Object Property: `TIMING_TRAIL`.
 - Track Property: `TIMING_TRAIL_SAMPLING`.
 - Setup option: `TIMING_TRAIL`.
+- Control messages: `TIMING_PING`, `TIMING_PONG`.
 - New registry: MOQT Timing Trail Stages (Specification Required).
 
 ## 14. References

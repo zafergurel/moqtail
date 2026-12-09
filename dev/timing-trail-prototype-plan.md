@@ -34,7 +34,7 @@ two places.
   its own stages. Each relay adds the time the object arrived and the time it left. The subscriber adds its receive
   time, and the player its decode and render times, locally.
 - **With clock offsets.** A node that receives a traced object also writes how far its clock is from the previous
-  node's, estimated from the trail itself and the QUIC minimum RTT that quinn already measures. The end subscriber
+  node's, measured with a ping and pong between the two, the exchange NTP uses. The end subscriber
   adds up the offsets and puts every entry, from capture to render, on the publisher's clock.
 
 ```text
@@ -57,7 +57,7 @@ Three properties make it cheap and useful:
 - Only sampled objects carry a trail, by default the first object of every Nth group. Other objects are unchanged.
 - The time spent inside one machine is the difference of two readings of that machine's own clock, so it is exact
   without any clock synchronization. For requests this goes further: each link's round trip is also exact (1.6).
-- One-way times between machines use the offsets in the trail, with an error bound of half the minimum RTT per hop,
+- One-way times between machines use the offsets in the trail, with an error bound of half the ping round trip per hop,
   or synchronized clocks where the trail says a node has them (1.7).
 
 ### What changes
@@ -151,7 +151,7 @@ Entry {
   Time (vi64),         // first entry: µs since the Unix epoch
                        // later entries: zigzag(µs since the previous entry)
   [Offset (vi64)],     // zigzag(µs): this node's clock minus the previous node's (1.7)
-  [Offset Error (vi64)], // µs: the bound on Offset, half the minimum RTT
+  [Offset Error (vi64)], // µs: the bound on Offset, half the ping round trip
 }
 ```
 
@@ -188,7 +188,7 @@ a relay adds its "request received" entry after the upstream entries, though it 
 ### 1.4 Worked example: object trail
 
 Publisher P (node 0x01, NTP), relay A (node 0xA1, NTP), relay B (node 0xB2, unsynchronized clock, 3.2 ms ahead of
-A; minimum RTT A ↔ B 8 ms). Capture at 2026-12-07 12:00:00 UTC = 1796644800000000 µs. Bytes are computed with the
+A; best ping round trip A ↔ B 8 ms). Capture at 2026-12-07 12:00:00 UTC = 1796644800000000 µs. Bytes are computed with the
 moqtail-rs varint rules (leading ones give the length).
 
 | Entry                         | Stage | Node | Clock | Time          | Bytes                              | Size |
@@ -210,7 +210,7 @@ B → S      50 B   B8 01 2F 00 | … P and A entries … | 05 80 B2 80 C0 47 E0
 ```
 
 What the subscriber S reads from the last trail. S's clock reads 21 000 µs after B's egress; S estimates its own
-offset to B as +1.0 ms ± 10 ms (minimum RTT S ↔ B 20 ms):
+offset to B as +1.0 ms ± 10 ms (best ping round trip S ↔ B 20 ms):
 
 | Span                | Raw      | Corrected | Trust                                    |
 | ------------------- | -------- | --------- | ---------------------------------------- |
@@ -222,7 +222,7 @@ offset to B as +1.0 ms ± 10 ms (minimum RTT S ↔ B 20 ms):
 | B → S link          | 21.0 ms  | 20.0 ms   | S's offset: ± 10 ms                      |
 | capture → S receive | 50.16 ms | 45.96 ms  | the offsets add up: ± 14 ms at the worst |
 
-The error bounds are worst cases: they assume the whole minimum RTT is spent in one direction. Real paths are far
+The error bounds are worst cases: they assume the whole ping round trip is spent in one direction. Real paths are far
 less lopsided, and the runs in 3.5 measure how far.
 
 Cost: 20 B per traced object from the publisher, plus 13 B per relay, or 17 B for a relay that writes an offset.
@@ -269,30 +269,43 @@ an operator sees which link or which relay made a join slow, with no NTP anywher
 
 ### 1.7 Clock offsets
 
-Clock sync usually needs two steps: measure the round trip, then exchange timestamps to find the offset. QUIC
-already does the first: quinn's `PathStats` has `rtt` and `min_rtt` for every connection, and a browser's
-WebTransport `getStats()` has `smoothedRtt` and `minRtt`. The trail does the second, because each object already
-carries the previous node's send time.
-
-When node N receives a traced object from node M:
+Each node measures its clock offset to the node it receives objects from with a two-way timestamp exchange, the
+one NTP uses, on the MOQT control stream between the two:
 
 ```text
-sample  = N's ingress time − M's last entry (its egress, or the publisher's send)   // offset + one-way delay
-offset  = min(sample over the last W seconds) − min_rtt / 2                          // N's clock − M's clock
-error   = min_rtt / 2
+N → M   TIMING_PING { t1 }               // t1: N sends, on N's clock
+M → N   TIMING_PONG { t1, t2, t3 }       // t2: M receives, t3: M answers, on M's clock
+        t4: N receives, on N's clock
+
+offset = ((t4 − t3) + (t1 − t2)) / 2     // N's clock − M's clock
+delay  = (t4 − t1) − (t3 − t2)           // the exchange's round trip, without M's hold time
+error  = delay / 2
 ```
 
-- Queuing only ever adds delay, so the smallest sample in a window is the one closest to the bare path, the same
-  filter NTP uses. W defaults to 10 s, per upstream session.
-- The error bound assumes the worst case: the whole minimum RTT spent in one direction.
-- A node whose Clock field says NTP or PTP may skip the offset; a reader then takes it as 0 with that clock's error.
-- Requests give a better sample when one passes: a relay's 0x12 and 0x13 with its upstream's 0x11 and 0x15 are
-  NTP's four timestamps, so the offset comes without assuming a symmetric path. The relay feeds those samples to the
-  same filter.
+- The round trip has to come from the same exchange as the timestamps. QUIC's RTT (quinn `PathStats`, browser
+  `getStats()`) is not a substitute: it times one packet and its ACK at the transport layer, while object times are
+  taken at the application layer and include the object's transfer, the send buffer and pacing. Pairing the two
+  leaves the offset without a valid bound.
+- The offset is a property of the two clocks, not of the traffic, so it is measured on small control messages and
+  applied to object times. A link's time is then ingress − upstream egress − offset, which includes the object's
+  transfer time, as it should.
+- N pings every 2 s and keeps the exchange with the smallest delay in the last W seconds (default 10 s), the NTP
+  clock filter: queuing only adds delay, so the fastest exchange is the most accurate. Error = that exchange's
+  delay / 2, the worst case where the whole round trip went one way.
+- Both messages are prototype control message types, sent only between peers that both sent the `TIMING_TRAIL`
+  setup option: moqtail-rs closes the session on a control message type it does not know, as it does for message
+  parameters (1.1).
+- Every node that receives objects pings its upstream: a relay its upstream relay or the publisher, the subscriber
+  its edge relay. Every node that sends objects answers, the publisher included.
+- Requests add free samples: a relay's 0x12 and 0x13 with its upstream's 0x11 and 0x15 are the same four
+  timestamps. The relay feeds them to the same filter.
+- A node whose Clock field says NTP or PTP may skip the exchange; a reader then takes the offset as 0 with that
+  clock's error.
+- QUIC's smoothed RTT still has one use: the estimated last link for subscribers that send no timing reports (5.3).
 
-The end subscriber estimates its own offset to the edge relay the same way, then chains them: the publisher's
-clock reading for any entry is that entry's time minus the sum of the offsets between the publisher and the entry's
-node. The corrected column in 1.4 is computed this way. The error bounds add up along the path.
+The receiving node writes the offset and its error on its ingress entry (1.2). The end subscriber chains them: the
+publisher's clock reading for any entry is that entry's time minus the sum of the offsets between the publisher and
+the entry's node. The corrected column in 1.4 is computed this way. The errors add up along the path.
 
 ## 2. Flow
 
@@ -381,7 +394,11 @@ node, clock, time_us }`, `Stage` enum, encode and decode with absolute-then-zigz
 now)`. Phase 2 reuses it for the message parameter.
 - Add `ObjectProperty::TimingTrail` next to `PriorGroupIdGap` in `object_property.rs`, with its constant in
   `constant.rs`.
-- Tests: the byte strings in 1.4 and 1.5 round-trip; a negative delta round-trips; an unknown stage is kept.
+- The `TIMING_TRAIL` setup option (an even type, value 1) and two control messages, `TimingPing { t1 }` and
+  `TimingPong { t1, t2, t3 }`, with prototype type values, in `model/control/`. Phase 1 needs them for offsets
+  (1.7); phase 2 reuses the option for the control trail.
+- Tests: the byte strings in 1.4 and 1.5 round-trip; a negative delta round-trips; an unknown stage is kept; ping
+  and pong round-trip; the offset and delay formulas of 1.7 give the known answer for made-up t1 to t4.
 
 ### 3.2 apps/client: publisher
 
@@ -405,7 +422,7 @@ gives the baseline for the cost measurements in 3.5.
   /// Stamps timing entries on traced objects and control messages. A plugin implements it.
   pub trait Trail: Send + Sync {
     /// An object arrived, before it is cached. Phase 1.
-    /// `from` gives the upstream session's id and quinn's `min_rtt`, for the offset (1.7).
+    /// `from` names the upstream session, whose current offset the plugin writes (1.7).
     fn object_in(&self, track: &FullTrackName, from: &Peer, properties: &mut Option<Vec<ObjectProperty>>);
     /// One subscriber's copy is about to be serialized; `size_limit` is set for datagrams. Phase 1.
     fn object_out(&self, egress: Egress, properties: &mut Option<Vec<ObjectProperty>>, size_limit: Option<usize>);
@@ -433,19 +450,20 @@ gives the baseline for the cost measurements in 3.5.
     (`subscription/fill.rs`).
 - Plugin, `apps/relay/plugins/timing` (crate `relay-timing`, feature `timing-trail`): uses the codec from 3.1,
   pushes 0x5, 0x6 and 0x7, and sets the overflow flag when a datagram would exceed its limit.
-- Offsets: the plugin keeps a sliding minimum of samples per upstream session (1.7) and writes the offset on 0x5.
-  `Peer` reads `min_rtt` from quinn's `PathStats`, as `inspect.rs` already reads `rtt`.
+- Offsets: the core sends TIMING_PING upstream and answers TIMING_PONG downstream through the seam, for peers
+  that sent the setup option; the plugin keeps the best exchange per upstream session (1.7) and writes its offset
+  on 0x5.
 - Settings under `timing_trail:` in `relay-hooks/src/settings.rs`, as probe does: `node_id` (default: the mesh
   `hop_id`), `offset_window` (default 10 s). Update `apps/relay/relay.example.yaml`, `docs/relay/configure.md` and
   `docs/relay/reference/cli.md`.
 - Tests: built without the feature, or with it and an object without a trail, the object is forwarded byte for
   byte; with a trail, the subscriber sees ingress and egress in order; two subscribers get different last entries;
-  the offset filter, fed samples with added queuing, returns the offset within the bound.
+  the offset filter, fed exchanges with added one-way queuing, returns the offset within the bound.
 
 ### 3.4 apps/client: subscriber
 
 - In `perf.rs`, decode the trail of each traced object, add the local receive time and its own offset to the edge
-  relay, from the connection's `min_rtt`.
+  relay, from its pings (1.7).
 - Report per span: count, p50, p95, max, raw and corrected, in the existing JSON report, plus a one-line trace per
   object at debug level.
 
@@ -468,12 +486,12 @@ gives the baseline for the cost measurements in 3.5.
 
 The payload is in 1.1 and 1.5, the flow and its rules in section 2.
 
-- moqtail-rs: the `TIMING_TRAIL` message parameter and the Request Trace ID parameter, reusing the codec from 3.1;
-  the `TIMING_TRAIL` setup option, an even type with value 1. Both parameter types become known to
+- moqtail-rs: the `TIMING_TRAIL` message parameter and the Request Trace ID parameter, reusing the codec from 3.1.
+  The setup option already exists from 3.1. Both parameter types become known to
   `MessageParameter::deserialize`, so peers that negotiated the option can read them.
 - apps/relay core, through the `Trail` seam (3.3):
-  - Send the setup option, and accept it from a peer, only when `negotiates()` says so; remember per session
-    whether the peer sent it, and pass control parameters to and from that peer only then.
+  - Pass control parameters to and from a peer only when it sent the setup option. Phase 1 already sends and
+    remembers the option for the pings.
   - Call `control` at each stage in the control message handlers (`message_handlers/`, `requests/`): on receipt,
     on forwarding upstream, on the upstream answer, on answering locally, and on sending the response.
   - On the forwarding path, hand the upstream answer's parameters to every downstream response it serves, so the
@@ -655,8 +673,8 @@ object, stage, at }`, so an untraced stream costs nothing.
 - Config: `onRecord(record)` gets one record per traced object (the full trail plus receive, decode and render) and
   one per request (the control trail). Records stay in the browser unless the relay asks for timing reports
   (section 7); the app decides whether to save them.
-- Offset: the plugin estimates the player's offset to the edge relay as in 1.7, from `minRtt` in the
-  WebTransport session's `getStats()`, so `TimingMetrics` shows the whole path on the publisher's clock.
+- Offset: the client pings the edge relay (6.6) and the plugin reads the offset, as in 1.7, so `TimingMetrics`
+  shows the whole path on the publisher's clock.
 
 - Metrics an app reads: the plugin entry also exports `TimingMetrics`, which keeps the recent records and per-span
   percentiles, so apps read numbers instead of re-implementing aggregation. `measure({ metrics })` fills it.
@@ -703,7 +721,7 @@ the publisher stages the Rust client can't.
   and `subgroupHeaderFor` always promises the properties field. So capture, encode and packaged entries need no
   library change. The send entry does: see 6.6.
 
-### 6.6 moqtail-ts client: a send hook and two parameters
+### 6.6 moqtail-ts client: a send hook, two parameters and pings
 
 - `MessageParameters` gets `timingTrail?: Uint8Array` and `requestTraceId?: Uint8Array`, encoded and decoded in
   `model/parameter_codec.ts` with the type values 3.1 and 4 fix. The client does not interpret them. Test: both
@@ -723,6 +741,11 @@ any stream setup. Only the publication knows the moment an object goes out, and 
   the trail. Unset, it costs one `undefined` check per object.
 - Tests: a hook that adds a property shows up on the wire for subgroup and datagram objects; no hook leaves the bytes
   unchanged.
+
+Pings: the client gets `TimingPing` and `TimingPong` as control messages. When the session negotiated the setup
+option, it pings the relay every 2 s and keeps the best exchange of the window (1.7), and answers pings when it
+publishes. It exposes the current offset and error; the `measure` plugin reads them. Test: against a mock relay
+with a fixed clock skew, the offset comes out within the error.
 
 ## 7. Phase 5: access and timing reports
 
