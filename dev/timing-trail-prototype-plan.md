@@ -33,6 +33,9 @@ two places.
 - **On an object.** The publisher marks a sampled object as traced by giving it a trail with the capture time and
   its own stages. Each relay adds the time the object arrived and the time it left. The subscriber adds its receive
   time, and the player its decode and render times, locally.
+- **With clock offsets.** A node that receives a traced object also writes how far its clock is from the previous
+  node's, estimated from the trail itself and the QUIC minimum RTT that quinn already measures. The end subscriber
+  adds up the offsets and puts every entry, from capture to render, on the publisher's clock.
 
 ```text
 request:  SUBSCRIBE ──▶ relay B ──▶ relay A ──▶ publisher
@@ -44,39 +47,49 @@ object:   capture ─ encode ─ send ──▶ relay A (in, out) ──▶ rela
 Together they explain the time to first frame: how long the request took, then how long the first object took to
 arrive and be drawn.
 
-Two properties make it cheap and useful:
+The end subscriber has the whole picture. An operator gets it too, in two ways: every relay exports what it sees to
+OpenTelemetry, as traces and metrics, and a sampled set of players send their completed trails back to the edge
+relay as timing reports. Both are behind the authorization token: the token decides who may receive trails, and
+the relay decides which players it wants reports from, for example a quarter of them.
+
+Three properties make it cheap and useful:
 
 - Only sampled objects carry a trail, by default the first object of every Nth group. Other objects are unchanged.
 - The time spent inside one machine is the difference of two readings of that machine's own clock, so it is exact
   without any clock synchronization. For requests this goes further: each link's round trip is also exact (1.6).
-  Only the one-way time of an object between machines needs synchronized clocks, and the trail says which clocks
-  were synchronized.
+- One-way times between machines use the offsets in the trail, with an error bound of half the minimum RTT per hop,
+  or synchronized clocks where the trail says a node has them (1.7).
 
 ### What changes
 
-| Part                         | Change                                                                                                                                | Default                              |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| moqtail-rs                   | The trail codec, the object property, the message parameter and the setup option                                                      | —                                    |
-| Relay (`apps/relay`)         | A `Trail` hook seam in the core; a timing plugin that adds the relay's times to objects and control responses; a `trails` API feature | plugin not built in; API feature off |
-| Rust client (`apps/client`)  | `--timing-trail <N>`: traces objects on the publisher; asks for the control trail and prints per-stage times on the subscriber        | off                                  |
-| moqtail-ts client            | A hook to stamp an object just before it is sent; the two control trail message parameters                                            | unused unless set                    |
-| moqtail-ts player            | A read-only `observer` plugin feature, and an opt-in `measure` plugin with `TimingMetrics`                                            | not loaded                           |
-| client-js app                | A `measure` toggle, a Timing tab, and real capture and encode times from the browser publisher                                        | off                                  |
-| Dashboard (`apps/dashboard`) | A Timing page from the publisher to the edge relay: where time goes, per request, per session, per object                             | shows nothing until traces exist     |
+| Part                         | Change                                                                                                                                                                                      | Default                                        |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| moqtail-rs                   | The trail codec, the object property, the message parameter and the setup option                                                                                                            | —                                              |
+| Relay (`apps/relay`)         | A `Trail` hook seam in the core; a timing plugin that adds the relay's times and clock offsets, checks tokens, collects timing reports and exports to OpenTelemetry; a `trails` API feature | plugin not built in; API feature off; OTLP off |
+| Rust client (`apps/client`)  | `--timing-trail <N>`: traces objects on the publisher; asks for the control trail and prints per-stage times, on the publisher's clock, on the subscriber                                   | off                                            |
+| moqtail-ts client            | A hook to stamp an object just before it is sent; the two control trail message parameters                                                                                                  | unused unless set                              |
+| moqtail-ts player            | A read-only `observer` plugin feature, and an opt-in `measure` plugin with `TimingMetrics` that sends timing reports when the relay asks                                                    | not loaded                                     |
+| client-js app                | A `measure` toggle, a Timing tab, and real capture and encode times from the browser publisher                                                                                              | off                                            |
+| Dashboard (`apps/dashboard`) | A Timing page from the publisher to the edge relay: where time goes, per request, per session, per object                                                                                   | shows nothing until traces exist               |
 
 Nothing changes for anyone who does not turn it on: untraced objects carry no extra bytes, relays that do not know
 the object property forward it untouched, the control trail is sent only to peers that asked for it, and apps that
 do not import the plugin do not ship it.
 
+New dependencies, all in the relay's timing plugin and behind its features: `opentelemetry`, `opentelemetry_sdk` and
+`opentelemetry-otlp` for the export, and a token verifier (open choice 8). The core and the TS packages get none.
+
 ### How we will do it
 
-1. Object trail: the property in Rust, the Rust publisher and subscriber, and relay ingress and egress. Measured on
-   one machine, then across the home test hosts.
+1. Object trail: the property in Rust, the Rust publisher and subscriber, relay ingress and egress, and clock
+   offsets. Measured on one machine, then across the home test hosts.
 2. Control trail: the same list on control responses, a setup option that turns it on per session, and a trace ID
    that links one request across relays.
-3. Monitoring: the relay API, Prometheus and the dashboard, by object, request, session, track, namespace and
-   overall.
+3. Monitoring: the relay API, Prometheus, OpenTelemetry and the dashboard, by object, request, session, track,
+   namespace and overall.
 4. Browser: the `measure` plugin and the client-js app, which add decode and render and real encode times.
+5. Access and reports: the token decides who receives trails and who may report; sampled players send timing
+   reports to the edge relay, which exports them with its own spans.
 
 The numbers from these runs then go into an Internet-Draft. A [dashboard mock](timing-trail-dashboard-mock.html)
 shows the views we plan to add.
@@ -133,11 +146,17 @@ TIMING_TRAIL value {
 Entry {
   Stage (vi64),        // table 1.3
   Node ID (vi64),      // 0 = unknown
-  Clock (8),           // 0 unsynchronized, 1 NTP, 2 PTP
+  Clock (8),           // bits 0-6: 0 unsynchronized, 1 NTP, 2 PTP
+                       // bit 7: Offset and Offset Error follow
   Time (vi64),         // first entry: µs since the Unix epoch
                        // later entries: zigzag(µs since the previous entry)
+  [Offset (vi64)],     // zigzag(µs): this node's clock minus the previous node's (1.7)
+  [Offset Error (vi64)], // µs: the bound on Offset, half the minimum RTT
 }
 ```
+
+The offset fields hang off the Clock byte, not the stage, so a reader parses every entry without knowing its stage.
+A receiving node writes them on its ingress entry (0x5), and the subscriber on its local receive entry (0x8).
 
 Entries are in the order they were added. Zigzag maps a signed delta to an unsigned one (0, -1, 1, -2 → 0, 1, 2, 3),
 because the order of adding is not always the order in time: two nodes' clocks can disagree, and in a control trail
@@ -156,8 +175,8 @@ a relay adds its "request received" entry after the upstream entries, though it 
 | 0x5     | relay ingress                                   | relay                         | yes                               |
 | 0x6     | relay egress, live                              | relay                         | yes                               |
 | 0x7     | relay egress, from cache                        | relay                         | yes                               |
-| 0x8     | subscriber receive                              | subscriber, local only        | yes, not on the wire              |
-| 0x9–0xB | decode start, decode end, rendered              | player, local only            | later, TS player                  |
+| 0x8     | subscriber receive                              | subscriber                    | yes, in timing reports only       |
+| 0x9–0xB | decode start, decode end, rendered              | player                        | TS player, in timing reports only |
 |         | **Control trail**                               |                               |                                   |
 | 0x10    | request sent                                    | requester, local only         | yes, not on the wire              |
 | 0x11    | request received                                | each relay, and the publisher | yes                               |
@@ -168,41 +187,46 @@ a relay adds its "request received" entry after the upstream entries, though it 
 
 ### 1.4 Worked example: object trail
 
-Publisher P (node 0x01, NTP), relay A (node 0xA1, NTP), relay B (node 0xB2, unsynchronized clock). Capture at
-2026-12-07 12:00:00 UTC = 1796644800000000 µs. Bytes are computed with the moqtail-rs varint rules (leading ones give
-the length).
+Publisher P (node 0x01, NTP), relay A (node 0xA1, NTP), relay B (node 0xB2, unsynchronized clock, 3.2 ms ahead of
+A; minimum RTT A ↔ B 8 ms). Capture at 2026-12-07 12:00:00 UTC = 1796644800000000 µs. Bytes are computed with the
+moqtail-rs varint rules (leading ones give the length).
 
-| Entry                        | Stage | Node | Clock | Time          | Bytes                              | Size |
-| ---------------------------- | ----- | ---- | ----- | ------------- | ---------------------------------- | ---- |
-| P capture                    | 0x0   | 0x01 | 1     | absolute      | `00 01 01 FE 06 62 09 F7 17 70 00` | 11 B |
-| P send                       | 0x4   | 0x01 | 1     | +1 200 µs     | `04 01 01 89 60`                   | 5 B  |
-| A ingress                    | 0x5   | 0xA1 | 1     | +18 000 µs    | `05 80 A1 01 C0 8C A0`             | 7 B  |
-| A egress live                | 0x6   | 0xA1 | 1     | +350 µs       | `06 80 A1 01 82 BC`                | 6 B  |
-| B ingress                    | 0x5   | 0xB2 | 0     | +9 200 µs     | `05 80 B2 00 C0 47 E0`             | 7 B  |
-| B egress live                | 0x6   | 0xB2 | 0     | +410 µs       | `06 80 B2 00 83 34`                | 6 B  |
-| B egress cache (late joiner) | 0x7   | 0xB2 | 0     | +4 500 000 µs | `07 80 B2 00 E0 89 54 40`          | 8 B  |
+| Entry                         | Stage | Node | Clock | Time          | Bytes                              | Size |
+| ----------------------------- | ----- | ---- | ----- | ------------- | ---------------------------------- | ---- |
+| P capture                     | 0x0   | 0x01 | 1     | absolute      | `00 01 01 FE 06 62 09 F7 17 70 00` | 11 B |
+| P send                        | 0x4   | 0x01 | 1     | +1 200 µs     | `04 01 01 89 60`                   | 5 B  |
+| A ingress                     | 0x5   | 0xA1 | 1     | +18 000 µs    | `05 80 A1 01 C0 8C A0`             | 7 B  |
+| A egress live                 | 0x6   | 0xA1 | 1     | +350 µs       | `06 80 A1 01 82 BC`                | 6 B  |
+| B ingress, offset +3.2 ± 4 ms | 0x5   | 0xB2 | 0x80  | +9 200 µs     | `05 80 B2 80 C0 47 E0 99 00 8F A0` | 11 B |
+| B egress live                 | 0x6   | 0xB2 | 0     | +410 µs       | `06 80 B2 00 83 34`                | 6 B  |
+| B egress cache (late joiner)  | 0x7   | 0xB2 | 0     | +4 500 000 µs | `07 80 B2 00 E0 89 54 40`          | 8 B  |
 
 The whole property, as it grows (type `B8 01`, then the length, then flags `00` and the entries):
 
 ```text
 P → A      20 B   B8 01 11 00 | 00 01 01 FE 06 62 09 F7 17 70 00 | 04 01 01 89 60
 A → B      33 B   B8 01 1E 00 | … P entries … | 05 80 A1 01 C0 8C A0 | 06 80 A1 01 82 BC
-B → S      46 B   B8 01 2B 00 | … P and A entries … | 05 80 B2 00 C0 47 E0 | 06 80 B2 00 83 34
+B → S      50 B   B8 01 2F 00 | … P and A entries … | 05 80 B2 80 C0 47 E0 99 00 8F A0 | 06 80 B2 00 83 34
 ```
 
-What the subscriber S reads from the last trail, with its own receive time 21 000 µs after B's egress:
+What the subscriber S reads from the last trail. S's clock reads 21 000 µs after B's egress; S estimates its own
+offset to B as +1.0 ms ± 10 ms (minimum RTT S ↔ B 20 ms):
 
-| Span                | Value    | Trust                                   |
-| ------------------- | -------- | --------------------------------------- |
-| P build → send      | 1.2 ms   | exact, one clock                        |
-| P → A link          | 18.0 ms  | both clocks NTP                         |
-| inside A            | 0.35 ms  | exact, one clock                        |
-| A → B link          | 9.2 ms   | B's clock unsynchronized: estimate only |
-| inside B            | 0.41 ms  | exact, one clock                        |
-| B → S link          | 21.0 ms  | depends on S's clock                    |
-| capture → S receive | 50.16 ms | needs P and S synchronized              |
+| Span                | Raw      | Corrected | Trust                                    |
+| ------------------- | -------- | --------- | ---------------------------------------- |
+| P build → send      | 1.2 ms   | 1.2 ms    | exact, one clock                         |
+| P → A link          | 18.0 ms  | 18.0 ms   | both clocks NTP                          |
+| inside A            | 0.35 ms  | 0.35 ms   | exact, one clock                         |
+| A → B link          | 9.2 ms   | 6.0 ms    | B's offset: ± 4 ms                       |
+| inside B            | 0.41 ms  | 0.41 ms   | exact, one clock                         |
+| B → S link          | 21.0 ms  | 20.0 ms   | S's offset: ± 10 ms                      |
+| capture → S receive | 50.16 ms | 45.96 ms  | the offsets add up: ± 14 ms at the worst |
 
-Cost: 20 B per traced object from the publisher, plus 13 B per relay. Untraced objects carry nothing.
+The error bounds are worst cases: they assume the whole minimum RTT is spent in one direction. Real paths are far
+less lopsided, and the runs in 3.5 measure how far.
+
+Cost: 20 B per traced object from the publisher, plus 13 B per relay, or 17 B for a relay that writes an offset.
+Untraced objects carry nothing.
 
 ### 1.5 Worked example: control trail
 
@@ -242,6 +266,33 @@ clock, so each is exact even though B's clock is not synchronized:
 
 The round trips and residences add up to the total. This is the main reason the control trail is worth having:
 an operator sees which link or which relay made a join slow, with no NTP anywhere.
+
+### 1.7 Clock offsets
+
+Clock sync usually needs two steps: measure the round trip, then exchange timestamps to find the offset. QUIC
+already does the first: quinn's `PathStats` has `rtt` and `min_rtt` for every connection, and a browser's
+WebTransport `getStats()` has `smoothedRtt` and `minRtt`. The trail does the second, because each object already
+carries the previous node's send time.
+
+When node N receives a traced object from node M:
+
+```text
+sample  = N's ingress time − M's last entry (its egress, or the publisher's send)   // offset + one-way delay
+offset  = min(sample over the last W seconds) − min_rtt / 2                          // N's clock − M's clock
+error   = min_rtt / 2
+```
+
+- Queuing only ever adds delay, so the smallest sample in a window is the one closest to the bare path, the same
+  filter NTP uses. W defaults to 10 s, per upstream session.
+- The error bound assumes the worst case: the whole minimum RTT spent in one direction.
+- A node whose Clock field says NTP or PTP may skip the offset; a reader then takes it as 0 with that clock's error.
+- Requests give a better sample when one passes: a relay's 0x12 and 0x13 with its upstream's 0x11 and 0x15 are
+  NTP's four timestamps, so the offset comes without assuming a symmetric path. The relay feeds those samples to the
+  same filter.
+
+The end subscriber estimates its own offset to the edge relay the same way, then chains them: the publisher's
+clock reading for any entry is that entry's time minus the sum of the offsets between the publisher and the entry's
+node. The corrected column in 1.4 is computed this way. The error bounds add up along the path.
 
 ## 2. Flow
 
@@ -301,7 +352,11 @@ Rules for the object trail:
 - Egress is added to each subscriber's copy as it is serialized for that subscriber. Copies to different subscribers
   differ only in their last entry. The relay already serializes each object per subscriber stream, so this adds no
   new copy of the payload.
-- A relay that does not know the property forwards it unchanged, as MOQT requires.
+- A relay that does not know the property forwards it unchanged, as MOQT requires. It writes no offset, so the next
+  node's offset covers two links and the reader sees one hop with no entries.
+- Each receiving node writes its offset to the node before it on its ingress entry (1.7).
+- A relay sends trails only to a subscriber whose token allows it, and keeps trails from a publisher whose token
+  does not allow writing them (section 7).
 
 Rules for the control trail:
 
@@ -350,7 +405,8 @@ gives the baseline for the cost measurements in 3.5.
   /// Stamps timing entries on traced objects and control messages. A plugin implements it.
   pub trait Trail: Send + Sync {
     /// An object arrived, before it is cached. Phase 1.
-    fn object_in(&self, track: &FullTrackName, properties: &mut Option<Vec<ObjectProperty>>);
+    /// `from` gives the upstream session's id and quinn's `min_rtt`, for the offset (1.7).
+    fn object_in(&self, track: &FullTrackName, from: &Peer, properties: &mut Option<Vec<ObjectProperty>>);
     /// One subscriber's copy is about to be serialized; `size_limit` is set for datagrams. Phase 1.
     fn object_out(&self, egress: Egress, properties: &mut Option<Vec<ObjectProperty>>, size_limit: Option<usize>);
     /// Whether to offer and accept the TIMING_TRAIL setup option. Phase 2.
@@ -377,26 +433,36 @@ gives the baseline for the cost measurements in 3.5.
     (`subscription/fill.rs`).
 - Plugin, `apps/relay/plugins/timing` (crate `relay-timing`, feature `timing-trail`): uses the codec from 3.1,
   pushes 0x5, 0x6 and 0x7, and sets the overflow flag when a datagram would exceed its limit.
+- Offsets: the plugin keeps a sliding minimum of samples per upstream session (1.7) and writes the offset on 0x5.
+  `Peer` reads `min_rtt` from quinn's `PathStats`, as `inspect.rs` already reads `rtt`.
 - Settings under `timing_trail:` in `relay-hooks/src/settings.rs`, as probe does: `node_id` (default: the mesh
-  `hop_id`). Update `apps/relay/relay.example.yaml`, `docs/relay/configure.md` and `docs/relay/reference/cli.md`.
+  `hop_id`), `offset_window` (default 10 s). Update `apps/relay/relay.example.yaml`, `docs/relay/configure.md` and
+  `docs/relay/reference/cli.md`.
 - Tests: built without the feature, or with it and an object without a trail, the object is forwarded byte for
-  byte; with a trail, the subscriber sees ingress and egress in order; two subscribers get different last entries.
+  byte; with a trail, the subscriber sees ingress and egress in order; two subscribers get different last entries;
+  the offset filter, fed samples with added queuing, returns the offset within the bound.
 
 ### 3.4 apps/client: subscriber
 
-- In `perf.rs`, decode the trail of each traced object and add the local receive time.
-- Report per span: count, p50, p95, max, in the existing JSON report, plus a one-line trace per object at debug level.
+- In `perf.rs`, decode the trail of each traced object, add the local receive time and its own offset to the edge
+  relay, from the connection's `min_rtt`.
+- Report per span: count, p50, p95, max, raw and corrected, in the existing JSON report, plus a one-line trace per
+  object at debug level.
 
 ### 3.5 Run it
 
-- Local: publisher → relay → relay → subscriber on one machine (all one clock, so every span is exact).
+- Local: publisher → relay → relay → subscriber on one machine (all one clock, so every span is exact and every
+  offset should come out near 0).
 - Home hosts: publisher and relay on ubuntu.home.gurel, subscriber on hp.home.gurel, to see unsynchronized link spans.
-- Measure: bytes per traced object, and relay CPU with tracing on every object against tracing off.
+  Shift one host's clock on purpose and check that the corrected spans do not move.
+- Measure: bytes per traced object, relay CPU with tracing on every object against tracing off, and the real offset
+  error against chrony on both hosts.
 
 ### 3.6 Later
 
 - `moqtail-pub`: encode start and end, packaged.
-- TS player: decode and render times, shown on the subscriber (section 6). They are not sent back upstream.
+- TS player: decode and render times, shown on the subscriber (section 6), and sent upstream only in timing reports
+  (section 7).
 
 ## 4. Phase 2 steps: control trail
 
@@ -447,8 +513,9 @@ Links between them:
 - Relays: every relay sees each traced object's trail up to its own egress, and each control trail up to its own
   response. The edge relay sees almost the whole path. The existing `latency` feature already measures ingest,
   queue, write and time to first object per relay; the trail adds the hops before it.
-- Subscribers: the last link's round trip for requests, and receive, decode and render for objects. These stay on
-  the subscriber: its own Timing view (6.5) is the only place with the whole path. Nothing is sent back upstream.
+- Subscribers: the last link's round trip for requests, and receive, decode and render for objects. Every
+  subscriber shows them in its own Timing view (6.5). The players the relay samples also send them back as timing
+  reports (section 7), so for those sessions the relay has the whole path too.
 - Publishers: nothing beyond what they write into the trails.
 
 ### 5.3 Collection
@@ -465,20 +532,20 @@ Links between them:
   link, time to first object) labelled by namespace and track only, behind the existing `latency_detail` levels.
   Object, request and session never become labels: they would explode the series count. Those dimensions are served
   by the API only.
-- The last link: the edge relay cannot see when a subscriber received an object, so it estimates the last link as
-  half the QUIC smoothed RTT of that subscriber's connection, marked as an estimate.
-- No subscriber report-back. It would need a new wire format, upstream traffic from every viewer, and a privacy
-  review, and it would duplicate MQF and the CMCD event timeline, which already carry player data upstream. If a
-  study later needs decode and render from many viewers in one place, that goes through MQF or CMCD.
+- The last link: for a session that sends timing reports, the report has the real receive time. For the others,
+  the edge relay estimates the last link as half the QUIC smoothed RTT of that subscriber's connection, marked as an
+  estimate.
+- Timing reports (section 7) are stored with the egress record they complete, and exported with it (5.7).
 - The new feature, endpoints and MCP tools update `docs/relay/observability.md`, `docs/relay/mcp.md` and
   `docs/relay/reference/http-api.md` in the same change.
 
 ### 5.4 Dashboard views
 
 Who can see what: a relay sees each trail only up to its own egress. The last link, decode and render are known
-only to the subscriber. So the end subscriber is the one place with the whole picture, and the client-js Timing
-tab (6.5) is the complete view. The relay dashboard covers the network part, from the publisher to the edge
-relay, plus the estimated last link (5.3).
+only to the subscriber, which is the one place with the whole picture for every object it receives; the client-js
+Timing tab (6.5) is that view. The relay dashboard covers the network part, from the publisher to the edge relay,
+plus the last link: real for sessions that send timing reports, estimated for the rest (5.3). For reporting
+sessions it also shows decode and render.
 
 In `apps/dashboard`, next to the existing `Latency` and `Events` pages:
 
@@ -503,6 +570,32 @@ egress wins; others fill gaps.
   as the subscriber's own report.
 - Home hosts: the same across ubuntu.home.gurel and hp.home.gurel.
 - Measure the cost: API memory for the ring buffer, Prometheus series count, relay CPU with `trails` on and off.
+- OpenTelemetry: run a local collector with Grafana Tempo, and check that one object's trace holds the spans of
+  every relay it passed, in order, and links to the request trace it was delivered under.
+
+### 5.7 OpenTelemetry
+
+An admin sees what is going on in the tools they already run: every relay exports what it sees over OTLP, and the
+collector joins the relays' pieces without any coordination between them.
+
+- Traces, one per traced object. The trace ID is derived, not carried: the first 16 bytes of a hash of the full
+  track name, Group and Object. Every relay and every report computes the same ID, so their spans land in one trace
+  without adding a byte to the wire.
+- Spans, each from the node that measured it, on the publisher's clock (1.7):
+  - the publisher's stages (capture → encode → send), exported by the first relay only: the one whose trail has no
+    relay entries before its own;
+  - per link: upstream egress → ingress, with the offset error as an attribute;
+  - per relay: ingress → egress, with `cache` or `live`, and the subscription it was written for;
+  - from timing reports: the last link, decode and render.
+- Traces, one per request chain. The trace ID is the Request Trace ID, already a W3C trace ID (1.1). Each relay
+  exports its residence and its upstream wait as spans. An object's egress span carries an OTel span link to the
+  request trace it was delivered under, which is the object-to-request link of 5.1.
+- Metrics: the same per-span histograms as Prometheus (5.3), over OTLP, with the same labels.
+- Where: in the timing plugin, behind its `otlp` feature, with a batch exporter fed from the ring buffer by its own
+  task, never from the delivery path. Settings `timing_trail.otlp.endpoint` and `service_name`; off when the
+  endpoint is unset.
+- The relay's other metrics stay on the API plugin's Prometheus endpoint. Sending those over OTLP too is a separate
+  change to the API plugin, not part of this work.
 
 ## 6. Phase 4: moqtail-ts and the `measure` plugin
 
@@ -560,7 +653,10 @@ object, stage, at }`, so an untraced stream costs nothing.
 - `features` returns one `observer` that decodes the trail (codec kept in the plugin folder until a second module
   needs it), adds the trace ID to each request, and joins object, decode and render events by location.
 - Config: `onRecord(record)` gets one record per traced object (the full trail plus receive, decode and render) and
-  one per request (the control trail). Records stay in the browser; the app decides whether to save them.
+  one per request (the control trail). Records stay in the browser unless the relay asks for timing reports
+  (section 7); the app decides whether to save them.
+- Offset: the plugin estimates the player's offset to the edge relay as in 1.7, from `minRtt` in the
+  WebTransport session's `getStats()`, so `TimingMetrics` shows the whole path on the publisher's clock.
 
 - Metrics an app reads: the plugin entry also exports `TimingMetrics`, which keeps the recent records and per-span
   percentiles, so apps read numbers instead of re-implementing aggregation. `measure({ metrics })` fills it.
@@ -628,12 +724,82 @@ any stream setup. Only the publication knows the moment an object goes out, and 
 - Tests: a hook that adds a property shows up on the wire for subgroup and datagram objects; no hook leaves the bytes
   unchanged.
 
-## 7. Then the draft
+## 7. Phase 5: access and timing reports
+
+Trails reveal the relay topology and per-hop load, and reports are upstream traffic from viewers. So both sit
+behind the authorization token the relay already receives (`AUTHORIZATION_TOKEN` in SETUP and on requests), and the
+relay, not the player, decides how many reports it wants.
+
+### 7.1 What the token decides
+
+The timing plugin verifies the token and reads three permissions from it:
+
+| Permission      | Allows                                          | Without it                                                                                               |
+| --------------- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `timing.write`  | A publisher's objects may carry trails          | The relay removes the trail at ingress, so an untrusted client cannot inject trails or inflate them      |
+| `timing.read`   | A subscriber receives object and control trails | The relay removes the trail from that subscriber's copies and leaves the control trail off its responses |
+| `timing.report` | A player may offer timing reports               | The relay refuses the offer                                                                              |
+
+The relay does not check tokens today: `validate_publish_authorization` is a stub that returns true. So the timing
+plugin brings its own verifier, configured under `timing_trail.auth`, and the core passes it each session's token
+through the `Trail` seam. Without that setting every session gets all three, which keeps phases 1 to 4 working on a
+test bench.
+
+### 7.2 How a player offers reports
+
+The player offers; the relay decides whether to take them.
+
+```mermaid
+sequenceDiagram
+  participant S as Player
+  participant B as Edge relay (timing plugin)
+  participant O as OTel collector
+
+  S->>B: PUBLISH_NAMESPACE .timing/reports/reporter-id
+  alt token has timing.report and the session is sampled
+    B->>S: REQUEST_OK
+    B->>S: SUBSCRIBE .timing/reports/reporter-id/reports
+    S->>B: report objects (completed trails)
+    B->>O: spans of the last link, decode and render
+  else token has timing.report, session not sampled
+    B->>S: REQUEST_OK (no SUBSCRIBE, so the player sends nothing)
+  else no timing.report
+    B->>S: REQUEST_ERROR (unauthorized)
+  end
+```
+
+- PUBLISH_NAMESPACE, not PUBLISH: the relay chooses whether and when to subscribe, so a player that is not sampled
+  sends nothing, and the relay can start or stop collecting during the session without asking the player again.
+- Sampling: the relay takes a session when a hash of its connection ID falls under `timing_trail.report_sample`
+  (for example 0.25). The hash keeps the choice stable for the session.
+- The reports namespace starts with `.timing`, which the relay serves itself and never forwards, as probe tracks do
+  with `.session` on `feat/probe-tracks`.
+- Each report object is one traced object's completed trail: the full track name, the Location, then the trail
+  value (1.2) with the player's entries 0x8 to 0xB appended, its offset on 0x8. The codec is the one from 3.1; there
+  is no new format.
+- Reports use the lowest publisher priority, so media always goes first on the player's session.
+
+### 7.3 Steps
+
+- `relay-hooks`: `Trail::authorize(token) -> TimingAccess`, called once per session and per request that carries a
+  token; the core applies `timing.write` at ingress and `timing.read` at egress through the existing calls.
+- The seam also needs the relay to subscribe to a track a downstream session publishes and hand the objects to the
+  plugin. Probe tracks serve a track to a session; this is the opposite direction, and a new method on the seam.
+- Timing plugin: the token verifier, the sampling, the `.timing` namespace, joining each report with its egress
+  record, and the report spans for 5.7.
+- `measure` plugin: with `report: true`, announce the namespace after setup and publish a report for each traced
+  object once the relay subscribes.
+- Rust client: `--timing-report`, the same for the Rust subscriber.
+- Tests: a subscriber without `timing.read` gets objects without trails; a publisher without `timing.write` has its
+  trails removed; with `report_sample: 0.25` about a quarter of 400 test sessions are subscribed; an unsampled player
+  sends no report objects.
+
+## 8. Then the draft
 
 The numbers from 3.5, 5.6 and the browser runs go into the draft repo, following the
 [outline](timing-trail-draft-outline.md).
 
-## 8. Open choices in the prototype
+## 9. Open choices in the prototype
 
 1. Node ID for relays without a `hop_id`: a configured value, or a hash of the hostname, which is not stable
    across renames.
@@ -643,9 +809,16 @@ The numbers from 3.5, 5.6 and the browser runs go into the draft repo, following
    avoids a second ID but ties the prototype to that draft.
 5. Last-link estimate: half the smoothed RTT ignores the subscriber's receive queue. Compare it with the
    subscriber's own numbers in the runs of 5.6 before showing it as more than a rough guide.
-6. Object trail negotiation: the prototype has none, so every relay passes object trails to every peer. The draft
-   needs the setup option to cover the object trail too, so a relay can strip trails toward peers that did not ask,
-   for privacy. The control trail already needs it (1.1).
+6. Object trail negotiation: the prototype decides by token (7.1), not by setup option, so a relay without a token
+   verifier passes object trails to every peer. The draft may still want the setup option for relays that do not
+   check tokens. The control trail already needs it (1.1).
 7. Base branch: the `apps/relay/core` and `apps/relay/plugins/` layout and the `relay-hooks` plugin seam come from
    `feat/probe-tracks`, which is not on main yet. Build on it, or, if timing lands first, add the `Trail` seam to
    main's layout (`apps/relay`, `apps/relay-api`) and move the plugin with the rest when probe lands.
+8. Token format: a JWT verified with a configured key (the `jsonwebtoken` crate) is the quickest. A CWT-based
+   Common Access Token would match what CDNs use, at the cost of a CBOR and COSE stack. Either way the three
+   permissions are claims, and the verifier stays in the timing plugin until the core checks tokens itself.
+9. Report sampling: by a hash of the connection ID, which is stable for one session only. Sampling by viewer would
+   need a stable ID in the token, which the privacy review should decide.
+10. Object trace ID: a hash of track name, Group and Object needs nothing on the wire, but two publishers of the
+    same track (redundant publishers) share IDs. Adding the publisher's node ID to the hash separates them.

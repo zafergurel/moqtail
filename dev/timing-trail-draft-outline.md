@@ -5,8 +5,9 @@ Working name: `draft-gurel-moq-timing-trail-00` (Standards Track, individual).
 ## Positioning
 
 This draft takes pieces that already exist and fills one gap: a per-object, ordered record of when each stage
-handled an object, from encoder to renderer. It defines no new capture timestamp, no clock-sync protocol, no
-collector and no subscriber feedback channel.
+handled an object, from encoder to renderer. It defines no new capture timestamp and no collector. It needs no
+clock-sync protocol: each hop's clock offset is estimated from the trail and the QUIC minimum RTT, and carried in the
+trail. Timing reports reuse the trail format on an ordinary MOQT track.
 
 | Reused, not redefined                                                                   | From                                                                                     |
 | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
@@ -43,8 +44,10 @@ not per MOQT object across relays.
 
 - The Original Publisher marks an object as traced by adding a `TIMING_TRAIL` Object Property with its own entries.
 - Each relay that supports the extension appends an ingress entry on receipt and an egress entry on send.
-- The subscriber adds receive, decode and render locally. They are not sent back upstream.
-- Key point: residence times need no clock sync. Only link times do. A trail is useful even when clocks are not
+- The subscriber adds receive, decode and render. It may send the completed trail back as a timing report when the
+  edge relay asks for one (8b).
+- Key point: residence times need no clock sync. Link times use per-hop offsets that each receiving node estimates
+  and writes into the trail, with an error bound of half the minimum RTT. A trail is useful even when clocks are not
   synchronized. IOAM's transit delay rests on the same idea; TEMPO, the only MOQ timing draft with relay
   stamps, requires NTP on every relay.
 - Figure: publisher → relay A → relay B → subscriber, with the entries each one writes.
@@ -63,10 +66,10 @@ Registry with initial values. Publisher stages follow `video-timing` names.
 | 0x5  | relay ingress (object fully received)                  | relay                                                         |
 | 0x6  | relay egress, forwarded live                           | relay                                                         |
 | 0x7  | relay egress, served from cache                        | relay                                                         |
-| 0x8  | subscriber receive                                     | subscriber, local only                                        |
-| 0x9  | decode start                                           | player, local only                                            |
-| 0xA  | decode end                                             | player, local only                                            |
-| 0xB  | rendered                                               | player, local only                                            |
+| 0x8  | subscriber receive                                     | subscriber; upstream only in timing reports                   |
+| 0x9  | decode start                                           | player; upstream only in timing reports                       |
+| 0xA  | decode end                                             | player; upstream only in timing reports                       |
+| 0xB  | rendered                                               | player; upstream only in timing reports                       |
 
 - Open: define "received" as last byte of the object (MQF does) and "sent" as the moment it is written to the
   stream (not acknowledged).
@@ -79,13 +82,15 @@ Registry with initial values. Publisher stages follow `video-timing` names.
 - Not an Immutable Property, because relays append to it.
 - Layout:
   - Flags (8): overflow (an entry was dropped for size), truncated at trust boundary.
-  - Entry count (vi64).
-  - Entries, each:
+  - Entries, until the end of the value, each:
     - Stage (vi64).
     - Node ID (vi64). Reuse the Hop ID from draft-lcurley-moq-cluster / moq-lite when present; 0 means unknown.
-    - Clock (8): source (unsynced, NTP, PTP) and an estimated error bucket, so a reader knows which link times to trust.
+    - Clock (8): source (unsynced, NTP, PTP), and a bit saying an offset follows.
     - Time (µs). The first entry (stage 0x0) is absolute, since the Unix epoch. Later entries are signed zigzag
       deltas from the previous entry.
+    - Optional Offset (zigzag µs) and Offset Error (µs): this node's clock minus the previous node's, estimated as
+      the minimum over a window of (ingress − previous node's last entry), minus half the QUIC minimum RTT. The error
+      is half the minimum RTT. Requests passing the same link give NTP's four timestamps and a better sample.
 - Size: about 5 to 8 bytes per entry; a 4-relay path costs under 64 bytes per traced object.
 - Maximum entries (configurable, default 16). A relay that would exceed it sets the overflow flag and stops appending.
 
@@ -114,13 +119,12 @@ Registry with initial values. Publisher stages follow `video-timing` names.
 
 ## 8. Subscriber and player
 
-- Subscriber receive (0x8) stays local.
-- Decode and render stay on the subscriber, the only node that sees the whole path. The draft defines their stage
-  codes so a player can record them in the same format, but nothing carries them upstream.
-- If a deployment wants them upstream, MQF and the CMCD event timeline are the channels. MQF's Object Entry is
-  fixed (Group ID, Object ID, Status, receive delta), so per-object decode and render would need an MQF format
-  change; that is MQF's decision, not this draft's.
-- Browser players can take receive and render times from `requestVideoFrameCallback`.
+- The subscriber adds receive (0x8) with its own offset to the edge relay, then decode and render. With the chained
+  offsets it reads every entry on the publisher's clock: it is the only node that always has the whole path.
+- It sends them upstream only in a timing report (8b). MQF's Object Entry is fixed (Group ID, Object ID, Status,
+  receive delta), so it cannot carry per-object decode and render without an MQF format change.
+- Browser players can take receive and render times from `requestVideoFrameCallback`, and the minimum RTT from
+  WebTransport `getStats()`.
 
 ## 8a. Control trail
 
@@ -142,19 +146,22 @@ Registry with initial values. Publisher stages follow `video-timing` names.
 
 - Relays and subscribers expose trails per object, per request (trace ID), per session, per track and per
   namespace. Object, request and session are too many to be metric labels; they are queried, not aggregated.
-- A relay sees a trail up to its own egress. Receive, decode and render stay on the subscriber, which is the only
-  node with the whole path. A relay can estimate the last link as half the smoothed RTT of the subscriber's
-  connection.
-- No new report-back channel. Where player timing is needed upstream, MQF and the CMCD event timeline already
-  carry it.
+- A relay sees a trail up to its own egress. For the last link it has either a timing report or an estimate of
+  half the smoothed RTT of the subscriber's connection.
+- Timing reports: the player offers a reports namespace with PUBLISH_NAMESPACE; the edge relay subscribes only to
+  the players it wants, by authorization and sampling. Each report object is one completed trail, in the same format.
+  The relay decides the rate, and an unsampled player sends nothing.
+- Export: an implementation can map a trail to an OpenTelemetry trace with a trace ID derived from the track name,
+  Group and Object, so every node exports its own spans into one trace without coordination. The control trail
+  maps to a trace with the Request Trace ID. This is informative; the draft defines no export format.
 
 ## 9. Computing latency
 
 - Residence time of node N: egress minus ingress. Exact on any clock.
 - Publisher pipeline: encode, packaging, send queue, each from consecutive publisher entries.
-- Link time A → B: B ingress minus A egress. Valid only when both clock fields say synchronized; otherwise estimate
-  from QUIC smoothed RTT / 2 and mark it as an estimate.
-- End to end: render minus the capture entry, given synchronized clocks at the publisher and the player.
+- Link time A → B: B ingress minus A egress, minus B's offset to A. The error is B's offset error, or the clocks'
+  own error when both say synchronized.
+- End to end: render minus the capture entry, minus the sum of the offsets along the path. The errors add up.
 
 ## 10. Relation to other work
 
@@ -173,14 +180,20 @@ Registry with initial values. Publisher stages follow `video-timing` names.
   not evidence.
 - draft-lcurley-moq-e2ee excludes timestamps from authentication because it assumes relays rewrite them. The trail
   never rewrites earlier entries, so it does not depend on that assumption.
-- Overhead attack: a peer sends huge trails. The maximum entry count and the overflow rule bound it.
+- Overhead attack: a peer sends huge trails. The maximum entry count and the overflow rule bound it, and a relay may
+  remove trails from publishers its authorization does not allow to write them.
+- Timing reports are claims by the player. A relay accepts them only from authorized sessions and at a rate it
+  chooses.
 - With end-to-end encryption, the trail stays readable to relays by design.
 
 ## 12. Privacy considerations
 
 - The trail reveals relay topology, node IDs and processing times, the same exposure geocode discusses.
 - Timing side channels: µs times expose load on the publisher and relays.
-- Mitigations: sampling, truncation at trust boundaries, coarser time units by policy.
+- Mitigations: sampling, truncation at trust boundaries, coarser time units by policy, and sending trails only to
+  subscribers whose authorization allows it.
+- Timing reports carry a viewer's decode and render behaviour. They are opt-in at the player, sampled by the relay,
+  and keyed by session, not by viewer.
 
 ## 13. IANA considerations
 
