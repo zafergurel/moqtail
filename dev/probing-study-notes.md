@@ -15,7 +15,12 @@ How to keep it:
 
 ## Status
 
-As of 2026-12-04.
+As of 2026-12-12.
+
+- **SWMA's two probe triggers are measured apart (D20, `trig-*`):** the stuck timer is what cuts
+  time below fit (D −52 %, B −32 %); the gate cuts stalls and lifts MOS on A and B, and blocks
+  the only wrong ups SWMA made (with a competing flow), at the cost of time below fit. See
+  findings, "SWMA's probe triggers apart".
 
 - **Part 1** is done, tagged `probing-study-1` on the `zafergurel` fork, and its raw results are
   backed up. Its reported results stand as run: one stream per probe, the rate judge, three
@@ -186,6 +191,26 @@ As of 2026-12-04.
 
 - [ ] `spread` is public API: run `npm run docs:build` and check the generated reference.
 
+## Decisions
+
+D1 to D19 are cited above; their entries were removed with the rest of this section in
+e9cea2b0 and are in git history before it.
+
+### D20. Measure the gate and the stuck timer apart (2026-12-11)
+
+`pilot-base` to `pilot6-base` ran only SWMA alone against SWMA with both triggers (gate +
+stuck), so neither trigger's own effect was known. On A, B and D SWMA alone made no wrong
+up-switch (fixed scorer), so the gate's purpose, blocking an up that a burst fooled SWMA into,
+was never tested. The harness rules now take `-gate` and `-stuck` beside `-probe`
+(`controller.ts`, `play.ts`, `experiment.sh`; checked in `swma.check.ts`); with the gate off an
+up SWMA wants switches at once. Four arms (`swma`, `swma-gate`, `swma-stuck`, `swma-probe`), 5
+sessions a cell, BBR, part 1's ladder, as `pilot6-base`. Stuck question: traces A, B, D
+(`trig-base`). Gate question: the conditions the part 2 plan lists for wrong ups, all of which the
+harness already had: 1 % loss (`trig-loss`, `--losses 1`), one TCP Cubic flow (`trig-cross`,
+`--cross tcp`) and trace B's drops (in `trig-base`). hp kept out of deep sleep for the runs
+(`cpupower idle-set -D 10`, re-enabled after); GPE 0x69 on the relay host still disabled.
+Scored with `scripts/probing/analysis/trigger_arms.py`.
+
 ## Findings
 
 ### Part 1 checks
@@ -279,6 +304,65 @@ stalled s; mean Mbps.
   fails. A probe that finds no room fills the bottleneck queue (300 ms here) until it ends; the
   relay's low priority can't prevent it, as the queue is on the link. `live-smoke` on D showed
   only +50–75 ms (2 sessions, before the backoff fix). Accepted and stated (D14).
+
+### SWMA's probe triggers apart (`trig-base`, `trig-loss`, `trig-cross`, 2026-12-11)
+
+180 sessions, none failed, 6.1 h. 5 sessions a cell, so differences of a few seconds are noise.
+Full tables: `trigger_arms.py report` over the three runs. Seconds below fit / MOS / stalled s
+(with a competing flow a rung fits within half the link):
+
+| Condition | Trace | SWMA             | + gate           | + stuck          | + both           |
+| --------- | ----- | ---------------- | ---------------- | ---------------- | ---------------- |
+| base      | A     | 42.3, 2.02, 17.6 | 73.4, 2.59, 3.9  | 41.7, 2.26, 19.6 | 45.7, 2.35, 21.5 |
+| base      | B     | 87.3, 2.86, 2.5  | 82.5, 3.35, 0.5  | 59.2, 2.64, 17.0 | 63.2, 2.55, 20.5 |
+| base      | D     | 93.9, 3.51, 0.8  | 93.7, 3.50, 0.0  | 44.8, 3.47, 2.1  | 39.6, 3.66, 1.0  |
+| loss 1 %  | A     | 47.1, 2.03, 17.7 | 71.1, 2.51, 4.7  | 37.9, 2.15, 17.3 | 44.9, 2.33, 17.6 |
+| loss 1 %  | B     | 84.3, 2.86, 2.3  | 83.3, 3.16, 0.9  | 62.3, 2.64, 23.1 | 70.3, 2.55, 16.9 |
+| loss 1 %  | D     | 93.6, 3.33, 0.8  | 94.0, 3.50, 0.2  | 56.8, 3.29, 2.0  | 52.5, 3.31, 1.7  |
+| TCP flow  | A     | 5.9, 1.94, 23.8  | 20.0, 1.79, 14.7 | 13.3, 1.95, 21.3 | 19.6, 1.84, 13.7 |
+| TCP flow  | B     | 24.0, 1.83, 20.0 | 62.7, 2.01, 8.3  | 15.5, 1.93, 14.6 | 55.8, 2.08, 8.6  |
+| TCP flow  | D     | 31.3, 2.01, 8.7  | 86.9, 2.09, 4.7  | 20.0, 2.09, 9.9  | 84.2, 1.94, 7.3  |
+
+The stuck question (episodes of at least 10 s below fit, base):
+
+- The stuck timer is what gets SWMA unstuck. On D every SWMA-alone episode lasted the session
+  (5 of 5 still stuck, 94 s); with the stuck timer 10 of 11 ended in a probe-led up, mean 20 s.
+  On B 11 of 11 ended in a probe-led up (27 s against 44 s alone, where 5 of 10 ran to the end).
+  On A the episodes end when the link falls (5 of 6 alone) and the timer ends 3 of 9 itself.
+- Probe-led ups were never wrong with the stuck timer alone (0 of 28 base, 0 of 26 with loss);
+  with both triggers, 2 of 14 on A and 1 of 13 with loss on A were wrong.
+- Stalls in the 10 s after a probe-led up: 0 to 4.3 s in all per cell for the stuck timer alone,
+  7 to 17 s with both triggers on A and B. The stuck arms stall more over the session on B
+  (2.5 → 17 s): the player is higher when B drops from 7 to 2 Mbps at 75 s, as in `pilot6-base`.
+- SWMA never ended an episode itself on A, B or D (base): its own ups land while it is still
+  below fit, or not at all.
+
+The gate question:
+
+- SWMA alone made no wrong up on any trace at baseline or with 1 % loss (0 of 95 ups in the
+  SWMA-alone and stuck arms). Trace B's drops and 1 % loss don't fool it. Only the competing flow did: 2 of 4
+  ups on A and 1 of 8 on D (stuck arm) were wrong. With the gate none got through.
+- The gate's cost there: with the TCP flow it vetoed nearly every up SWMA wanted that fit the
+  half-link share (B 13 of 15, D 5 of 5, A 4 of 7), so time below fit rose (B 24 → 63 s, D 31 →
+  87 s). The probe sees the competitor's window, not the fair share, as the plan predicted.
+- At baseline and with loss the gate vetoed no right up (1 of 79 wants, B with loss and both
+  triggers); it delayed each by 3.6 to 5.3 s (two passes in a row). 1 % loss didn't fail probes.
+- The gate's clearest effect is stalls, not wrong ups: base A 17.6 → 3.9 s, B 2.5 → 0.5 s; TCP
+  flow A 23.8 → 14.7, B 20.0 → 8.3, D 8.7 → 4.7; MOS +0.57 on A and +0.49 on B. Its ups were right
+  when they landed, so the fit-based wrong-up count misses this: SWMA alone climbs to rungs the
+  link carries just before it falls (A at 60 s, B at 75 s), and the gate's ~5 s delay and fewer
+  ups (A: 5 against 10) keep it lower when the drop comes. On A it also stays below fit longer
+  (42 → 73 s).
+- Both triggers together interfere: the stuck timer takes the probe slot between a gate pass
+  and its confirming probe, and `#passed` holds one target, so on base A the both-arm had no
+  gate want at all and on D 3 of 5 gate wants ended without a verdict. The both-arm's stalls
+  follow the stuck arm's, not the gate's.
+
+Live delay p95 while a probe runs against the 5 s around it (mean of session p95s): on D 364–777
+ms against 202–244 ms for the stuck and both arms (as `pilot6-base`, D14); gate probes cost
+nothing visible (120–166 against 142–215 ms; a gate probe runs only when SWMA's estimate already
+says there is room). On A and B the stall backlogs (several seconds) set both numbers, so the
+comparison says nothing there; with the TCP flow the competitor's queue does.
 
 ### The first A2 pass (`a2-pass1`, stopped)
 
@@ -628,3 +712,6 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   audience (0.09 % at 1,645 fully in step). Per ABR, 0.12–0.19 probes/h (Fugu) to 2.9–3.3 (BOLA). With a 5 s wait: 6,887
   caught, 3.0–3.9 probes/h. The user's rationale, in the deck and model doc 9.2: probing is for
   any ABR; a good ABR needs less, but still some.
+- 2026-12-11: SWMA's triggers apart (D20): `-gate` and `-stuck` modes; `trig-base`, `trig-loss`,
+  `trig-cross` (180 sessions, 6.1 h). The stuck timer gets SWMA unstuck; the gate cuts stalls and
+  blocks the competing flow's wrong ups but vetoes ups at the fair share. `trigger_arms.py`.
