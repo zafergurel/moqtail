@@ -48,8 +48,9 @@
 #   --methods <list>    How the client goes up the ladder: none and/or paced for the
 #                       test client; fetch and/or track for the browser player's
 #                       abr({ probe }); swma, throughput or lolp for the browser
-#                       player's SWMA or dash.js rule, each also with -probe for track
-#                       probes (default none,paced)
+#                       player's SWMA or dash.js rule, each also with -probe for both
+#                       probe triggers, -gate for the gate only or -stuck for the stuck
+#                       timer only (default none,paced)
 #   --video <file>      With a browser player method: the video file on the relay host
 #                       that the publisher loops
 #   --trace-reference <bps>  Scales each trace so its reference capacity (2 Mbps for
@@ -155,15 +156,16 @@ done
 log() { echo "[$(date '+%H:%M:%S')] $*"; }
 die() { log "ERROR: $*"; exit 1; }
 
-# The browser player's harness ABR rules (player/swma.ts, player/dashjs.ts), without or with probes
-RULES="swma|swma-probe|throughput|throughput-probe|lolp|lolp-probe"
+# The browser player's harness ABR rules (player/swma.ts, player/dashjs.ts): alone, or with both
+# probe triggers (-probe), the gate only (-gate) or the stuck timer only (-stuck)
+RULES="(swma|throughput|lolp)(-probe|-gate|-stuck)?"
 if [ -n "$TRACES" ]; then
   # One cell per method: the method takes the place of the probe, the trace that
   # of the rate.
   PROBES="$METHODS"; RATES="$TRACES"
   [[ "$TRACES" =~ ^[ABCD](,[ABCD])*$ ]] || die "--traces are A, B, C or D"
   [[ "$METHODS" =~ ^(none|paced|fetch|track|$RULES)(,(none|paced|fetch|track|$RULES))*$ ]] \
-    || die "--methods are none, paced, fetch, track, or a rule: swma, throughput, lolp, each also with -probe"
+    || die "--methods are none, paced, fetch, track, or a rule: swma, throughput, lolp, each also with -probe, -gate or -stuck"
 fi
 # The browser player's methods need the video publisher, the test client's the synthetic ones.
 PLAYER=false
@@ -586,7 +588,7 @@ native_trace_steps() {
 # The play page's query for a browser player method.
 player_query() {
   case "$1" in
-    swma|swma-probe|throughput|throughput-probe|lolp|lolp-probe) echo "abr=$1" ;;
+    swma*|throughput*|lolp*) echo "abr=$1" ;;
     *) echo "probe=$1" ;;
   esac
 }

@@ -1,6 +1,6 @@
 // Self-check of swma.ts's pure rules: npx tsx scripts/probing/player/swma.check.ts
 import assert from 'node:assert/strict'
-import { arrivalRate, delayTrend, probeRate, probeVerdict } from './controller'
+import { arrivalRate, delayTrend, parseRuleName, probeRate, probeVerdict, triggersOf } from './controller'
 import { highestWithin, SlidingAverage } from './swma'
 
 const average = new SlidingAverage(2)
@@ -37,4 +37,18 @@ const noisy = probe.map((a, i) => ({ ...a, at: a.at + (i % 2 === 0 ? 0.08 : -0.0
 assert.equal(probeVerdict(noisy, 1.2e6), 'unsure')
 // Cut short: 4 of 11 objects
 assert.equal(probeVerdict(probe.slice(0, 4), 1.2e6), 'fail')
+
+// Each harness name selects its triggers: SWMA alone, gate only, stuck only, both
+const modes = {
+  swma: [false, false],
+  'swma-gate': [true, false],
+  'swma-stuck': [false, true],
+  'swma-probe': [true, true],
+}
+for (const [name, [gate, stuck]] of Object.entries(modes)) {
+  const { rule, mode } = parseRuleName(name)
+  assert.equal(rule, 'swma')
+  assert.deepEqual(triggersOf(mode), { gate, stuck }, name)
+}
+assert.deepEqual(parseRuleName('lolp-stuck'), { rule: 'lolp', mode: 'stuck' })
 console.log('swma ok')

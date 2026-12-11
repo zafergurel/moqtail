@@ -22,7 +22,7 @@
  * read: its bytes after the first read over the time they took. Samples go through a sliding window
  * of 2 with a 2-sigma outlier filter. Each estimate is one event for the up and down rules.
  *
- * The ladder, the start at the lowest rung and the probes of `mode: 'probe'` are `controller.ts`'s.
+ * The ladder, the start at the lowest rung and the probe triggers of `mode` are `controller.ts`'s.
  */
 
 import type { DataObjectEvent } from 'moqtail'

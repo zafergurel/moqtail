@@ -16,12 +16,12 @@
 
 /**
  * What every harness ABR rule (SWMA, dash.js's throughput rule, LoL+) shares: the video ladder,
- * the switch to the lowest rung at the start, switching, and the track probes of `mode: 'probe'`.
+ * the switch to the lowest rung at the start, switching, and the track probes.
  *
- * A rule only reads the media and asks for ups and downs. In probe mode two triggers add track
- * probes: a gate (an up the rule wants waits for a passing probe for its target) and a stuck timer
- * (no up for `STUCK_AFTER` s: probe the next rung). An up on probe evidence needs two passes in a
- * row.
+ * A rule only reads the media and asks for ups and downs. Two triggers add track probes: a gate
+ * (an up the rule wants waits for a passing probe for its target) and a stuck timer (no up for
+ * `STUCK_AFTER` s: probe the next rung). `mode` turns on the gate (`gate`), the stuck timer
+ * (`stuck`), both (`probe`) or neither (`none`). An up on probe evidence needs two passes in a row.
  */
 
 import { FullTrackName, GroupOrder, type DataObjectEvent } from 'moqtail'
@@ -36,7 +36,7 @@ import {
   type Rendition,
 } from 'moqtail/player'
 
-export type ProbeMode = 'none' | 'probe'
+export type ProbeMode = 'none' | 'gate' | 'stuck' | 'probe'
 
 /** What the controller did on a tick, for the harness log. */
 export interface Decision {
@@ -201,9 +201,9 @@ export abstract class LadderController implements AbrController {
     this.#player = undefined
   }
 
-  /** An up the rule wants: straight away, or behind a probe in probe mode. */
+  /** An up the rule wants: straight away, or behind a probe when the gate is on. */
   protected up(ladder: Ladder, target: number, cause: Decision['cause'], at: number): void {
-    if (this.#mode === 'none') {
+    if (!triggersOf(this.#mode).gate) {
       this.#switch(ladder, target, 'Up', cause, at)
       return
     }
@@ -241,7 +241,7 @@ export abstract class LadderController implements AbrController {
     if (!this.#started) this.#startLowest(ladder)
     this.#settleProbe(ladder, at)
 
-    if (this.#mode === 'probe' && !this.#probe && this.#stuck(ladder, at)) {
+    if (triggersOf(this.#mode).stuck && !this.#probe && this.#stuck(ladder, at)) {
       const next = ladder.renditions[ladder.renditions.indexOf(ladder.playing) + 1]!
       this.#startProbe(ladder.playing.bitrate, next.bitrate, 'stuck', at)
     }
@@ -420,6 +420,17 @@ export abstract class LadderController implements AbrController {
       if (this.#requested === bitrate) this.#requested = undefined
     })
   }
+}
+
+/** Which probe triggers `mode` turns on. */
+export function triggersOf(mode: ProbeMode): { gate: boolean; stuck: boolean } {
+  return { gate: mode === 'gate' || mode === 'probe', stuck: mode === 'stuck' || mode === 'probe' }
+}
+
+/** A harness `abr` name: a rule, then `-probe` (both triggers), `-gate`, `-stuck` or nothing. */
+export function parseRuleName(name: string): { rule: string; mode: ProbeMode } {
+  const match = /^(.*?)-(probe|gate|stuck)$/.exec(name)
+  return match ? { rule: match[1]!, mode: match[2] as ProbeMode } : { rule: name, mode: 'none' }
 }
 
 /** A track probe's rate for `next` on top of `current`, both in bits per second, as part 1. */
