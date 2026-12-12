@@ -28,7 +28,9 @@ it through), the link falling to the rung, or the session ending (still stuck).
 Gate: SWMA wanting an up shows only in the gate arms, as gate probes. A want is the gate probes
 for one target with no switch between them; it ends in an up, a veto (any probe of it failed) or
 no verdict (refused, unsure, or the rule stopped wanting). It is right when its target fit as its
-first probe started. Without the gate, SWMA's ups are its wants.
+first probe started. Without the gate, SWMA's ups are its wants. With both triggers a stuck probe
+can be the second pass for the same target as a gate pass; that up is the gate's (SWMA's), not a
+probe-led one.
 
 Live delay: p95 while a probe runs (the half-second decisions that say `probing`) against the
 AROUND_S seconds before and after those, per session, then the mean over sessions.
@@ -102,8 +104,15 @@ class Session:
             if bitrate <= self.rung_values[i - 1]:
                 continue
             asked = [d for d in self.decisions if d["action"] == "Up" and d["switched_to"] == bitrate and d["at_us"] <= at]
-            out.append((at, bitrate, asked[-1]["cause"] if asked else None))
+            cause = asked[-1]["cause"] if asked else None
+            if asked and asked[-1]["at_us"] in self.gate_completed():
+                cause = "gate"
+            out.append((at, bitrate, cause))
         return out
+
+    def gate_completed(self):
+        """When each Up that finished a gate want was asked for."""
+        return {at for _, _, outcome, _, at in self._wants() if outcome == "up"}
 
     def stalled_between(self, t, u):
         return sum(max(0, min(b, u) - max(a, t)) for a, b in self.stalls) / 1e6
@@ -134,6 +143,9 @@ class Session:
 
     def gate_wants(self):
         """(start, target, outcome, delay s) of each up SWMA wanted through the gate."""
+        return [w[:4] for w in self._wants()]
+
+    def _wants(self):
         wants = []
         current = None
         last_cause = None
@@ -145,7 +157,7 @@ class Session:
             if outcome is None:
                 outcome = "vetoed" if "veto" in current["results"] else "no verdict"
             delay = (at - current["start"]) / 1e6 if at is not None else None
-            wants.append((current["start"], current["target"], outcome, delay))
+            wants.append((current["start"], current["target"], outcome, delay, at))
             current = None
 
         for d in self.decisions:
@@ -160,7 +172,10 @@ class Session:
             elif d["action"] == "Stay" and d.get("cause") in ("veto", "confirm", "unsure", "refused"):
                 if current is not None and last_cause == "gate":
                     current["results"].append(d["cause"])
-            elif d["action"] == "Up" and d["cause"] == "gate" and current is not None:
+            elif d["action"] == "Up" and current is not None and (
+                d["cause"] == "gate"
+                or (d["cause"] == "stuck" and d["switched_to"] == current["target"] and "confirm" in current["results"])
+            ):
                 close("up", d["at_us"])
             elif d["action"] in ("Up", "Down"):
                 close()
@@ -302,6 +317,16 @@ def self_test():
     assert s.stuck_episodes() == [(0, 30_000_000, "SWMA up")]
     assert s.gate_wants() == [(0, 1_000_000, "vetoed", None), (20_000_000, 2_000_000, "up", 9.0)]
     assert s.stalled_between(12_000_000, 22_000_000) == 1.0
+    # A gate pass for 1 Mbps, its confirming probe refused, a stuck pass finishing the pair: the gate's up
+    s.decisions = [
+        {"at_us": 0, "action": "Probe", "cause": "gate", "playing": 500_000, "probe_rate_bps": 611_112},
+        {"at_us": 1_500_000, "action": "Stay", "cause": "confirm"},
+        {"at_us": 2_500_000, "action": "Probe", "cause": "stuck", "playing": 500_000, "probe_rate_bps": 611_112},
+        {"at_us": 4_500_000, "action": "Up", "cause": "stuck", "switched_to": 1_000_000},
+    ]
+    s.rung_times, s.rung_values = [0, 5_000_000], [500_000, 1_000_000]
+    assert s.gate_wants() == [(0, 1_000_000, "up", 4.5)]
+    assert s.ups() == [(5_000_000, 1_000_000, "gate")]
     s.link_times, s.link_values = [0, 25_000_000], [4_000_000, 1_100_000]
     assert s.stuck_episodes() == [(0, 25_000_000, "link fell")]
 

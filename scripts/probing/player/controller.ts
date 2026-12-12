@@ -19,8 +19,8 @@
  * the switch to the lowest rung at the start, switching, and the track probes.
  *
  * A rule only reads the media and asks for ups and downs. Two triggers add track probes: a gate
- * (an up the rule wants waits for a passing probe for its target) and a stuck timer (no up for
- * `STUCK_AFTER` s: probe the next rung). `mode` turns on the gate (`gate`), the stuck timer
+ * (an up the rule wants waits for a passing probe for its target) and a stuck timer (the rule could
+ * have gone up for `STUCK_AFTER` s and didn't: probe the next rung). `mode` turns on the gate (`gate`), the stuck timer
  * (`stuck`), both (`probe`) or neither (`none`). An up on probe evidence needs two passes in a row.
  */
 
@@ -146,6 +146,14 @@ export abstract class LadderController implements AbrController {
   /** Listens to what else the rule needs; returns how to stop. */
   protected listen(_player: MOQtailPlayer): () => void {
     return () => {}
+  }
+
+  /**
+   * When the rule may next go up on its own, in seconds of `now()`: the end of its cool-off. The
+   * stuck timer counts from then, so probes only add the ups the rule can't see.
+   */
+  protected get readyAt(): number {
+    return -Infinity
   }
 
   /** When the last up or down happened, in seconds of `now()`. */
@@ -276,12 +284,12 @@ export abstract class LadderController implements AbrController {
     })
   }
 
-  /** Below the top, no up, down or stall for `STUCK_AFTER` s, and the backoff over. */
+  /** Below the top, `STUCK_AFTER` s with no up, down or stall since the rule was ready, and the backoff over. */
   #stuck(ladder: Ladder, at: number): boolean {
     const top = ladder.renditions[ladder.renditions.length - 1]!
     // From attach, not the first estimate: with keyframes that arrive in one read there is none
     const calmSince = Math.max(this.#upAt, this.#downAt, this.#stallAt, this.#attachedAt)
-    return ladder.playing !== top && at - calmSince >= STUCK_AFTER && this.#probeAllowed(at)
+    return ladder.playing !== top && stuckDue(at, calmSince, this.readyAt) && this.#probeAllowed(at)
   }
 
   #probeAllowed(at: number): boolean {
@@ -420,6 +428,11 @@ export abstract class LadderController implements AbrController {
       if (this.#requested === bitrate) this.#requested = undefined
     })
   }
+}
+
+/** Whether the stuck timer is due: `STUCK_AFTER` s since the later of the last calm start and the rule being ready. */
+export function stuckDue(at: number, calmSince: number, readyAt: number): boolean {
+  return at - Math.max(calmSince, readyAt) >= STUCK_AFTER
 }
 
 /** Which probe triggers `mode` turns on. */

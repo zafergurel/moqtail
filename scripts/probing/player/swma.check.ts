@@ -1,6 +1,6 @@
 // Self-check of swma.ts's pure rules: npx tsx scripts/probing/player/swma.check.ts
 import assert from 'node:assert/strict'
-import { arrivalRate, delayTrend, parseRuleName, probeRate, probeVerdict, triggersOf } from './controller'
+import { arrivalRate, delayTrend, parseRuleName, probeRate, probeVerdict, stuckDue, triggersOf } from './controller'
 import { highestWithin, SlidingAverage } from './swma'
 
 const average = new SlidingAverage(2)
@@ -51,4 +51,10 @@ for (const [name, [gate, stuck]] of Object.entries(modes)) {
   assert.deepEqual(triggersOf(mode), { gate, stuck }, name)
 }
 assert.deepEqual(parseRuleName('lolp-stuck'), { rule: 'lolp', mode: 'stuck' })
+
+// The stuck timer counts from the end of the rule's cool-off: an up at 0, SWMA ready at 15
+assert.equal(stuckDue(24.5, 0, 15), false)
+assert.equal(stuckDue(25, 0, 15), true)
+// A rule without a cool-off: 10 s after the last up
+assert.equal(stuckDue(10, 0, -Infinity), true)
 console.log('swma ok')
