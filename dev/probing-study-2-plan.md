@@ -345,25 +345,27 @@ show it, and the relay's priority can't keep live media ahead of a queue on the 
 probes gave false fits in part 1. B reports live delay while probing beside session delay and
 states the cost; the backoff bounds how often it is paid (`dev/probing-study-notes.md`, D14).
 
-**The two pilot triggers apart** (`trig-base`, `trig-loss`, `trig-cross`; D20 in
+**The two pilot triggers apart** (`trig-*`, `trig2-*`; D20 in
 `dev/probing-study-notes.md`). `pilot-base` to `pilot6-base` ran only SWMA alone against S + G,
 and SWMA alone made no wrong up-switch on A, B and D, so the gate's value was never tested. Four
 arms (SWMA, + G, + S, + S + G), 5 sessions a cell, at baseline, 1 % loss and one TCP Cubic flow:
 
-- **S** is what gets SWMA unstuck: time below fit −52 % on D and −32 % on B, nearly every stuck
-  episode on B and D ended by a probe-led up, none of them wrong with S alone.
+- **S** gets SWMA unstuck where SWMA can't go up itself. Its 10 s count from the end of SWMA's
+  15 s cool-off (the first runs counted from the switch, so S fired inside the cool-off and probed
+  ups SWMA would have made, at a stall cost). So timed: time below fit −40 % on D (5 of 5 stuck
+  episodes ended by a probe-led up), B left to SWMA, no stalls after its ups, 1 wrong up in 47.
 - **G** caught the only wrong ups SWMA made, all with the competing flow (2 of 4 on A, 1 of 8 on
   D); loss and trace B's drops didn't fool SWMA. With the flow, G also vetoed nearly every up at
   the fair share (B 13 of 15), so time below fit rose (B 24 → 63 s). Elsewhere it delayed right
   ups by about 5 s and vetoed 1 of 79, and cut stalls (A 17.6 → 3.9 s, B 2.5 → 0.5 s; MOS +0.5 on
   A and B), keeping SWMA lower when the link falls.
-- **S + G** interfere: S takes the probe slot between G's pass and its confirming probe, so with
-  both on, G rarely completes and stalls follow S's.
+- **S + G**: G completes, and MOS matches G alone on B and D with less time below fit on D
+  (64 against 94 s). On A it stalls more than G alone (11.6 against 3.9 s), not yet explained.
 
 So B3's "no G" and "no S" arms are answered for SWMA at baseline and the two conditions; B3 still
-needs them for Throughput and LoL+. The wrong-up count by fit at landing misses G's main effect,
-and the both-arm's interference needs fixing (one probe slot shared fairly, or G's confirming
-probe ahead of S) before B2's full mode.
+needs them for Throughput and LoL+. The wrong-up count by fit at landing misses G's main effect.
+S's timing (from the end of the rule's cool-off) applies to B2's full mode; the both-arm's
+stalls on A need explaining first.
 
 ### Stages
 
