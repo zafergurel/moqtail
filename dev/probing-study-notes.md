@@ -373,8 +373,10 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
       ups, MOS, probe bytes, live delay p95 while probing against not. Compare with
       `pilot5-base` and `pilot4-base`.
 - [ ] Open decision: B's run budget.
-- [ ] Why SWMA with both triggers stalls more on A than with the gate alone (11.6 against 3.9 s,
-      `trig2-base`; findings, "The stuck timer after the cool-off"). Not after probe-led ups.
+- [x] Why SWMA with both triggers stalls more on A than with the gate alone: SWMA can't come
+      down from 2000k when A falls to 1.2 Mbps (findings, "The stuck timer after the cool-off").
+- [ ] Decide whether SWMA keeps the demo's down rule, which has no target when the lowest rung
+      doesn't fit the estimate, or falls to the lowest rung.
 
 ### Part 2 work
 
@@ -691,8 +693,22 @@ timer → timer after the cool-off:
 - Both triggers against the gate alone: MOS the same on B and D (base 3.40 against 3.35, 3.48
   against 3.50), less time below fit on D (64 against 94 s) and base B (71 against 83 s). On A the
   both-arm stalls more (11.6 against 3.9 s base, 9.8 against 4.7 loss; MOS 2.39 against 2.59),
-  and 4 of its 7 base gate wants ended without a verdict. Those stalls are not after probe-led
-  ups (0.2 s), so where they come from is open.
+  and 4 of its 7 base gate wants ended without a verdict.
+- The stalls on A come from one moment: where the player is when A falls from 5 to 1.2 Mbps at
+  60 s. Every A session there at 2000k stalled 14–28 s; every one at 1000k stalled under 3 s. With
+  the gate alone 1 of 5 sessions was at 2000k (base and loss); with both triggers 3 of 5 (base)
+  and 2 of 5 (loss). In those, the stuck timer's up to 1000k at 36 s (right: A is at 2 Mbps)
+  moved SWMA's cool-off so its next want, to 2000k, passed the gate at 57.6–58.5 s, also right
+  (5 Mbps), 2 s before the drop. With the gate alone SWMA reached 1000k at 45 s and its cool-off
+  ran past 60 s. Which sessions got the early up follows their start time: those whose player
+  connected at 15 s, not 26 s.
+- SWMA then can't come down. Its cool-off blocks any down until 15 s after the up (about 73 s).
+  After that the estimate during the stall is 30–190 kbps, below the lowest rung times `DOWN`
+  (750 kbps), so `highestWithin` finds no target and SWMA holds 2000k; its congestion rule needs
+  5 skipped groups in 5 s, which didn't happen. It goes down at 80–86 s, once an estimate climbs
+  above 750 kbps, or never (2 sessions). This is the demo's rule as ported (`swma.check.ts`
+  asserts no target). The probes made no wrong up; they changed when SWMA's right up landed
+  against A's drop.
 - With the TCP flow the stuck timer barely fires (0–1 probes a session alone); the both-arm
   matches the gate alone.
 - Live delay p95 on D while probing against around: 475 / 178 ms (stuck, base), 275 / 171 ms
@@ -1054,4 +1070,5 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   probing complements the ABR); scorer credits the gate for pairs a stuck probe finished. Reran
   the stuck and both arms (`trig2-*`, 90 sessions): the timer still unsticks D, leaves B to SWMA,
   and its stall cost is gone; with both on the gate completes and MOS matches the gate alone on B
-  and D. Open: the both-arm's stalls on A. Restored D1–D16 from history and wrote D17–D19.
+  and D. The both-arm's stalls on A: SWMA at 2000k when A falls, and its down rule finds no
+  rung below the estimate (2026-12-13). Restored D1–D16 from history and wrote D17–D19.

@@ -360,12 +360,14 @@ arms (SWMA, + G, + S, + S + G), 5 sessions a cell, at baseline, 1 % loss and one
   ups by about 5 s and vetoed 1 of 79, and cut stalls (A 17.6 → 3.9 s, B 2.5 → 0.5 s; MOS +0.5 on
   A and B), keeping SWMA lower when the link falls.
 - **S + G**: G completes, and MOS matches G alone on B and D with less time below fit on D
-  (64 against 94 s). On A it stalls more than G alone (11.6 against 3.9 s), not yet explained.
+  (64 against 94 s). On A it stalls more than G alone (11.6 against 3.9 s): S's early up shifts SWMA's
+  cool-off so a right up to 2000k lands 2 s before A falls to 1.2 Mbps, and SWMA's down rule
+  then finds no rung below the estimate and holds 2000k for 20 s or more.
 
 So B3's "no G" and "no S" arms are answered for SWMA at baseline and the two conditions; B3 still
 needs them for Throughput and LoL+. The wrong-up count by fit at landing misses G's main effect.
-S's timing (from the end of the rule's cool-off) applies to B2's full mode; the both-arm's
-stalls on A need explaining first.
+S's timing (from the end of the rule's cool-off) applies to B2's full mode. SWMA's down rule, the
+demo's, holds the top rung when nothing fits the estimate; that is SWMA's flaw, not the probes'.
 
 ### Stages
 
