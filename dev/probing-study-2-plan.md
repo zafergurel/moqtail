@@ -370,7 +370,8 @@ So B3's "no G" and "no S" arms are answered for SWMA at baseline and the two con
 needs them for Throughput and LoL+. The wrong-up count by fit at landing misses G's main effect.
 S's timing (from the end of the rule's cool-off) applies to B2's full mode. SWMA's down rule, the
 demo's, held the top rung when nothing fit the estimate, SWMA's flaw, not the probes'; fixed by
-D21, so the SWMA arms need a rerun.
+D21. Rerun with it (`trig3-*`), both triggers beat G alone on MOS on A and B, a little lower on D. The
+stalls left on A are SWMA's cool-off, which holds downs as well as ups for 15 s after a switch.
 
 ### Stages
 
