@@ -238,6 +238,19 @@ waits out the retry interval (D4). The effective gap is the relay's 1 s. A 1 s w
 only save an occasional refused request (one round trip) and would hard-code the relay's setting
 in the client. Not measured: how often SWMA's second probe is refused.
 
+### D21. SWMA's down falls to the lowest rung when no lower rung fits (2026-12-13)
+
+The demo's down rule goes to the highest rung within the estimate over 1.5 (`DOWN`); when none
+fits it does nothing, so SWMA keeps playing its rung. On trace A, sessions at 2000k when the link
+fell to 1.2 Mbps stalled 14–28 s: the estimate during the stall was 30–190 kbps, under the lowest
+rung times 1.5 (750 kbps), so SWMA had no target until an estimate climbed back above 750 kbps
+(80–86 s), or never. The congestion rule (5 skipped groups in 5 s) didn't fire: the groups came
+late, not skipped. The user's call: change it, and state it in the slides and paper as a fix to
+the demo's method, the way the method should be. A down that sees the link below the lowest rung's
+margin has one sensible target, the lowest rung. `downTarget` in `swma.ts`, checked in
+`swma.check.ts`. Up, the cool-off and the congestion rule are unchanged. Every SWMA result up to
+`trig2-*` used the demo's rule.
+
 ### D20. Measure the gate and the stuck timer apart (2026-12-11)
 
 `pilot-base` to `pilot6-base` ran only SWMA alone against SWMA with both triggers (gate +
@@ -375,8 +388,9 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
 - [ ] Open decision: B's run budget.
 - [x] Why SWMA with both triggers stalls more on A than with the gate alone: SWMA can't come
       down from 2000k when A falls to 1.2 Mbps (findings, "The stuck timer after the cool-off").
-- [ ] Decide whether SWMA keeps the demo's down rule, which has no target when the lowest rung
-      doesn't fit the estimate, or falls to the lowest rung.
+- [x] SWMA's down rule falls to the lowest rung when no lower rung fits (D21).
+- [ ] Rerun every SWMA arm with D21's down rule before comparing SWMA results again; runs up to
+      `trig2-*` used the demo's rule.
 
 ### Part 2 work
 
@@ -486,6 +500,11 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
 - [ ] Tag the paper and the draft at the part 1 state. Only when asked.
 
 ### Paper and draft
+
+- [ ] Slides and paper state D21: SWMA as tested is the demo's rule with one fix, its down falls
+      to the lowest rung when no lower rung fits within the estimate over 1.5; and that this is how
+      the method should be, since without it a link that falls below the lowest rung times 1.5
+      holds the player on its rung, stalling (trace A, `trig2-*`: 14–28 s a session).
 
 - [ ] Split track's smoothness from its caution: how much of the stall and switch gap over FETCH
       comes from climbing less (38 against 122 up-switches), from the phase 4 logs.
@@ -706,8 +725,7 @@ timer → timer after the cool-off:
   After that the estimate during the stall is 30–190 kbps, below the lowest rung times `DOWN`
   (750 kbps), so `highestWithin` finds no target and SWMA holds 2000k; its congestion rule needs
   5 skipped groups in 5 s, which didn't happen. It goes down at 80–86 s, once an estimate climbs
-  above 750 kbps, or never (2 sessions). This is the demo's rule as ported (`swma.check.ts`
-  asserts no target). The probes made no wrong up; they changed when SWMA's right up landed
+  above 750 kbps, or never (2 sessions). This was the demo's rule as ported; changed by D21. The probes made no wrong up; they changed when SWMA's right up landed
   against A's drop.
 - With the TCP flow the stuck timer barely fires (0–1 probes a session alone); the both-arm
   matches the gate alone.
@@ -1071,4 +1089,6 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   the stuck and both arms (`trig2-*`, 90 sessions): the timer still unsticks D, leaves B to SWMA,
   and its stall cost is gone; with both on the gate completes and MOS matches the gate alone on B
   and D. The both-arm's stalls on A: SWMA at 2000k when A falls, and its down rule finds no
-  rung below the estimate (2026-12-13). Restored D1–D16 from history and wrote D17–D19.
+  rung below the estimate (2026-12-13).
+- 2026-12-13: SWMA's down falls to the lowest rung when no lower rung fits (D21, the user's call);
+  to be stated in the slides and paper as a fix to the demo's method. SWMA arms need a rerun. Restored D1–D16 from history and wrote D17–D19.

@@ -61,7 +61,9 @@ library's API.
 - Up: the estimate exceeds 2.3 times the current bitrate on 3 events within 5 s. It goes to the
   highest rendition whose bitrate times 2.3 is within the estimate.
 - Down: the estimate is under 1.5 times the current bitrate on 3 events within 5 s. It goes to
-  the highest rendition whose bitrate times 1.5 is within the estimate.
+  the highest rendition whose bitrate times 1.5 is within the estimate. When none is, the demo stays
+  where it is; the port goes to the lowest rendition (D21), the way the method should be: a link
+  below the lowest rung's margin otherwise leaves the player stalling on its rung.
 - Congestion: 5 skipped groups within 5 s send it to the lowest rendition and reset the
   estimate. The port counts skips from every media request's `orderinggap`, not only the
   playing track's, and takes one sample per group (its keyframe).
@@ -367,7 +369,8 @@ arms (SWMA, + G, + S, + S + G), 5 sessions a cell, at baseline, 1 % loss and one
 So B3's "no G" and "no S" arms are answered for SWMA at baseline and the two conditions; B3 still
 needs them for Throughput and LoL+. The wrong-up count by fit at landing misses G's main effect.
 S's timing (from the end of the rule's cool-off) applies to B2's full mode. SWMA's down rule, the
-demo's, holds the top rung when nothing fits the estimate; that is SWMA's flaw, not the probes'.
+demo's, held the top rung when nothing fit the estimate, SWMA's flaw, not the probes'; fixed by
+D21, so the SWMA arms need a rerun.
 
 ### Stages
 

@@ -22,6 +22,10 @@
  * read: its bytes after the first read over the time they took. Samples go through a sliding window
  * of 2 with a 2-sigma outlier filter. Each estimate is one event for the up and down rules.
  *
+ * One change from the demo: when no lower rung fits within the estimate over `DOWN`, the demo
+ * holds the current rung; this port goes to the lowest. A link that falls below the lowest rung
+ * times `DOWN` otherwise leaves the player on its rung, stalling, until an estimate recovers.
+ *
  * The ladder, the start at the lowest rung and the probe triggers of `mode` are `controller.ts`'s.
  */
 
@@ -84,6 +88,14 @@ export function highestWithin(
   keep: (b: number) => boolean,
 ): number | undefined {
   return ladder.filter((b) => keep(b) && b * multiplier <= estimate).sort((a, b) => b - a)[0]
+}
+
+/** The down target: the highest lower rung within `estimate` over `DOWN`, else the lowest rung. */
+export function downTarget(ladder: readonly number[], estimate: number, current: number): number | undefined {
+  const lowest = Math.min(...ladder)
+  if (lowest >= current) return undefined
+
+  return highestWithin(ladder, estimate, DOWN, (b) => b < current) ?? lowest
 }
 
 export class SwmaController extends LadderController {
@@ -149,7 +161,7 @@ export class SwmaController extends LadderController {
     if (this.#estimate < current * DOWN) {
       if (this.#signal(at, 'low') < SIGNALS) return
 
-      const target = highestWithin(bitrates, this.#estimate, DOWN, (b) => b < current)
+      const target = downTarget(bitrates, this.#estimate, current)
       if (target !== undefined) this.down(ladder, target, 'swma', at)
     }
   }
