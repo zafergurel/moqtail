@@ -1,7 +1,7 @@
 // Self-check of swma.ts's pure rules: npx tsx scripts/probing/player/swma.check.ts
 import assert from 'node:assert/strict'
 import { arrivalRate, delayTrend, parseRuleName, probeRate, probeVerdict, stuckDue, triggersOf } from './controller'
-import { downTarget, highestWithin, SlidingAverage } from './swma'
+import { downTarget, highestWithin, mayGo, SlidingAverage } from './swma'
 
 const average = new SlidingAverage(2)
 assert.ok(Number.isNaN(average.next(4e6))) // one value: the demo's NaN
@@ -24,6 +24,10 @@ assert.equal(
 assert.equal(downTarget(ladder, 1e6, 2e6), 0.5e6) // a rung fits: the demo's down
 assert.equal(downTarget(ladder, 0.1e6, 2e6), 0.5e6) // none fits: the lowest, where the demo held 2e6
 assert.equal(downTarget(ladder, 0.1e6, 0.5e6), undefined) // already the lowest
+assert.equal(mayGo('down', 4, 0, -Infinity), false) // startup holds both
+assert.equal(mayGo('up', 20, 0, 10), false) // 10 s into the cool-off: no up
+assert.equal(mayGo('down', 20, 0, 10), true) // but a down
+assert.equal(mayGo('up', 25, 0, 10), true)
 
 assert.equal(probeRate(1e6, 2e6), 1222223)
 // A 1.2 Mbps probe: 15_000 bytes sent every 0.1 s

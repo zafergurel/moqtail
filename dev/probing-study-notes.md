@@ -239,6 +239,21 @@ waits out the retry interval (D4). The effective gap is the relay's 1 s. A 1 s w
 only save an occasional refused request (one round trip) and would hard-code the relay's setting
 in the client. Not measured: how often SWMA's second probe is refused.
 
+### D22. SWMA's cool-off holds only ups (2026-12-13)
+
+The demo's 15 s cool-off after a switch or a congestion event blocks every decision: ups, the
+down rule and the congestion rule. On A, with D21, every session that had gone up at about 57 s
+stalled 13–15 s between the link's fall at 60 s and the end of its cool-off (`trig3-*`): the
+estimate said the link had fallen, and SWMA couldn't act on it. The cool-off is there to stop
+flapping after a switch, while estimates still mix the old rung's groups with the new; that guards
+an up, the risky direction. A down is the safe one: if it was not needed it costs quality until
+the next up, and waiting on a link that fell costs stalls. The down rule's own guard, 3 low
+estimates within 5 s, stays. The user's call: change it, and state it in the slides and paper as a
+fix to the demo's method, the way the method should be. `mayGo` in `swma.ts`, checked in
+`swma.check.ts`. Signals recorded before a switch no longer count after it, so lows from before a
+down can't trigger a second at once (the cool-off used to keep them out). The stuck timer still
+counts from the end of the cool-off (D20), since it is about going up. Rerun as `trig4-*`.
+
 ### D21. SWMA's down falls to the lowest rung when no lower rung fits (2026-12-13)
 
 The demo's down rule goes to the highest rung within the estimate over 1.5 (`DOWN`); when none
@@ -392,12 +407,9 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
       down from 2000k when A falls to 1.2 Mbps (findings, "The stuck timer after the cool-off").
 - [x] SWMA's down rule falls to the lowest rung when no lower rung fits (D21).
 - [x] Rerun every SWMA arm with D21's down rule (`trig3-*`).
-- [ ] Decide whether SWMA's 15 s cool-off should hold downs as well as ups. On A it keeps SWMA on
-      a rung the link no longer carries for 13–15 s after a drop (`trig3-*`), the stalls that
-      remain after D21. The demo holds both.
-
-### Part 2 work
-
+- [x] SWMA's cool-off holds only ups (D22).
+- [ ] Rerun all four SWMA arms with D22 (`trig4-*`) and score them against `trig3-*`, switch
+      counts beside stalls.
 - [ ] The relay's scaling with cores, a model parameter (the user, 2026-12-05): one core cost
       0.088 % of a core per 1 Mbps viewer against 0.167 % on all 12 threads, so cores add
       capacity with diminishing returns. `--relay-cpu` takes a list of physical cores;
@@ -504,6 +516,11 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
 - [ ] Tag the paper and the draft at the part 1 state. Only when asked.
 
 ### Paper and draft
+
+- [ ] Slides and paper state D22: SWMA as tested lets a down, and the congestion rule, run during
+      its 15 s cool-off, which holds only ups; the demo holds both. This is how the method should
+      be: a down is the safe direction, and waiting on a link that fell means stalling (trace A,
+      `trig3-*`: 13–15 s a session inside the cool-off).
 
 - [ ] Slides and paper state D21: SWMA as tested is the demo's rule with one fix, its down falls
       to the lowest rung when no lower rung fits within the estimate over 1.5; and that this is how
@@ -1142,3 +1159,5 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   (`trig3-*`, 180 sessions, none failed): the down now lands when the cool-off ends (69–77 s on A)
   instead of 80–86 s or never; SWMA alone still stalls 13–15 s on A, inside the cool-off, which
   blocks downs too. Both triggers beat the gate alone on MOS on A and B, a little lower on D.
+  Then SWMA's cool-off holds only ups (D22, the user's call), also to be stated in the slides and
+  paper as a fix to the demo's method; all four arms rerun (`trig4-*`).

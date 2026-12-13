@@ -22,9 +22,11 @@
  * read: its bytes after the first read over the time they took. Samples go through a sliding window
  * of 2 with a 2-sigma outlier filter. Each estimate is one event for the up and down rules.
  *
- * One change from the demo: when no lower rung fits within the estimate over `DOWN`, the demo
+ * Two changes from the demo. When no lower rung fits within the estimate over `DOWN`, the demo
  * holds the current rung; this port goes to the lowest. A link that falls below the lowest rung
- * times `DOWN` otherwise leaves the player on its rung, stalling, until an estimate recovers.
+ * times `DOWN` otherwise leaves the player on its rung, stalling, until an estimate recovers. And
+ * the cool-off holds only ups: a down, or the congestion rule, runs during it, since waiting to go
+ * down on a link that fell means stalling. Signals from before a switch don't count after it.
  *
  * The ladder, the start at the lowest rung and the probe triggers of `mode` are `controller.ts`'s.
  */
@@ -90,6 +92,14 @@ export function highestWithin(
   return ladder.filter((b) => keep(b) && b * multiplier <= estimate).sort((a, b) => b - a)[0]
 }
 
+/** Whether SWMA may go `direction` at `at`: both wait out `STARTUP`, only up the cool-off. */
+export function mayGo(direction: 'up' | 'down', at: number, startedAt: number, coolOffStart: number): boolean {
+  if (at - startedAt < STARTUP) return false
+  if (direction === 'down') return true
+
+  return at - coolOffStart >= COOL_OFF
+}
+
 /** The down target: the highest lower rung within `estimate` over `DOWN`, else the lowest rung. */
 export function downTarget(ladder: readonly number[], estimate: number, current: number): number | undefined {
   const lowest = Math.min(...ladder)
@@ -142,7 +152,7 @@ export class SwmaController extends LadderController {
     const at = now()
     this.#estimate = this.#average.next(bps)
     if (Number.isNaN(this.#startedAt)) this.#startedAt = at
-    if (!this.#ready(at)) return
+    if (!mayGo('down', at, this.#startedAt, this.#coolOffStart())) return
 
     const ladder = this.ladder()
     if (!ladder) return
@@ -151,6 +161,7 @@ export class SwmaController extends LadderController {
     const bitrates = ladder.renditions.map((r) => r.bitrate)
 
     if (this.#estimate > current * UP) {
+      if (!mayGo('up', at, this.#startedAt, this.#coolOffStart())) return
       if (this.#signal(at, 'high') < SIGNALS) return
 
       const target = highestWithin(bitrates, this.#estimate, UP, (b) => b > current)
@@ -169,7 +180,7 @@ export class SwmaController extends LadderController {
   /** `SKIPS` skipped groups within `CONGESTION_WINDOW` s: congestion, so the lowest rung. */
   #skipped(): void {
     const at = now()
-    if (!this.#ready(at)) return
+    if (!mayGo('down', at, this.#startedAt, this.#coolOffStart())) return
     if (this.#signal(at, 'skip') < SKIPS) return
 
     const ladder: Ladder | undefined = this.ladder()
@@ -181,10 +192,11 @@ export class SwmaController extends LadderController {
     this.down(ladder, ladder.renditions[0]!.bitrate, 'congestion', at)
   }
 
-  /** Records a signal and returns how many of its kind fell within the window. */
+  /** Records a signal and returns how many of its kind fell within the window since the last switch. */
   #signal(at: number, kind: 'high' | 'low' | 'skip'): number {
     const window = kind === 'skip' ? CONGESTION_WINDOW : SIGNAL_WINDOW
-    this.#signals = this.#signals.filter((s) => at - s.at < window)
+    const since = this.#coolOffStart()
+    this.#signals = this.#signals.filter((s) => at - s.at < window && s.at >= since)
     this.#signals.push({ at, kind })
     return this.#signals.filter((s) => s.kind === kind).length
   }
@@ -194,13 +206,6 @@ export class SwmaController extends LadderController {
     if (Number.isNaN(this.#startedAt)) return -Infinity
 
     return Math.max(this.#startedAt + STARTUP, this.#coolOffStart() + COOL_OFF)
-  }
-
-  /** ABR runs `STARTUP` s after the first estimate, outside the cool-off. */
-  #ready(at: number): boolean {
-    if (at - this.#startedAt < STARTUP) return false
-
-    return at - this.#coolOffStart() >= COOL_OFF
   }
 
   #coolOffStart(): number {

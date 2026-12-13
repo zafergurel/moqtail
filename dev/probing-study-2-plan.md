@@ -67,7 +67,9 @@ library's API.
 - Congestion: 5 skipped groups within 5 s send it to the lowest rendition and reset the
   estimate. The port counts skips from every media request's `orderinggap`, not only the
   playing track's, and takes one sample per group (its keyframe).
-- 15 s cool-off after a switch or a congestion event; ABR starts 5 s after the first estimate.
+- 15 s cool-off after a switch or a congestion event; ABR starts 5 s after the first estimate. The
+  demo's cool-off holds every decision; the port's holds only ups (D22), the way the method should
+  be: a down is the safe direction, and waiting on a link that fell means stalling.
 
 **dash.js** v5.3.0 (`src/core/Settings.js`, `src/streaming/controllers/AbrController.js`):
 
@@ -371,7 +373,8 @@ needs them for Throughput and LoL+. The wrong-up count by fit at landing misses 
 S's timing (from the end of the rule's cool-off) applies to B2's full mode. SWMA's down rule, the
 demo's, held the top rung when nothing fit the estimate, SWMA's flaw, not the probes'; fixed by
 D21. Rerun with it (`trig3-*`), both triggers beat G alone on MOS on A and B, a little lower on D. The
-stalls left on A are SWMA's cool-off, which holds downs as well as ups for 15 s after a switch.
+stalls left on A were SWMA's cool-off, which held downs as well as ups for 15 s after a switch;
+it holds only ups since D22.
 
 ### Stages
 
