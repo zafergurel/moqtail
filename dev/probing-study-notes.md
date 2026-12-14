@@ -242,6 +242,27 @@ waits out the retry interval (D4). The effective gap is the relay's 1 s. A 1 s w
 only save an occasional refused request (one round trip) and would hard-code the relay's setting
 in the client. Not measured: how often SWMA's second probe is refused.
 
+### D24. Find SWMA's best settings first, then show probing on top (2026-12-14)
+
+The user's call: first find the settings that make SWMA work best on its own, then show that
+probing helps that SWMA too. The probe layer must not make up for SWMA's flaws. D23 did exactly
+that: it held SWMA's downs because SWMA's own down band rejects rungs that fit.
+
+The evidence that SWMA's bands, not the probes, are the problem (`trig5-*`, the decisions'
+`estimateBps`):
+
+- SWMA's estimate reads 1.3–1.8 × a 2000k rung that fits on D (median about 2.8 Mbps; 3.5–3.6
+  Mbps before the up). `DOWN` 1.5 sends it down at under 3 Mbps, so it undoes ups that fit.
+- On A, at 1000k after the link falls to 1.2 Mbps, the estimate reads about 1.1 × the rung. A
+  down there is right.
+- `UP` 2.3 needs 4.6 Mbps to go to 2000k. D's estimate never gets there, so SWMA alone stays
+  below fit on D for 94 s of the session.
+- The forward buffer gives no early warning: it stays near 1 s until 1–3 s before a stall on A,
+  so a buffer release of the hold would gain little. Not built.
+
+So the next runs tune SWMA alone. The hold (D23) and the buffer release are on hold until SWMA's
+bands are settled; with a down band that keeps rungs that fit, the probe layer may need no hold.
+
 ### D23. A rung probes confirmed stays until the player stalls on it (2026-12-14)
 
 With D22 SWMA's down rule acts during the cool-off, and on `trig4-*` it undid probe-led ups that
@@ -457,9 +478,12 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
       the player stalls on it (D23).
 - [x] Rerun the gate, stuck and both arms with D23 (`trig5-*`) and score them against `trig4-*`:
       quick downs after probe-led ups, stalls on A, below fit on D.
-- [ ] Open decision: a held rung that no longer fits waits for a stall, 8–15 s on A when the link
-      falls just under it (findings, "The probe-confirmed rung held until a stall"). Release the
-      hold when the forward buffer drains too, or accept the 2–3 s stall it costs.
+- [x] A held rung that no longer fits waits for a stall on A. The user chose a buffer release,
+      then set it aside for D24: the buffer warns only 1–3 s ahead, and the cause is SWMA's
+      bands.
+- [ ] Find SWMA's best settings on its own (D24): sweep `UP` and `DOWN` (and the window if
+      needed), with no probes, on A, B and D at baseline, with loss and with the TCP flow.
+- [ ] Then rerun the probe arms on top of the best SWMA. Decide whether D23's hold stays.
 - [ ] The relay's scaling with cores, a model parameter (the user, 2026-12-05): one core cost
       0.088 % of a core per 1 Mbps viewer against 0.167 % on all 12 threads, so cores add
       capacity with diminishing returns. `--relay-cpu` takes a list of physical cores;
