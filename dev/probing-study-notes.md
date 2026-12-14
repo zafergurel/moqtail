@@ -15,15 +15,17 @@ How to keep it:
 
 ## Status
 
-As of 2026-12-12.
+As of 2026-12-14.
 
-- **SWMA's two probe triggers are measured apart (D20, D21, `trig3-*` the current runs):** the
+- **SWMA's two probe triggers are measured apart (D20, D21, D22, `trig4-*` the current runs):** the
   gate cuts stalls and lifts MOS on A and B, and blocks the only wrong ups SWMA made (with a
   competing flow), at the cost of time below fit. The stuck timer counts from the end of SWMA's
   15 s cool-off; so timed, it gets SWMA unstuck where SWMA can't go up itself (D −47 %), leaves B to
   SWMA, and costs no stalls. SWMA's down falls to the lowest rung when nothing fits (D21). With both
-  triggers MOS beats the gate alone on A and B and is a little lower on D. Open: the cool-off also holds downs,
-  the stalls left on A. See findings, "SWMA with D21's down rule".
+  triggers MOS beats the gate alone on A and B and is a little lower on D. The cool-off holds only
+  ups (D22): the stalls after A falls are gone, but SWMA's down rule now undoes probe-led ups on D
+  that still fit, which cuts the stuck timer's gain there (base D −47 % → −28 %). Open: whether to hold that. See
+  findings, "SWMA with D22's cool-off".
 
 - **Part 1** is done, tagged `probing-study-1` on the `zafergurel` fork, and its raw results are
   backed up. Its reported results stand as run: one stream per probe, the rate judge, three
@@ -408,8 +410,11 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
 - [x] SWMA's down rule falls to the lowest rung when no lower rung fits (D21).
 - [x] Rerun every SWMA arm with D21's down rule (`trig3-*`).
 - [x] SWMA's cool-off holds only ups (D22).
-- [ ] Rerun all four SWMA arms with D22 (`trig4-*`) and score them against `trig3-*`, switch
+- [x] Rerun all four SWMA arms with D22 (`trig4-*`) and score them against `trig3-*`, switch
       counts beside stalls.
+- [ ] Open decision: SWMA's down rule undoes probe-led ups that still fit, within 15 s, now that
+      the cool-off no longer holds downs (findings, "SWMA with D22's cool-off"). Accept it as
+      SWMA's, or keep a probe-confirmed rung until the down is backed by stalls or congestion.
 - [ ] The relay's scaling with cores, a model parameter (the user, 2026-12-05): one core cost
       0.088 % of a core per 1 Mbps viewer against 0.167 % on all 12 threads, so cores add
       capacity with diminishing returns. `--relay-cpu` takes a list of physical cores;
@@ -797,6 +802,48 @@ below fit / MOS / stalled s:
 - Live delay p95 on D while probing against around: 441 / 228 ms (stuck), 374 / 156 ms (both) at
   baseline; 238–261 / 263–281 ms with loss. Gate probes 112–173 against 134–213 ms.
 
+### SWMA with D22's cool-off (`trig4-base`, `trig4-loss`, `trig4-cross`, 2026-12-14)
+
+180 sessions, all four arms, none failed, about 6 h; the cells of `trig3-*` with D22: the
+cool-off holds only ups, and signals from before a switch don't count. These replace `trig3-*`.
+Seconds below fit / MOS / stalled s:
+
+| Condition | Trace | SWMA             | + gate           | + stuck          | + both           |
+| --------- | ----- | ---------------- | ---------------- | ---------------- | ---------------- |
+| base      | A     | 75.0, 2.40, 3.9  | 76.7, 2.63, 5.1  | 63.8, 2.63, 8.2  | 69.1, 2.71, 2.6  |
+| base      | B     | 83.7, 2.94, 2.2  | 82.3, 3.42, 0.3  | 94.1, 2.58, 5.8  | 85.3, 3.14, 0.7  |
+| base      | D     | 94.0, 3.51, 0.8  | 93.7, 3.48, 0.0  | 67.4, 3.36, 1.5  | 59.5, 3.47, 1.0  |
+| loss 1 %  | A     | 73.9, 2.41, 5.9  | 78.2, 2.59, 2.7  | 66.5, 2.41, 5.5  | 70.0, 2.75, 3.1  |
+| loss 1 %  | B     | 96.5, 2.78, 2.4  | 90.5, 3.10, 1.1  | 94.4, 2.52, 4.7  | 83.4, 3.25, 1.0  |
+| loss 1 %  | D     | 93.6, 3.44, 0.7  | 93.8, 3.53, 0.0  | 74.9, 3.08, 2.1  | 81.9, 3.24, 1.1  |
+| TCP flow  | A     | 20.0, 1.77, 16.6 | 20.0, 1.83, 12.9 | 20.0, 1.93, 15.3 | 20.0, 1.73, 19.4 |
+| TCP flow  | B     | 37.8, 1.91, 12.0 | 62.9, 1.85, 9.2  | 38.4, 1.87, 12.7 | 59.9, 1.96, 7.5  |
+| TCP flow  | D     | 51.3, 1.93, 11.1 | 86.6, 1.98, 5.6  | 63.8, 1.79, 11.1 | 87.8, 2.14, 5.4  |
+
+- D22 does what it was meant to on A. At baseline SWMA alone now goes down 1–6 s after the link
+  falls to 1.2 Mbps, where on `trig3-*` it went down 14–24 s after, when the cool-off ended; its
+  stalls fall 16.3 → 3.9 s (base) and 17.8 → 5.9 s (loss), MOS 2.15 → 2.40 and 2.17 → 2.41. The
+  stuck arm's fall 14.4 → 8.2 and 20.5 → 5.5 s. A stall still starts at the fall: SWMA needs
+  three low signals, one a group, before it goes down.
+- Both triggers have the best MOS on A (2.71 base, 2.75 loss) and stall 2.6 and 3.1 s. Against
+  the gate alone: higher on A, lower on B at baseline (3.14 against 3.42) and higher with loss
+  (3.25 against 3.10), level on D at baseline (3.47 against 3.48) and lower with loss (3.24
+  against 3.53). The gate alone on base A stalls 5.1 s against 2.5 s on `trig3-*`; 5 sessions a
+  cell.
+- The cost: with downs allowed during the cool-off, SWMA's down rule undoes ups within 15 s. On
+  `trig3-*` 1 down came within 15 s of an up; on `trig4-*` 104 did, 78 with the rung still
+  fitting the link (the fair share with the TCP flow), 27 of them at baseline or with loss. On D they are probe-led ups that SWMA's down band (estimate under 1.5 × the rung)
+  rejects: base D stuck 4 of 4 still fit, loss D stuck 7 of 7, loss D both 6 of 6. So the
+  stuck timer's gain on D shrinks: below fit −28 % alone and −37 % with both at baseline (−47 %
+  and −31 % on `trig3-*`), −20 % and −12 % with loss. The cool-off had hidden that disagreement
+  for 15 s. With the TCP flow SWMA alone goes up and comes straight back down on B and D (10 of
+  10 within 15 s), the same switches `trig3-*` made a cool-off apart.
+- Switches a session rise by up to 1.6 in the stuck and both arms on A and D at baseline and with
+  loss: the quick downs
+  above, and on A the stuck timer now takes sessions back up after the link returns to 2 Mbps.
+- One wrong probe-led up (loss A, both triggers); none at baseline. The TCP flow: every arm still
+  stalls 13–19 s on A, the competing flow, not the cool-off.
+
 ### The first A2 pass (`a2-pass1`, stopped)
 
 Cubic, default limits, no probes: 10, 20, 40 and 60 viewers passed; 80 failed (75 late) and 70
@@ -1161,3 +1208,7 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   blocks downs too. Both triggers beat the gate alone on MOS on A and B, a little lower on D.
   Then SWMA's cool-off holds only ups (D22, the user's call), also to be stated in the slides and
   paper as a fix to the demo's method; all four arms rerun (`trig4-*`).
+- 2026-12-14: scored `trig4-*` (180 sessions, none failed). SWMA now goes down 1–6 s after A
+  falls and its stalls on A fall from 16–18 s to 4–6 s; both triggers have the best MOS on A.
+  But SWMA's down rule now undoes probe-led ups on D that still fit, within 15 s, which cuts the
+  stuck timer's gain there (base D −47 % → −28 % below fit). Open decision.

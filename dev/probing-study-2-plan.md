@@ -374,7 +374,9 @@ S's timing (from the end of the rule's cool-off) applies to B2's full mode. SWMA
 demo's, held the top rung when nothing fit the estimate, SWMA's flaw, not the probes'; fixed by
 D21. Rerun with it (`trig3-*`), both triggers beat G alone on MOS on A and B, a little lower on D. The
 stalls left on A were SWMA's cool-off, which held downs as well as ups for 15 s after a switch;
-it holds only ups since D22.
+it holds only ups since D22. Rerun with it (`trig4-*`), SWMA goes down within 6 s of A's fall and
+its stalls there fall to 4–6 s; but SWMA's down rule then undoes probe-led ups on D that still
+fit, which shrinks S's gain there (open).
 
 ### Stages
 
