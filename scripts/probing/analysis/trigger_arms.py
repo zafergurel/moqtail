@@ -242,7 +242,7 @@ def show(value, digits=1):
 
 
 def arm_key(method):
-    """Sorts the four arms as ARMS, then any SWMA variant (`swma-u<up>-d<down>...`) by name."""
+    """Sorts the four arms as ARMS, then any SWMA variant (`swma-u<up>-d<down>...`, bands in tenths) by name."""
     return (ARMS.index(method), method) if method in ARMS else (len(ARMS), method)
 
 
