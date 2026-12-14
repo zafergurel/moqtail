@@ -261,6 +261,27 @@ landing doesn't count: most ups stall the player for under a second as the new r
 unchanged, so the rerun (`trig5-*`) runs only the gate, stuck and both arms against `trig4-*`'s
 SWMA alone.
 
+#### The split between a rule and the probe layer, for the port to moqtail
+
+The harness keeps it in one class, `LadderController` in `controller.ts`, which SWMA and the
+dash.js rules extend. The port should make the probe layer an optional wrapper around any ABR
+rule. What crosses between them today:
+
+| Direction    | What                                       | Used for                                                                |
+| ------------ | ------------------------------------------ | ----------------------------------------------------------------------- |
+| Rule → layer | `up(target, cause)`, `down(target, cause)` | the rule's requests; the layer switches, gates or holds them            |
+| Rule → layer | `estimate`                                 | logged with each decision                                               |
+| Rule → layer | `readyAt`                                  | when the rule may next go up on its own; the stuck timer counts from it |
+| Layer → rule | `onMedia(event, track)`                    | media objects only; probe objects never reach the rule                  |
+| Layer → rule | `ladder()`, `forwardBuffer()`              | the renditions and the playing one; the buffer (dash.js)                |
+| Layer → rule | `switchedAt`                               | the last switch, probe-led ones included: SWMA's cool-off starts there  |
+
+The layer alone owns the start at the lowest rung, switching, the gate, the stuck timer, the
+hold (D23) and the probes' judge and backoff. `readyAt` is the one hook a rule adds for probing;
+a rule without it gets `-Infinity`, so the stuck timer counts from the last switch. `switchedAt`
+means a probe-led up starts SWMA's cool-off, as any switch does; the port keeps that by telling
+the rule about every switch, not who asked for it.
+
 ### D22. SWMA's cool-off holds only ups (2026-12-13)
 
 The demo's 15 s cool-off after a switch or a congestion event blocks every decision: ups, the
