@@ -278,7 +278,7 @@ rule. What crosses between them today:
 
 The layer alone owns the start at the lowest rung, switching, the gate, the stuck timer, the
 hold (D23) and the probes' judge and backoff. `readyAt` is the one hook a rule adds for probing;
-a rule without it gets `-Infinity`, so the stuck timer counts from the last switch. `switchedAt`
+a rule without it gets `-Infinity`, so the stuck timer counts from the last up, down or stall. `switchedAt`
 means a probe-led up starts SWMA's cool-off, as any switch does; the port keeps that by telling
 the rule about every switch, not who asked for it.
 
