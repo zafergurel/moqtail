@@ -258,10 +258,14 @@ The evidence that SWMA's bands, not the probes, are the problem (`trig5-*`, the 
 - `UP` 2.3 needs 4.6 Mbps to go to 2000k. D's estimate never gets there, so SWMA alone stays
   below fit on D for 94 s of the session.
 - The forward buffer gives no early warning: it stays near 1 s until 1–3 s before a stall on A,
-  so a buffer release of the hold would gain little. Not built.
+  so a buffer release of the hold gains little there. Built anyway (the user: set nothing aside):
+  a held down goes through when the forward buffer is under 0.5 s (`BUFFER_LOW`, `controller.ts`).
 
-So the next runs tune SWMA alone. The hold (D23) and the buffer release are on hold until SWMA's
-bands are settled; with a down band that keeps rungs that fit, the probe layer may need no hold.
+So the next runs tune SWMA alone, the hold and the buffer release kept in the probe layer. The
+sweep (`sweep1-*`): SWMA with `UP` 2.3, 1.8 or 1.5 and `DOWN` 1.5 or 1.2, six variants, no probes,
+on A, B and D at baseline, with loss and with the TCP flow, 5 sessions a cell, 270 sessions. A
+method `swma-u<up>-d<down>` sets the bands in tenths (`swma-u18-d12`); `swma` is the demo's 2.3
+and 1.5. With the best bands found, the probe arms rerun on top, and the hold is judged again.
 
 ### D23. A rung probes confirmed stays until the player stalls on it (2026-12-14)
 
@@ -478,11 +482,11 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
       the player stalls on it (D23).
 - [x] Rerun the gate, stuck and both arms with D23 (`trig5-*`) and score them against `trig4-*`:
       quick downs after probe-led ups, stalls on A, below fit on D.
-- [x] A held rung that no longer fits waits for a stall on A. The user chose a buffer release,
-      then set it aside for D24: the buffer warns only 1–3 s ahead, and the cause is SWMA's
-      bands.
+- [x] A held rung that no longer fits waits for a stall on A: a held down now also goes through
+      when the forward buffer is under 0.5 s (the user's call). The buffer warns only 1–3 s ahead.
 - [ ] Find SWMA's best settings on its own (D24): sweep `UP` and `DOWN` (and the window if
       needed), with no probes, on A, B and D at baseline, with loss and with the TCP flow.
+      Running as `sweep1-*` (2026-12-14).
 - [ ] Then rerun the probe arms on top of the best SWMA. Decide whether D23's hold stays.
 - [ ] The relay's scaling with cores, a model parameter (the user, 2026-12-05): one core cost
       0.088 % of a core per 1 Mbps viewer against 0.167 % on all 12 threads, so cores add
@@ -1322,3 +1326,7 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   probe arms (`trig5-*`, 135 sessions, none failed): the stuck timer on D −61 % below fit and MOS
   4.01 at baseline; the gate alone best on A. Cost: a held 1000k waits 8–15 s for a stall when A
   falls just under it. Open decision: release on a draining buffer too.
+- 2026-12-14: the user's direction (D24): find SWMA's best settings first, then show probing on
+  top. `trig5-*` showed SWMA's own bands are the problem: `DOWN` 1.5 sends a fitting 2000k down on
+  D, `UP` 2.3 never lets SWMA alone up there. Built the buffer release of the hold (under 0.5 s)
+  and SWMA's bands per method name; queued the band sweep (`sweep1-*`, 270 sessions).
