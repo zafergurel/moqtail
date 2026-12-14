@@ -63,7 +63,7 @@ def sessions(runs):
     for run in runs:
         for path in sorted(Path(run).glob("*.player.jsonl")):
             cell = json.loads(Path(str(path).replace(".player.jsonl", ".json")).read_text())
-            if "failed" in cell or cell["method"] not in ARMS:
+            if "failed" in cell or not cell["method"].startswith("swma"):
                 continue
             log = sorted(jsonl(path), key=lambda e: e["at_us"])
             link = [tuple(int(x) for x in line.split(","))
@@ -241,6 +241,11 @@ def show(value, digits=1):
     return "-" if value is None else f"{value:.{digits}f}"
 
 
+def arm_key(method):
+    """Sorts the four arms as ARMS, then any SWMA variant (`swma-u<up>-d<down>...`) by name."""
+    return (ARMS.index(method), method) if method in ARMS else (len(ARMS), method)
+
+
 def report(runs, mos_path):
     mos = {}
     if mos_path:
@@ -251,14 +256,14 @@ def report(runs, mos_path):
         s = Session(cell, log, link)
         row = score(s)
         row["mos"] = mos.get((f"{condition(cell)}-{cell['trace']}", cell["method"], cell["rep"]))
-        cells[(condition(cell), cell["trace"], ARMS.index(cell["method"]))].append(row)
+        cells[(condition(cell), cell["trace"], arm_key(cell["method"]))].append(row)
 
     print("## Every cell\n")
     print("Means a session. Live p95: while a probe runs / the 5 s around it.\n")
     print("| condition | trace | arm | n | below fit s | MOS | stalled s | wrong ups | probes | live p95 probing ms | live p95 around ms |")
     print("|---|---|---|---|---|---|---|---|---|---|---|")
     for (cond, trace, arm), rows in sorted(cells.items()):
-        print(f"| {cond} | {trace} | {ARMS[arm]} | {len(rows)} | {show(mean(r['below_s'] for r in rows))} "
+        print(f"| {cond} | {trace} | {arm[1]} | {len(rows)} | {show(mean(r['below_s'] for r in rows))} "
               f"| {show(mean(r['mos'] for r in rows), 2)} | {show(mean(r['stalled_s'] for r in rows))} "
               f"| {show(mean(r['wrong_ups'] for r in rows), 2)} | {show(mean(r['probes'] for r in rows))} "
               f"| {show(mean(r['p95_probe_ms'] for r in rows), 0)} | {show(mean(r['p95_around_ms'] for r in rows), 0)} |")
@@ -274,7 +279,7 @@ def report(runs, mos_path):
         ended = defaultdict(int)
         for _, how in episodes:
             ended[how] += 1
-        print(f"| {cond} | {trace} | {ARMS[arm]} | {len(episodes)} | {show(mean(d for d, _ in episodes))} "
+        print(f"| {cond} | {trace} | {arm[1]} | {len(episodes)} | {show(mean(d for d, _ in episodes))} "
               f"| {ended['probe-led up']} | {ended['SWMA up']} | {ended['link fell']} | {ended['still stuck']} "
               f"| {sum(r['stuck_ups'] for r in rows)} | {sum(r['stuck_wrong_ups'] for r in rows)} "
               f"| {show(sum(r['stall_after_stuck_up_s'] for r in rows))} |")
@@ -289,7 +294,7 @@ def report(runs, mos_path):
     for (cond, trace, arm), rows in sorted(cells.items()):
         wants = [w for r in rows for w in r["wants"]]
         right_up = [d for ok, o, d in wants if ok and o == "up"]
-        print(f"| {cond} | {trace} | {ARMS[arm]} | {sum(r['swma_ups'] for r in rows)} "
+        print(f"| {cond} | {trace} | {arm[1]} | {sum(r['swma_ups'] for r in rows)} "
               f"| {sum(r['swma_wrong_ups'] for r in rows)} | {len(wants)} "
               f"| {sum(1 for ok, o, _ in wants if not ok and o != 'up')} | {sum(r['gate_wrong_ups'] for r in rows)} "
               f"| {len(right_up)} | {show(mean(right_up))} | {sum(1 for ok, o, _ in wants if ok and o == 'vetoed')} "

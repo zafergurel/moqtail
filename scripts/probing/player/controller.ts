@@ -23,9 +23,10 @@
  * have gone up for `STUCK_AFTER` s and didn't: probe the next rung). `mode` turns on the gate (`gate`), the stuck timer
  * (`stuck`), both (`probe`) or neither (`none`). An up on probe evidence needs two passes in a row.
  *
- * A rung probes confirmed stays until the player stalls on it: a rule's down from it waits. The
- * rule's estimate can sit under its own down band on a link the probes showed has room, and acting
- * on it would undo every probe-led up. A stall is the evidence the probes were wrong or the link fell.
+ * A rung probes confirmed stays until the player stalls on it or its forward buffer runs low: a
+ * rule's down from it waits. The rule's estimate can sit under its own down band on a link the
+ * probes showed has room, and acting on it would undo every probe-led up. A stall, or a buffer
+ * draining toward one, is the evidence the probes were wrong or the link fell.
  */
 
 import { FullTrackName, GroupOrder, type DataObjectEvent } from 'moqtail'
@@ -103,6 +104,8 @@ const PROBE_NAMESPACE = '.session/.probe'
 const PROBE_PRIORITY = 255
 /** Stalls starting this soon after a switch lands are the switch's own (most last under a second). */
 const SWITCH_SETTLE = 2.5
+/** Below this forward buffer (s) a held down goes through: the live buffer sits near 1 s. */
+const BUFFER_LOW = 0.5
 
 interface Probe {
   track: string
@@ -231,9 +234,10 @@ export abstract class LadderController implements AbrController {
     this.#startProbe(ladder.playing.bitrate, target, 'gate', at)
   }
 
-  /** A down the rule wants, unless the rung is one probes confirmed and the player hasn't stalled on it. */
+  /** A down the rule wants, unless the rung is one probes confirmed and the player is doing fine on it. */
   protected down(ladder: Ladder, target: number, cause: Decision['cause'], at: number): void {
-    if (keepsConfirmed(this.#confirmed, this.#requested ?? ladder.playing.bitrate, this.#stallAt)) {
+    const rung = this.#requested ?? ladder.playing.bitrate
+    if (keepsConfirmed(this.#confirmed, rung, this.#stallAt, this.forwardBuffer())) {
       this.#pending.push({ action: 'Stay', cause: 'held' })
       return
     }
@@ -455,9 +459,18 @@ export function stuckDue(at: number, calmSince: number, readyAt: number): boolea
   return at - Math.max(calmSince, readyAt) >= STUCK_AFTER
 }
 
-/** Whether a rule's down from `rung` waits: probes confirmed it and no stall began after it settled. */
-export function keepsConfirmed(confirmed: Confirmed | undefined, rung: number, stallAt: number): boolean {
+/**
+ * Whether a rule's down from `rung` waits: probes confirmed it, no stall began after it settled,
+ * and the forward buffer (s) isn't running low.
+ */
+export function keepsConfirmed(
+  confirmed: Confirmed | undefined,
+  rung: number,
+  stallAt: number,
+  buffer: number,
+): boolean {
   if (confirmed === undefined || confirmed.bitrate !== rung) return false
+  if (buffer < BUFFER_LOW) return false
 
   return confirmed.landedAt === undefined || stallAt < confirmed.landedAt + SWITCH_SETTLE
 }

@@ -75,8 +75,10 @@ assert.equal(stuckDue(25, 0, 15), true)
 assert.equal(stuckDue(10, 0, -Infinity), true)
 console.log('swma ok')
 
-assert.equal(keepsConfirmed(undefined, 1e6, -Infinity), false) // no probe-led up
-assert.equal(keepsConfirmed({ bitrate: 1e6 }, 1e6, 50), true) // not landed yet
-assert.equal(keepsConfirmed({ bitrate: 1e6, landedAt: 40 }, 1e6, 41), true) // the switch's own stall
-assert.equal(keepsConfirmed({ bitrate: 1e6, landedAt: 40 }, 1e6, 45), false) // stalled on the rung
-assert.equal(keepsConfirmed({ bitrate: 1e6, landedAt: 40 }, 2e6, -Infinity), false) // another rung
+assert.equal(keepsConfirmed(undefined, 1e6, -Infinity, 1), false) // no probe-led up
+assert.equal(keepsConfirmed({ bitrate: 1e6 }, 1e6, 50, 1), true) // not landed yet
+assert.equal(keepsConfirmed({ bitrate: 1e6, landedAt: 40 }, 1e6, 41, 1), true) // the switch's own stall
+assert.equal(keepsConfirmed({ bitrate: 1e6, landedAt: 40 }, 1e6, 45, 1), false) // stalled on the rung
+assert.equal(keepsConfirmed({ bitrate: 1e6, landedAt: 40 }, 2e6, -Infinity, 1), false) // another rung
+assert.equal(keepsConfirmed({ bitrate: 1e6, landedAt: 40 }, 1e6, -Infinity, 0.3), false) // the buffer runs low
+assert.equal(downTarget(ladder, 2.8e6, 4e6, 1.2), 2e6) // a looser down band keeps a higher rung

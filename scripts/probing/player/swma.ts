@@ -37,6 +37,10 @@ import { LadderController, now, type Decision, type Ladder, type ProbeMode } fro
 
 export interface SwmaConfig {
   mode?: ProbeMode
+  /** Up when the estimate is over this times the rung, to the highest rung within the estimate over it. */
+  up?: number
+  /** Down when the estimate is under this times the rung, to the highest rung within the estimate over it. */
+  down?: number
   onDecision?: (decision: Decision) => void
 }
 
@@ -100,21 +104,34 @@ export function mayGo(direction: 'up' | 'down', at: number, startedAt: number, c
   return at - coolOffStart >= COOL_OFF
 }
 
-/** The down target: the highest lower rung within `estimate` over `DOWN`, else the lowest rung. */
-export function downTarget(ladder: readonly number[], estimate: number, current: number): number | undefined {
+/** The down target: the highest lower rung within `estimate` over `margin`, else the lowest rung. */
+export function downTarget(
+  ladder: readonly number[],
+  estimate: number,
+  current: number,
+  margin = DOWN,
+): number | undefined {
   const lowest = Math.min(...ladder)
   if (lowest >= current) return undefined
 
-  return highestWithin(ladder, estimate, DOWN, (b) => b < current) ?? lowest
+  return highestWithin(ladder, estimate, margin, (b) => b < current) ?? lowest
 }
 
 export class SwmaController extends LadderController {
+  readonly #up: number
+  readonly #down: number
   readonly #average = new SlidingAverage(WINDOW)
   readonly #firstSeen = new Set<number>()
   #estimate = NaN
   #startedAt = NaN
   #signals: { at: number; kind: 'high' | 'low' | 'skip' }[] = []
   #congestionAt = -Infinity
+
+  constructor(mode: ProbeMode, up: number, down: number, onDecision?: (decision: Decision) => void) {
+    super(mode, onDecision)
+    this.#up = up
+    this.#down = down
+  }
 
   protected get estimate(): number {
     return this.#estimate
@@ -160,19 +177,19 @@ export class SwmaController extends LadderController {
     const current = ladder.playing.bitrate
     const bitrates = ladder.renditions.map((r) => r.bitrate)
 
-    if (this.#estimate > current * UP) {
+    if (this.#estimate > current * this.#up) {
       if (!mayGo('up', at, this.#startedAt, this.#coolOffStart())) return
       if (this.#signal(at, 'high') < SIGNALS) return
 
-      const target = highestWithin(bitrates, this.#estimate, UP, (b) => b > current)
+      const target = highestWithin(bitrates, this.#estimate, this.#up, (b) => b > current)
       if (target !== undefined) this.up(ladder, target, 'swma', at)
       return
     }
 
-    if (this.#estimate < current * DOWN) {
+    if (this.#estimate < current * this.#down) {
       if (this.#signal(at, 'low') < SIGNALS) return
 
-      const target = downTarget(bitrates, this.#estimate, current)
+      const target = downTarget(bitrates, this.#estimate, current, this.#down)
       if (target !== undefined) this.down(ladder, target, 'swma', at)
     }
   }
@@ -217,6 +234,7 @@ export class SwmaController extends LadderController {
 export const swma = definePlugin({
   name: 'swma',
   priority: 0,
-  init: ({ mode = 'none', onDecision }: SwmaConfig = {}) => new SwmaController(mode, onDecision),
+  init: ({ mode = 'none', up = UP, down = DOWN, onDecision }: SwmaConfig = {}) =>
+    new SwmaController(mode, up, down, onDecision),
   features: (controller) => [{ type: 'abr-controller', item: controller }],
 })

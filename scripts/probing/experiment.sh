@@ -158,7 +158,7 @@ die() { log "ERROR: $*"; exit 1; }
 
 # The browser player's harness ABR rules (player/swma.ts, player/dashjs.ts): alone, or with both
 # probe triggers (-probe), the gate only (-gate) or the stuck timer only (-stuck)
-RULES="(swma|throughput|lolp)(-probe|-gate|-stuck)?"
+RULES="(swma(-u[0-9.]+-d[0-9.]+)?|throughput|lolp)(-probe|-gate|-stuck)?"
 if [ -n "$TRACES" ]; then
   # One cell per method: the method takes the place of the probe, the trace that
   # of the rate.

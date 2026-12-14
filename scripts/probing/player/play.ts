@@ -93,7 +93,9 @@ function mlAbr() {
 function ruleAbr(name: string) {
   const rules = { swma, throughput: throughputAbr, lolp }
   const { rule: ruleName, mode } = parseRuleName(name)
-  const rule = rules[ruleName as keyof typeof rules]
+  // `swma-u<up>-d<down>`: SWMA with its up and down bands set, for the sweep
+  const bands = /^swma-u([\d.]+)-d([\d.]+)$/.exec(ruleName)
+  const rule = bands ? swma : rules[ruleName as keyof typeof rules]
   if (!rule) {
     // Logged first: the flush timer is already running, so the harness sees why nothing plays
     log({ event: 'error', message: `unknown abr: ${name}` })
@@ -102,6 +104,7 @@ function ruleAbr(name: string) {
 
   return rule({
     mode,
+    ...(bands && { up: Number(bands[1]), down: Number(bands[2]) }),
     onDecision: (d: Decision) =>
       log({
         event: 'decision',
