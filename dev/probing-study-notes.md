@@ -23,7 +23,7 @@ As of 2026-12-14.
   (D23, held in the probe controller). With the hold the stuck timer gets SWMA unstuck on D: below
   fit −61 % at baseline and −51 % with loss, MOS 3.51 → 4.01 and 3.44 → 3.57; both triggers MOS
   3.93 and 3.94. The gate alone has the best MOS on A (2.90, 2.86). The cost: when A falls to
-  1.2 Mbps under a confirmed 1000k, the down waits for the buffer to run out, 13–15 s, and the
+  1.2 Mbps under a confirmed 1000k, the down waits for the buffer to run out, 8–15 s, and the
   player stalls 2–3 s. Open: release the hold on a draining buffer too. See findings, "The
   probe-confirmed rung held until a stall".
 
@@ -436,7 +436,7 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
       the player stalls on it (D23).
 - [x] Rerun the gate, stuck and both arms with D23 (`trig5-*`) and score them against `trig4-*`:
       quick downs after probe-led ups, stalls on A, below fit on D.
-- [ ] Open decision: a held rung that no longer fits waits for a stall, 13–15 s on A when the link
+- [ ] Open decision: a held rung that no longer fits waits for a stall, 8–15 s on A when the link
       falls just under it (findings, "The probe-confirmed rung held until a stall"). Release the
       hold when the forward buffer drains too, or accept the 2–3 s stall it costs.
 - [ ] The relay's scaling with cores, a model parameter (the user, 2026-12-05): one core cost
@@ -853,9 +853,9 @@ MOS / stalled s:
   → 2.90 (base) and 2.59 → 2.86 (loss), the best on A.
 - The cost, on A: a session at a confirmed 1000k when the link falls to 1.2 Mbps (under 1000k
   with overhead) keeps 1000k until the buffer runs out and the player stalls, then goes down:
-  13–15 s after the fall, against 1–6 s on `trig4-*`, with a 2.5–3 s stall. That is the both-arm's
+  8–15 s after the fall, against 1–6 s on `trig4-*`, with a 2.5–3 s stall. That is the both-arm's
   stalls on A, 2.6 → 4.4 s (base) and 3.1 → 3.8 s (loss). A confirmed 2000k on the same fall
-  stalls at once and goes down in 6–10 s.
+  stalls at once and goes down in 5–8 s.
 - B is mixed: both triggers' MOS 3.14 → 3.21 (base), 3.25 → 3.15 (loss); the gate alone 3.42 →
   3.33 and 3.10 → 3.02. Five sessions a cell.
 - Wrong probe-led ups: 3 sessions (loss A stuck, TCP-flow A stuck and both), 1 on `trig4-*`.
@@ -1275,5 +1275,5 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   confirmed stays until the player stalls on it (D23), held in the probe controller so SWMA stays
   a rule of its own (SWMA is to become a moqtail ABR method, probing optional). Reran the three
   probe arms (`trig5-*`, 135 sessions, none failed): the stuck timer on D −61 % below fit and MOS
-  4.01 at baseline; the gate alone best on A. Cost: a held 1000k waits 13–15 s for a stall when A
+  4.01 at baseline; the gate alone best on A. Cost: a held 1000k waits 8–15 s for a stall when A
   falls just under it. Open decision: release on a draining buffer too.
