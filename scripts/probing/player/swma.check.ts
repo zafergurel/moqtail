@@ -1,6 +1,15 @@
 // Self-check of swma.ts's pure rules: npx tsx scripts/probing/player/swma.check.ts
 import assert from 'node:assert/strict'
-import { arrivalRate, delayTrend, parseRuleName, probeRate, probeVerdict, stuckDue, triggersOf } from './controller'
+import {
+  arrivalRate,
+  delayTrend,
+  keepsConfirmed,
+  parseRuleName,
+  probeRate,
+  probeVerdict,
+  stuckDue,
+  triggersOf,
+} from './controller'
 import { downTarget, highestWithin, mayGo, SlidingAverage } from './swma'
 
 const average = new SlidingAverage(2)
@@ -65,3 +74,9 @@ assert.equal(stuckDue(25, 0, 15), true)
 // A rule without a cool-off: 10 s after the last up
 assert.equal(stuckDue(10, 0, -Infinity), true)
 console.log('swma ok')
+
+assert.equal(keepsConfirmed(undefined, 1e6, -Infinity), false) // no probe-led up
+assert.equal(keepsConfirmed({ bitrate: 1e6 }, 1e6, 50), true) // not landed yet
+assert.equal(keepsConfirmed({ bitrate: 1e6, landedAt: 40 }, 1e6, 41), true) // the switch's own stall
+assert.equal(keepsConfirmed({ bitrate: 1e6, landedAt: 40 }, 1e6, 45), false) // stalled on the rung
+assert.equal(keepsConfirmed({ bitrate: 1e6, landedAt: 40 }, 2e6, -Infinity), false) // another rung
