@@ -376,7 +376,8 @@ D21. Rerun with it (`trig3-*`), both triggers beat G alone on MOS on A and B, a 
 stalls left on A were SWMA's cool-off, which held downs as well as ups for 15 s after a switch;
 it holds only ups since D22. Rerun with it (`trig4-*`), SWMA goes down within 6 s of A's fall and
 its stalls there fall to 4–6 s; but SWMA's down rule then undoes probe-led ups on D that still
-fit, which shrinks S's gain there (open).
+fit, which shrinks S's gain there. Since D23 a rung probes confirmed stays until the player stalls on
+it; the hold is the probe layer's, so any rule keeps its own logic and probing stays optional.
 
 ### Stages
 

@@ -77,6 +77,7 @@ What part 2 uses, in the library (`abr({ probe: 'track' })`) and in SWMA (`swma.
 | Up-switch     | on that evidence, without asking the model                                                                                                     | D6       |
 | Backoff       | a fail backs off (5, 10, 15 s in the library); unsure and refused don't                                                                        | D1, D4   |
 | FETCH backend | unchanged: three fresh estimates, the model decides                                                                                            | D8       |
+| Hold          | a rule's down from a rung probes confirmed waits until the player stalls on it (SWMA's arms)                                                   | D23      |
 
 ## Decisions
 
@@ -240,6 +241,25 @@ the next request leaves 0.5–1 s after the end, and the relay refuses one that'
 waits out the retry interval (D4). The effective gap is the relay's 1 s. A 1 s wait in SWMA would
 only save an occasional refused request (one round trip) and would hard-code the relay's setting
 in the client. Not measured: how often SWMA's second probe is refused.
+
+### D23. A rung probes confirmed stays until the player stalls on it (2026-12-14)
+
+With D22 SWMA's down rule acts during the cool-off, and on `trig4-*` it undid probe-led ups that
+still fit within 15 s: on D its estimate sits under 1.5 × the confirmed rung on a link the probes
+showed has room, so the probes and the rule contradicted each other, and the stuck timer's gain on
+D fell (base −47 % → −28 % below fit). The user's call: keep the confirmed rung unless the player
+stalls on it. A stall is the evidence that the probes were wrong or the link fell; then the rule's
+next down goes through.
+
+The hold lives in the probe controller (`controller.ts`: `down()`, `keepsConfirmed`), not in
+SWMA: the rule asks for downs as before and doesn't know about probes. The user's constraint
+(2026-12-14): SWMA is to become a separate ABR method in moqtail, and probing optional on top of
+any rule, so probe logic stays out of the rules. A stall that starts within 2.5 s of the switch
+landing doesn't count: most ups stall the player for under a second as the new rung starts (179 of
+287 ups on `trig4-*` had a stall within 2.5 s of landing). Skipped groups don't release the hold:
+18 of 92 on `trig4-*` came within 3 s of a switch, and the user's rule is stalls. SWMA alone is
+unchanged, so the rerun (`trig5-*`) runs only the gate, stuck and both arms against `trig4-*`'s
+SWMA alone.
 
 ### D22. SWMA's cool-off holds only ups (2026-12-13)
 
@@ -412,9 +432,10 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
 - [x] SWMA's cool-off holds only ups (D22).
 - [x] Rerun all four SWMA arms with D22 (`trig4-*`) and score them against `trig3-*`, switch
       counts beside stalls.
-- [ ] Open decision: SWMA's down rule undoes probe-led ups that still fit, within 15 s, now that
-      the cool-off no longer holds downs (findings, "SWMA with D22's cool-off"). Accept it as
-      SWMA's, or keep a probe-confirmed rung until the down is backed by stalls or congestion.
+- [x] SWMA's down rule undid probe-led ups that still fit: a probe-confirmed rung now stays until
+      the player stalls on it (D23).
+- [ ] Rerun the gate, stuck and both arms with D23 (`trig5-*`) and score them against `trig4-*`:
+      quick downs after probe-led ups, stalls on A, below fit on D.
 - [ ] The relay's scaling with cores, a model parameter (the user, 2026-12-05): one core cost
       0.088 % of a core per 1 Mbps viewer against 0.167 % on all 12 threads, so cores add
       capacity with diminishing returns. `--relay-cpu` takes a list of physical cores;
@@ -1211,4 +1232,7 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
 - 2026-12-14: scored `trig4-*` (180 sessions, none failed). SWMA now goes down 1–6 s after A
   falls and its stalls on A fall from 16–18 s to 4–6 s; both triggers have the best MOS on A.
   But SWMA's down rule now undoes probe-led ups on D that still fit, within 15 s, which cuts the
-  stuck timer's gain there (base D −47 % → −28 % below fit). Open decision.
+  stuck timer's gain there (base D −47 % → −28 % below fit). The user's call: a rung probes
+  confirmed stays until the player stalls on it (D23), held in the probe controller so SWMA stays
+  a rule of its own (SWMA is to become a moqtail ABR method, probing optional). Reran the three
+  probe arms (`trig5-*`).
