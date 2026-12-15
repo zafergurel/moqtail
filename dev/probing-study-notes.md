@@ -15,7 +15,13 @@ How to keep it:
 
 ## Status
 
-As of 2026-12-14.
+As of 2026-12-15.
+
+- **SWMA's best bands (D24, `sweep1-*`): `UP` 1.8, `DOWN` 1.2 (`swma-u18-d12`).** Over baseline
+  and loss, against the demo's 2.3 and 1.5: MOS 3.10 against 2.96, below fit 44 s against 85 s,
+  stalls 3.9 s against 2.9 s. The best mean MOS of the six on every trace; under the TCP flow no
+  band helps, and the lower `UP` 1.5 adds wrong ups there. Next: rerun the probe arms on top of
+  `swma-u18-d12` and judge D23's hold again. See findings, "SWMA's band sweep".
 
 - **SWMA's two probe triggers are measured apart (D20–D23, `trig5-*` the current runs, SWMA
   alone from `trig4-*`):** SWMA's down falls to the lowest rung when nothing fits (D21), its
@@ -267,6 +273,11 @@ on A, B and D at baseline, with loss and with the TCP flow, 5 sessions a cell, 2
 method `swma-u<up>-d<down>` sets the bands in tenths (`swma-u18-d12`); `swma` is the demo's 2.3
 and 1.5. With the best bands found, the probe arms rerun on top, and the hold is judged again.
 
+Result (2026-12-15): `UP` 1.8, `DOWN` 1.2 (findings, "SWMA's band sweep"). `UP` is what matters:
+2.3 keeps SWMA below fit whatever `DOWN` is. `UP` 1.5 goes up as often but stalls more and takes
+wrong ups under the TCP flow. `DOWN` 1.2 beats 1.5 at either `UP`: fewer quick downs from a rung
+that fits. The demo's 2.3 and 1.5 stay the code's defaults; part 2 runs SWMA as `swma-u18-d12`.
+
 ### D23. A rung probes confirmed stays until the player stalls on it (2026-12-14)
 
 With D22 SWMA's down rule acts during the cool-off, and on `trig4-*` it undid probe-led ups that
@@ -486,8 +497,9 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
       when the forward buffer is under 0.5 s (the user's call). The buffer warns only 1–3 s ahead.
 - [ ] Find SWMA's best settings on its own (D24): sweep `UP` and `DOWN` (and the window if
       needed), with no probes, on A, B and D at baseline, with loss and with the TCP flow.
-      Running as `sweep1-*` (2026-12-14).
-- [ ] Then rerun the probe arms on top of the best SWMA. Decide whether D23's hold stays.
+      Done (`sweep1-*`, 2026-12-15): `UP` 1.8, `DOWN` 1.2.
+- [ ] Rerun the probe arms on top of `swma-u18-d12` (`swma-u18-d12-gate`, `-stuck`, `-probe`),
+      at baseline, with loss and with the TCP flow. Decide whether D23's hold stays.
 - [ ] The relay's scaling with cores, a model parameter (the user, 2026-12-05): one core cost
       0.088 % of a core per 1 Mbps viewer against 0.167 % on all 12 threads, so cores add
       capacity with diminishing returns. `--relay-cpu` takes a list of physical cores;
@@ -874,6 +886,55 @@ below fit / MOS / stalled s:
   At baseline and with loss it vetoed no right up; delay 3.4–5.3 s.
 - Live delay p95 on D while probing against around: 441 / 228 ms (stuck), 374 / 156 ms (both) at
   baseline; 238–261 / 263–281 ms with loss. Gate probes 112–173 against 134–213 ms.
+
+### SWMA's band sweep (`sweep1-base`, `sweep1-loss`, `sweep1-cross`, `sweep1-crossD2`, 2026-12-15)
+
+270 sessions, SWMA alone with six band settings, no probes, D20–D23 built. `swma-u<up>-d<down>`
+in tenths; `swma` is the demo's 2.3 and 1.5. Seconds below fit / MOS / stalled s, the mean of 5
+sessions:
+
+| Condition | Trace | `swma` (2.3/1.5) | `u23-d12`        | `u18-d15`        | `u18-d12`        | `u15-d15`        | `u15-d12`        |
+| --------- | ----- | ---------------- | ---------------- | ---------------- | ---------------- | ---------------- | ---------------- |
+| base      | A     | 73.0, 2.34, 7.0  | 76.7, 2.30, 4.5  | 42.5, 2.60, 8.3  | 43.5, 2.53, 8.5  | 41.7, 2.59, 8.2  | 42.3, 2.59, 8.8  |
+| base      | B     | 79.7, 3.07, 2.0  | 91.4, 2.91, 1.8  | 56.1, 3.30, 1.7  | 52.2, 3.15, 3.4  | 46.1, 2.79, 6.4  | 37.0, 2.95, 4.3  |
+| base      | D     | 94.1, 3.51, 0.6  | 93.5, 3.51, 0.8  | 56.0, 3.39, 1.9  | 23.2, 3.91, 1.2  | 10.0, 4.13, 0.9  | 9.5, 3.82, 1.7   |
+| loss 1 %  | A     | 74.5, 2.36, 5.3  | 76.4, 2.31, 5.1  | 54.2, 2.39, 6.5  | 46.2, 2.45, 6.2  | 55.8, 2.32, 7.6  | 48.7, 2.40, 7.7  |
+| loss 1 %  | B     | 91.4, 2.87, 2.2  | 91.4, 2.99, 1.8  | 81.5, 2.59, 3.9  | 50.6, 3.17, 2.0  | 68.9, 2.47, 5.4  | 56.5, 2.74, 5.2  |
+| loss 1 %  | D     | 94.0, 3.60, 0.3  | 93.7, 3.47, 0.7  | 66.0, 3.16, 2.3  | 50.7, 3.38, 1.9  | 61.9, 2.68, 3.9  | 38.2, 3.21, 2.3  |
+| TCP flow  | A     | 17.5, 1.63, 21.8 | 18.0, 1.84, 16.9 | 18.6, 1.71, 14.9 | 15.1, 1.66, 20.8 | 16.2, 1.67, 21.8 | 17.7, 1.71, 17.6 |
+| TCP flow  | B     | 39.4, 1.90, 13.4 | 31.3, 1.86, 15.7 | 32.0, 1.81, 12.6 | 33.0, 1.93, 13.4 | 50.5, 1.66, 17.0 | 44.6, 1.86, 17.9 |
+| TCP flow  | D     | 37.7, 1.87, 9.7  | 67.0, 1.69, 11.9 | 61.5, 1.78, 10.8 | 67.1, 1.83, 11.3 | 69.0, 1.74, 21.0 | 82.7, 1.70, 15.9 |
+
+Mean over the six baseline and loss cells: below fit s / MOS / stalled s, and quick downs (a down
+within 15 s of an up) from a rung that still fit, in all 30 sessions:
+
+| Bands     | Below fit | MOS  | Stalled | Quick downs, rung fit |
+| --------- | --------- | ---- | ------- | --------------------- |
+| 2.3 / 1.5 | 84.5      | 2.96 | 2.9     | 0                     |
+| 2.3 / 1.2 | 87.2      | 2.92 | 2.4     | 1                     |
+| 1.8 / 1.5 | 59.4      | 2.90 | 4.1     | 23                    |
+| 1.8 / 1.2 | 44.4      | 3.10 | 3.9     | 9                     |
+| 1.5 / 1.5 | 47.4      | 2.83 | 5.4     | 37                    |
+| 1.5 / 1.2 | 38.7      | 2.95 | 5.0     | 15                    |
+
+- `UP` 2.3 is SWMA's main flaw: with it SWMA stays below fit on D for 94 s whatever `DOWN` is.
+  `UP` 1.8 or 1.5 halves the time below fit at baseline and with loss.
+- `DOWN` 1.5 undoes ups that fit: 23 and 37 quick downs from a fitting rung against 9 and 15 with
+  1.2. On D at baseline, 1.8 / 1.5 is 56 s below fit against 23 s with 1.2.
+- 1.8 / 1.2 has the best mean MOS on every trace (A 2.21, B 2.75, D 3.04 over all nine cells).
+  1.5 / 1.2 is least below fit but stalls more and, under the TCP flow, takes 3–4 wrong ups a
+  session on B and D (1.8 / 1.2: 0–1).
+- The cost: about 1 s more stalling than the demo's bands at baseline and loss, mostly on A after
+  the link falls (8.5 s against 7.0 s at baseline).
+- Under the TCP flow no setting helps: MOS 1.6–1.9 everywhere. Cross D is confounded by the run:
+  the cross run's last 23 sessions failed (below), so the five variants' D cells are from
+  `sweep1-crossD2`, three hours later, while `swma`'s are from the first run. `u23-d12` read 52 s
+  below fit in its two first-run sessions against 72–91 s in the second run.
+
+The harness hang: from 00:17 every headless Chrome on hp loaded no page. hp's GNOME Keyring
+daemon (running since 2026-12-11) had hit its 1024 open files: each Chrome the harness started
+left a connection open to it. The full keyring also blocked the user's desktop login on hp.
+Chrome now runs with `--password-store=basic` (`experiment.sh`), so it never asks the keyring.
 
 ### The probe-confirmed rung held until a stall (`trig5-base`, `trig5-loss`, `trig5-cross`, 2026-12-14)
 
@@ -1330,3 +1391,7 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   top. `trig5-*` showed SWMA's own bands are the problem: `DOWN` 1.5 sends a fitting 2000k down on
   D, `UP` 2.3 never lets SWMA alone up there. Built the buffer release of the hold (under 0.5 s)
   and SWMA's bands per method name; queued the band sweep (`sweep1-*`, 270 sessions).
+- 2026-12-15: the band sweep (`sweep1-*`) is scored: `UP` 1.8, `DOWN` 1.2 is SWMA's best (MOS
+  3.10 against 2.96 at baseline and loss, below fit 44 s against 85 s). The cross run's last 23
+  sessions failed: hp's GNOME Keyring had run out of open files from the harness's Chrome starts.
+  Chrome now uses `--password-store=basic`; the D cells reran as `sweep1-crossD2`.

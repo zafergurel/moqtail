@@ -379,7 +379,10 @@ its stalls there fall to 4–6 s; but SWMA's down rule then undoes probe-led ups
 fit, which shrinks S's gain there. Since D23 a rung probes confirmed stays until the player stalls on
 it; the hold is the probe layer's, so any rule keeps its own logic and probing stays optional. Rerun
 with it (`trig5-*`), S takes D −61 % below fit at baseline (MOS 3.51 → 4.01); a held rung the
-link fell just under waits for a stall (open).
+link fell just under waits for a stall, or since then for the forward buffer to fall under 0.5 s.
+SWMA's own bands come first (D24): a sweep of `UP` and `DOWN` (`sweep1-*`) found 1.8 and 1.2 best
+(MOS 3.10 against the demo's 2.96 at baseline and loss, below fit 44 s against 85 s), so part 2
+runs SWMA as `swma-u18-d12` and the probe arms rerun on top of it.
 
 ### Stages
 
