@@ -499,7 +499,8 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
       needed), with no probes, on A, B and D at baseline, with loss and with the TCP flow.
       Done (`sweep1-*`, 2026-12-15): `UP` 1.8, `DOWN` 1.2.
 - [ ] Rerun the probe arms on top of `swma-u18-d12` (`swma-u18-d12-gate`, `-stuck`, `-probe`),
-      at baseline, with loss and with the TCP flow. Decide whether D23's hold stays.
+      at baseline, with loss and with the TCP flow. Decide whether D23's hold stays. Running as
+      `trig6-*` (135 sessions, 2026-12-15); SWMA alone is `sweep1-*`'s `swma-u18-d12`.
 - [ ] The relay's scaling with cores, a model parameter (the user, 2026-12-05): one core cost
       0.088 % of a core per 1 Mbps viewer against 0.167 % on all 12 threads, so cores add
       capacity with diminishing returns. `--relay-cpu` takes a list of physical cores;
@@ -1395,3 +1396,4 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   3.10 against 2.96 at baseline and loss, below fit 44 s against 85 s). The cross run's last 23
   sessions failed: hp's GNOME Keyring had run out of open files from the harness's Chrome starts.
   Chrome now uses `--password-store=basic`; the D cells reran as `sweep1-crossD2`.
+- 2026-12-15: the user's call: the full rerun of the probe arms on `swma-u18-d12` (`trig6-*`).
