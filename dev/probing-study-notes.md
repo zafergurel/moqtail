@@ -19,7 +19,7 @@ As of 2026-12-15.
 
 - **On SWMA's best bands the gate is what probing adds (`trig6-*`).** On `swma-u18-d12` the gate
   raises the mean MOS from 2.67 to 2.80 and cuts stalls from 7.6 s to 4.9 s a session over the
-  nine cells; it has the most stalls removed in 8 of 9 cells and stops SWMA's wrong ups under the
+  nine cells; fewer stalls in 8 of 9 cells, and it stops SWMA's wrong ups under the
   TCP flow. It costs time below fit (42 → 67 s): ups wait 5–7 s for the probe, and under the TCP
   flow it vetoes most ups. The stuck timer no longer helps (MOS 2.52; SWMA is rarely stuck now).
   D23's hold is mixed: about half the held episodes kept a rung that fit, half delayed a right down
@@ -933,14 +933,14 @@ Mean over the nine cells: below fit s / MOS / stalled s.
 - The cost is time below fit in every cell: an up waits 5–7 s for the probe's verdict (15 s on
   D with loss), and under the TCP flow the gate vetoes most ups (B: 16 of 23 wants vetoed, D: 5 of
   6), so it sits below fit 98–112 s there. The live delay while probing is 116–487 ms p95 at
-  baseline and loss, 1.4–2.6 s under the TCP flow.
+  baseline and loss (704 ms with both triggers on B with loss), 1.4–2.6 s under the TCP flow.
 - The stuck timer has nothing to do: SWMA at 1.8 / 1.2 gets itself unstuck (0–1 probe-led ups per
   cell). Its probes cost stalls: MOS 2.52 against 2.67. The −61 % on D of `trig5-*` was the stuck
   timer making up for `UP` 2.3.
 - Both triggers land between the gate and the stuck timer, the stuck timer's stalls included.
 - D23's hold acts after gate-led ups too: 57 held episodes at baseline and loss. 29 kept a rung
-  that still fit (D, and A with loss); 27 held a rung the link no longer carried (all on B),
-  which ended in a stall and then the down. The gate arm still stalls less than SWMA alone, so the
+  that still fit (D, and A with loss); 27 held a rung the link no longer carried (26 on B), and
+  most ended in a stall and then the down. The gate arm still stalls less than SWMA alone, so the
   hold costs less than the gate gains, but this run can't split the two.
 
 ### SWMA's band sweep (`sweep1-base`, `sweep1-loss`, `sweep1-cross`, `sweep1-crossD2`, 2026-12-15)
