@@ -383,7 +383,7 @@ start_video_publisher() {
     nohup python3 scripts/probing/player/serve.py $PUBLISH_PAGE_PORT $REMOTE_DIR/publish.jsonl $VIDEO \
       > $REMOTE_DIR/publisher-serve.log 2>&1 < /dev/null & echo \$! > $REMOTE_DIR/publisher-serve.pid; sleep 1; \
     nohup google-chrome --headless=new --user-data-dir=$REMOTE_DIR/chrome-publisher --no-first-run \
-      --autoplay-policy=no-user-gesture-required '$page' \
+      --password-store=basic --autoplay-policy=no-user-gesture-required '$page' \
       > $REMOTE_DIR/publisher-chrome.log 2>&1 < /dev/null & echo \$! > $REMOTE_DIR/publisher-chrome.pid"
 
   local waited
@@ -650,8 +650,9 @@ run_player_cell() {
     sample_flows > "$out.flows.csv" &
     flows_pid=$!
   fi
+  # Off GNOME Keyring: with no desktop session its unlock prompt fails and Chrome never loads the page
   google-chrome --headless=new --user-data-dir="$OUTPUT_DIR/.chrome" --no-first-run \
-    --autoplay-policy=no-user-gesture-required \
+    --password-store=basic --autoplay-policy=no-user-gesture-required \
     "http://127.0.0.1:$PLAY_PAGE_PORT/play.html?source=$source&certHash=$CERT_HASH&$(player_query "$method")" \
     > "$out.chrome.log" 2>&1 < /dev/null &
   local chrome_pid=$!
