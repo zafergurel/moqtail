@@ -17,6 +17,15 @@ How to keep it:
 
 As of 2026-12-15.
 
+- **On SWMA's best bands the gate is what probing adds (`trig6-*`).** On `swma-u18-d12` the gate
+  raises the mean MOS from 2.67 to 2.80 and cuts stalls from 7.6 s to 4.9 s a session over the
+  nine cells; it has the most stalls removed in 8 of 9 cells and stops SWMA's wrong ups under the
+  TCP flow. It costs time below fit (42 → 67 s): ups wait 5–7 s for the probe, and under the TCP
+  flow it vetoes most ups. The stuck timer no longer helps (MOS 2.52; SWMA is rarely stuck now).
+  D23's hold is mixed: about half the held episodes kept a rung that fit, half delayed a right down
+  until a stall. Open: a gate arm with the hold off decides D23. See findings, "The probe arms on
+  SWMA's best bands".
+
 - **SWMA's best bands (D24, `sweep1-*`): `UP` 1.8, `DOWN` 1.2 (`swma-u18-d12`).** Over baseline
   and loss, against the demo's 2.3 and 1.5: MOS 3.10 against 2.96, below fit 44 s against 85 s,
   stalls 3.9 s against 2.9 s. The best mean MOS of the six on every trace; under the TCP flow no
@@ -499,8 +508,10 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
       needed), with no probes, on A, B and D at baseline, with loss and with the TCP flow.
       Done (`sweep1-*`, 2026-12-15): `UP` 1.8, `DOWN` 1.2.
 - [ ] Rerun the probe arms on top of `swma-u18-d12` (`swma-u18-d12-gate`, `-stuck`, `-probe`),
-      at baseline, with loss and with the TCP flow. Decide whether D23's hold stays. Running as
-      `trig6-*` (135 sessions, 2026-12-15); SWMA alone is `sweep1-*`'s `swma-u18-d12`.
+      at baseline, with loss and with the TCP flow. Decide whether D23's hold stays. Done
+      (`trig6-*`, 2026-12-15): the gate helps, the stuck timer doesn't; the hold is mixed.
+- [ ] Decide D23 with a gate arm on `swma-u18-d12` with the hold off, against `trig6-*`'s gate
+      arm (a method suffix for the controller; 45 sessions). Needs the user's go.
 - [ ] The relay's scaling with cores, a model parameter (the user, 2026-12-05): one core cost
       0.088 % of a core per 1 Mbps viewer against 0.167 % on all 12 threads, so cores add
       capacity with diminishing returns. `--relay-cpu` takes a list of physical cores;
@@ -887,6 +898,50 @@ below fit / MOS / stalled s:
   At baseline and with loss it vetoed no right up; delay 3.4–5.3 s.
 - Live delay p95 on D while probing against around: 441 / 228 ms (stuck), 374 / 156 ms (both) at
   baseline; 238–261 / 263–281 ms with loss. Gate probes 112–173 against 134–213 ms.
+
+### The probe arms on SWMA's best bands (`trig6-base`, `trig6-loss`, `trig6-cross`, 2026-12-15)
+
+135 sessions, the gate, stuck and both arms on `swma-u18-d12`, none failed, D20–D23 and the buffer
+release built. SWMA alone is `sweep1-*`'s `swma-u18-d12` (its cross D cells from `sweep1-crossD2`).
+Seconds below fit / MOS / stalled s, the mean of 5 sessions:
+
+| Condition | Trace | SWMA 1.8 / 1.2   | + gate           | + stuck          | + both           |
+| --------- | ----- | ---------------- | ---------------- | ---------------- | ---------------- |
+| base      | A     | 43.5, 2.53, 8.5  | 54.0, 2.89, 4.5  | 43.3, 2.39, 9.4  | 56.5, 2.67, 7.3  |
+| base      | B     | 52.2, 3.15, 3.4  | 64.1, 3.16, 1.9  | 45.8, 2.96, 6.2  | 84.1, 3.01, 5.9  |
+| base      | D     | 23.2, 3.91, 1.2  | 35.7, 4.00, 0.9  | 31.0, 3.76, 1.5  | 36.7, 3.86, 0.6  |
+| loss 1 %  | A     | 46.2, 2.45, 6.2  | 59.8, 2.56, 4.9  | 51.7, 2.42, 8.1  | 58.0, 2.35, 7.0  |
+| loss 1 %  | B     | 50.6, 3.17, 2.0  | 85.5, 3.03, 2.0  | 66.2, 2.77, 5.5  | 97.5, 2.86, 3.3  |
+| loss 1 %  | D     | 50.7, 3.38, 1.9  | 69.8, 3.73, 0.6  | 70.6, 3.03, 3.2  | 63.1, 3.43, 1.1  |
+| TCP flow  | A     | 15.1, 1.66, 20.8 | 20.0, 1.75, 12.6 | 18.6, 1.64, 18.1 | 20.0, 1.73, 13.9 |
+| TCP flow  | B     | 33.0, 1.93, 13.4 | 98.1, 1.97, 9.6  | 53.6, 1.82, 20.6 | 93.4, 1.90, 9.2  |
+| TCP flow  | D     | 67.1, 1.83, 11.3 | 111.9, 2.08, 6.7 | 67.9, 1.86, 12.1 | 110.0, 2.07, 4.9 |
+
+Mean over the nine cells: below fit s / MOS / stalled s.
+
+| Arm            | Below fit | MOS  | Stalled |
+| -------------- | --------- | ---- | ------- |
+| SWMA 1.8 / 1.2 | 42.4      | 2.67 | 7.6     |
+| + gate         | 66.5      | 2.80 | 4.9     |
+| + stuck        | 49.9      | 2.52 | 9.4     |
+| + both         | 68.8      | 2.65 | 5.9     |
+
+- The gate is what probing adds to the tuned SWMA. MOS is higher or level in 8 of 9 cells
+  (lower on B with loss, 3.03 against 3.17) and stalls are fewer in 8 (level in the ninth). Under
+  the TCP flow it blocks SWMA's wrong ups (SWMA alone: 4 on A, 2 on B; the gate lets none through),
+  and stalls fall from 20.8 to 12.6 s on A and from 11.3 to 6.7 s on D.
+- The cost is time below fit in every cell: an up waits 5–7 s for the probe's verdict (15 s on
+  D with loss), and under the TCP flow the gate vetoes most ups (B: 16 of 23 wants vetoed, D: 5 of
+  6), so it sits below fit 98–112 s there. The live delay while probing is 116–487 ms p95 at
+  baseline and loss, 1.4–2.6 s under the TCP flow.
+- The stuck timer has nothing to do: SWMA at 1.8 / 1.2 gets itself unstuck (0–1 probe-led ups per
+  cell). Its probes cost stalls: MOS 2.52 against 2.67. The −61 % on D of `trig5-*` was the stuck
+  timer making up for `UP` 2.3.
+- Both triggers land between the gate and the stuck timer, the stuck timer's stalls included.
+- D23's hold acts after gate-led ups too: 57 held episodes at baseline and loss. 29 kept a rung
+  that still fit (D, and A with loss); 27 held a rung the link no longer carried (all on B),
+  which ended in a stall and then the down. The gate arm still stalls less than SWMA alone, so the
+  hold costs less than the gate gains, but this run can't split the two.
 
 ### SWMA's band sweep (`sweep1-base`, `sweep1-loss`, `sweep1-cross`, `sweep1-crossD2`, 2026-12-15)
 
@@ -1397,3 +1452,6 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   sessions failed: hp's GNOME Keyring had run out of open files from the harness's Chrome starts.
   Chrome now uses `--password-store=basic`; the D cells reran as `sweep1-crossD2`.
 - 2026-12-15: the user's call: the full rerun of the probe arms on `swma-u18-d12` (`trig6-*`).
+- 2026-12-15: `trig6-*` scored (135 sessions, none failed). On `swma-u18-d12` the gate helps
+  (MOS 2.67 → 2.80, stalls 7.6 → 4.9 s) at a cost in time below fit; the stuck timer no longer
+  does (MOS 2.52). D23's hold is half right, half late; a gate arm with the hold off would decide it.
