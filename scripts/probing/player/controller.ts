@@ -26,7 +26,8 @@
  * A rung probes confirmed stays until the player stalls on it or its forward buffer runs low: a
  * rule's down from it waits. The rule's estimate can sit under its own down band on a link the
  * probes showed has room, and acting on it would undo every probe-led up. A stall, or a buffer
- * draining toward one, is the evidence the probes were wrong or the link fell.
+ * draining toward one, is the evidence the probes were wrong or the link fell. A `-nohold` mode
+ * leaves that out, to measure what the hold does.
  */
 
 import { FullTrackName, GroupOrder, type DataObjectEvent } from 'moqtail'
@@ -41,7 +42,8 @@ import {
   type Rendition,
 } from 'moqtail/player'
 
-export type ProbeMode = 'none' | 'gate' | 'stuck' | 'probe'
+type Triggers = 'gate' | 'stuck' | 'probe'
+export type ProbeMode = 'none' | Triggers | `${Triggers}-nohold`
 
 /** What the controller did on a tick, for the harness log. */
 export interface Decision {
@@ -237,7 +239,7 @@ export abstract class LadderController implements AbrController {
   /** A down the rule wants, unless the rung is one probes confirmed and the player is doing fine on it. */
   protected down(ladder: Ladder, target: number, cause: Decision['cause'], at: number): void {
     const rung = this.#requested ?? ladder.playing.bitrate
-    if (keepsConfirmed(this.#confirmed, rung, this.#stallAt, this.forwardBuffer())) {
+    if (!this.#mode.endsWith('-nohold') && keepsConfirmed(this.#confirmed, rung, this.#stallAt, this.forwardBuffer())) {
       this.#pending.push({ action: 'Stay', cause: 'held' })
       return
     }
@@ -477,12 +479,13 @@ export function keepsConfirmed(
 
 /** Which probe triggers `mode` turns on. */
 export function triggersOf(mode: ProbeMode): { gate: boolean; stuck: boolean } {
-  return { gate: mode === 'gate' || mode === 'probe', stuck: mode === 'stuck' || mode === 'probe' }
+  const triggers = mode.replace(/-nohold$/, '')
+  return { gate: triggers === 'gate' || triggers === 'probe', stuck: triggers === 'stuck' || triggers === 'probe' }
 }
 
-/** A harness `abr` name: a rule, then `-probe` (both triggers), `-gate`, `-stuck` or nothing. */
+/** A harness `abr` name: a rule, then `-probe` (both triggers), `-gate`, `-stuck` or nothing, each also with `-nohold`. */
 export function parseRuleName(name: string): { rule: string; mode: ProbeMode } {
-  const match = /^(.*?)-(probe|gate|stuck)$/.exec(name)
+  const match = /^(.*?)-((?:probe|gate|stuck)(?:-nohold)?)$/.exec(name)
   return match ? { rule: match[1]!, mode: match[2] as ProbeMode } : { rule: name, mode: 'none' }
 }
 

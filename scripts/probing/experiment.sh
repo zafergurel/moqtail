@@ -158,14 +158,14 @@ die() { log "ERROR: $*"; exit 1; }
 
 # The browser player's harness ABR rules (player/swma.ts, player/dashjs.ts): alone, or with both
 # probe triggers (-probe), the gate only (-gate) or the stuck timer only (-stuck)
-RULES="(swma(-u[0-9]+-d[0-9]+)?|throughput|lolp)(-probe|-gate|-stuck)?"
+RULES="(swma(-u[0-9]+-d[0-9]+)?|throughput|lolp)(-probe|-gate|-stuck)?(-nohold)?"
 if [ -n "$TRACES" ]; then
   # One cell per method: the method takes the place of the probe, the trace that
   # of the rate.
   PROBES="$METHODS"; RATES="$TRACES"
   [[ "$TRACES" =~ ^[ABCD](,[ABCD])*$ ]] || die "--traces are A, B, C or D"
   [[ "$METHODS" =~ ^(none|paced|fetch|track|$RULES)(,(none|paced|fetch|track|$RULES))*$ ]] \
-    || die "--methods are none, paced, fetch, track, or a rule: swma, throughput, lolp, each also with -probe, -gate or -stuck"
+    || die "--methods are none, paced, fetch, track, or a rule: swma, throughput, lolp, each also with -probe, -gate or -stuck, and then -nohold"
 fi
 # The browser player's methods need the video publisher, the test client's the synthetic ones.
 PLAYER=false

@@ -67,6 +67,8 @@ for (const [name, [gate, stuck]] of Object.entries(modes)) {
   assert.deepEqual(triggersOf(mode), { gate, stuck }, name)
 }
 assert.deepEqual(parseRuleName('lolp-stuck'), { rule: 'lolp', mode: 'stuck' })
+assert.deepEqual(parseRuleName('swma-u18-d12-gate-nohold'), { rule: 'swma-u18-d12', mode: 'gate-nohold' })
+assert.deepEqual(triggersOf('gate-nohold'), { gate: true, stuck: false })
 
 // The stuck timer counts from the end of the rule's cool-off: an up at 0, SWMA ready at 15
 assert.equal(stuckDue(24.5, 0, 15), false)
