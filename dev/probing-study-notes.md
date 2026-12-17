@@ -21,8 +21,9 @@ As of 2026-12-17.
   Rerun of the stuck and both-triggers arms on `swma-u18-d12` with no hold. Over the nine cells:
   SWMA alone MOS 2.67, + gate 2.80, + stuck 2.45, + both 2.59. The stuck timer has a lower MOS
   than SWMA alone in all 9 cells and stalls more (9.5 against 7.6 s); adding it to the gate lowers
-  the MOS in 8 of 9 cells (one level). Part 2's probing method on SWMA is the gate. See findings,
-  "The stuck and both arms without the hold".
+  the MOS in 8 of 9 cells (one level). Part 2's probing method on SWMA is the gate, and the stuck
+  timer is removed from the code (the user's call, 2026-12-17). See findings, "The stuck and both
+  arms without the hold".
 
 - **D23's hold is gone (the user's call, 2026-12-17): a down the rule asks for always goes through.**
   The evidence: the gate arm on `swma-u18-d12` with the hold off
@@ -378,6 +379,11 @@ margin has one sensible target, the lowest rung. `downTarget` in `swma.ts`, chec
 with D21's down rule").
 
 ### D20. Measure the gate and the stuck timer apart (2026-12-11)
+
+**Outcome (2026-12-17):** the stuck timer is removed, the user's call after `trig8-*`. On
+`swma-u18-d12` it lowered the MOS in all 9 cells, with or without the hold. The probe controller
+now has one trigger, the gate (`-gate`); `-stuck` and `-probe` are gone. `trig*` results up to
+`trig8-*` ran with the timer in the code. What follows is the original decision.
 
 `pilot-base` to `pilot6-base` ran only SWMA alone against SWMA with both triggers (gate +
 stuck), so neither trigger's own effect was known. On A, B and D SWMA alone made no wrong
@@ -1544,3 +1550,5 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
 - 2026-12-17: the user's call: rerun the stuck and both arms without the hold (`trig8-*`, 90
   sessions, none failed). The stuck timer lowers the MOS in all 9 cells (2.45 against SWMA's 2.67);
   both triggers 2.59 against the gate's 2.80. The gate alone is part 2's probing method on SWMA.
+- 2026-12-17: the user's call: remove the stuck timer. The probe controller now only gates the
+  rule's ups (`-gate`); `-stuck` and `-probe` are gone from the player and `experiment.sh`.
