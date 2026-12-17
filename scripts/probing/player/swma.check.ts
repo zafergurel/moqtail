@@ -1,15 +1,6 @@
 // Self-check of swma.ts's pure rules: npx tsx scripts/probing/player/swma.check.ts
 import assert from 'node:assert/strict'
-import {
-  arrivalRate,
-  delayTrend,
-  keepsConfirmed,
-  parseRuleName,
-  probeRate,
-  probeVerdict,
-  stuckDue,
-  triggersOf,
-} from './controller'
+import { arrivalRate, delayTrend, parseRuleName, probeRate, probeVerdict, stuckDue, triggersOf } from './controller'
 import { downTarget, highestWithin, mayGo, SlidingAverage } from './swma'
 
 const average = new SlidingAverage(2)
@@ -67,8 +58,6 @@ for (const [name, [gate, stuck]] of Object.entries(modes)) {
   assert.deepEqual(triggersOf(mode), { gate, stuck }, name)
 }
 assert.deepEqual(parseRuleName('lolp-stuck'), { rule: 'lolp', mode: 'stuck' })
-assert.deepEqual(parseRuleName('swma-u18-d12-gate-nohold'), { rule: 'swma-u18-d12', mode: 'gate-nohold' })
-assert.deepEqual(triggersOf('gate-nohold'), { gate: true, stuck: false })
 
 // The stuck timer counts from the end of the rule's cool-off: an up at 0, SWMA ready at 15
 assert.equal(stuckDue(24.5, 0, 15), false)
@@ -77,10 +66,4 @@ assert.equal(stuckDue(25, 0, 15), true)
 assert.equal(stuckDue(10, 0, -Infinity), true)
 console.log('swma ok')
 
-assert.equal(keepsConfirmed(undefined, 1e6, -Infinity, 1), false) // no probe-led up
-assert.equal(keepsConfirmed({ bitrate: 1e6 }, 1e6, 50, 1), true) // not landed yet
-assert.equal(keepsConfirmed({ bitrate: 1e6, landedAt: 40 }, 1e6, 41, 1), true) // the switch's own stall
-assert.equal(keepsConfirmed({ bitrate: 1e6, landedAt: 40 }, 1e6, 45, 1), false) // stalled on the rung
-assert.equal(keepsConfirmed({ bitrate: 1e6, landedAt: 40 }, 2e6, -Infinity, 1), false) // another rung
-assert.equal(keepsConfirmed({ bitrate: 1e6, landedAt: 40 }, 1e6, -Infinity, 0.3), false) // the buffer runs low
 assert.equal(downTarget(ladder, 2.8e6, 4e6, 1.2), 2e6) // a looser down band keeps a higher rung

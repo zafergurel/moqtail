@@ -17,12 +17,12 @@ How to keep it:
 
 As of 2026-12-17.
 
-- **D23's hold earns nothing (`trig7-*`).** The gate arm on `swma-u18-d12` with the hold off
+- **D23's hold is gone (the user's call, 2026-12-17): a down the rule asks for always goes through.**
+  The evidence: the gate arm on `swma-u18-d12` with the hold off
   (`-nohold`) matches the gate arm with it: mean MOS 2.80 both, stalls 4.0 s against 4.9 s, below
   fit 71 s against 67 s, over the nine cells. Per cell the MOS goes either way within the noise of
   5 sessions (higher in 3, lower in 5, level in 1); stalls are fewer without the hold in 5 cells,
-  more in 2. Open: the user's call on dropping the hold (D23). See findings, "The gate without
-  the hold".
+  more in 2. See findings, "The gate without the hold".
 
 - **On SWMA's best bands the gate is what probing adds (`trig6-*`).** On `swma-u18-d12` the gate
   raises the mean MOS from 2.67 to 2.80 and cuts stalls from 7.6 s to 4.9 s a session over the
@@ -296,6 +296,13 @@ that fits. The demo's 2.3 and 1.5 stay the code's defaults; part 2 runs SWMA as 
 
 ### D23. A rung probes confirmed stays until the player stalls on it (2026-12-14)
 
+**Reverted (2026-12-17).** The user's call after `trig7-*`: when the rule asks for a down, it goes
+down, with no condition. On `swma-u18-d12` the gate arm without the hold had the same MOS (2.80),
+fewer stalls (4.0 against 4.9 s) and 5 s more below fit, so the hold earned nothing; the tuned
+`DOWN` 1.2 already stops most of the downs it was built against. The probe layer now only gates
+ups. The hold, `keepsConfirmed` and the `-nohold` suffix are gone from the controller; `trig5-*`,
+`trig6-*` and `trig7-*` ran with the code as it was. What follows is the original decision.
+
 With D22 SWMA's down rule acts during the cool-off, and on `trig4-*` it undid probe-led ups that
 still fit within 15 s: on D its estimate sits under 1.5 × the confirmed rung on a link the probes
 showed has room, so the probes and the rule contradicted each other, and the stuck timer's gain on
@@ -519,7 +526,7 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
       (`trig6-*`, 2026-12-15): the gate helps, the stuck timer doesn't; the hold is mixed.
 - [ ] Decide D23 with a gate arm on `swma-u18-d12` with the hold off, against `trig6-*`'s gate
       arm (a method suffix for the controller; 45 sessions). Run (`trig7-*`, 2026-12-16): the
-      hold earns nothing. Left: the user's call on dropping it.
+      hold earns nothing. Decided: dropped (D23 reverted, 2026-12-17).
 - [ ] The relay's scaling with cores, a model parameter (the user, 2026-12-05): one core cost
       0.088 % of a core per 1 Mbps viewer against 0.167 % on all 12 threads, so cores add
       capacity with diminishing returns. `--relay-cpu` takes a list of physical cores;
@@ -1496,3 +1503,5 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
 - 2026-12-17: `trig7-*` scored. Without D23's hold the gate arm has the same MOS (2.80), fewer
   stalls (4.0 against 4.9 s) and 5 s more below fit. The hold earns nothing; dropping it is the
   user's call.
+- 2026-12-17: the user's call: drop the hold. When the rule asks for a down, it goes down with no
+  condition; probes only gate ups. D23 reverted, `-nohold` removed with it.

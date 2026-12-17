@@ -22,12 +22,7 @@
  * (an up the rule wants waits for a passing probe for its target) and a stuck timer (the rule could
  * have gone up for `STUCK_AFTER` s and didn't: probe the next rung). `mode` turns on the gate (`gate`), the stuck timer
  * (`stuck`), both (`probe`) or neither (`none`). An up on probe evidence needs two passes in a row.
- *
- * A rung probes confirmed stays until the player stalls on it or its forward buffer runs low: a
- * rule's down from it waits. The rule's estimate can sit under its own down band on a link the
- * probes showed has room, and acting on it would undo every probe-led up. A stall, or a buffer
- * draining toward one, is the evidence the probes were wrong or the link fell. A `-nohold` mode
- * leaves that out, to measure what the hold does.
+ * Probes only gate ups: every down the rule asks for goes through.
  */
 
 import { FullTrackName, GroupOrder, type DataObjectEvent } from 'moqtail'
@@ -42,8 +37,7 @@ import {
   type Rendition,
 } from 'moqtail/player'
 
-type Triggers = 'gate' | 'stuck' | 'probe'
-export type ProbeMode = 'none' | Triggers | `${Triggers}-nohold`
+export type ProbeMode = 'none' | 'gate' | 'stuck' | 'probe'
 
 /** What the controller did on a tick, for the harness log. */
 export interface Decision {
@@ -62,7 +56,6 @@ export interface Decision {
     | 'unsure'
     | 'refused'
     | 'confirm'
-    | 'held'
   playing: number
   switchedTo?: number
   estimateBps: number
@@ -83,9 +76,6 @@ export interface Ladder {
 /** `sent` is the relay's send stamp, wall-clock seconds. */
 export type Arrival = { at: number; bytes: number; sent?: number }
 
-/** A probe-led up: its rung, and when that rung started playing. */
-export type Confirmed = { bitrate: number; landedAt?: number }
-
 // The probe triggers, from part 1
 const TICK_MS = 500
 const STUCK_AFTER = 10
@@ -104,10 +94,6 @@ const TREND_CONFIDENCE = 2
 const PASS_FRESH = 10
 const PROBE_NAMESPACE = '.session/.probe'
 const PROBE_PRIORITY = 255
-/** Stalls starting this soon after a switch lands are the switch's own (most last under a second). */
-const SWITCH_SETTLE = 2.5
-/** Below this forward buffer (s) a held down goes through: the live buffer sits near 1 s. */
-const BUFFER_LOW = 0.5
 
 interface Probe {
   track: string
@@ -140,7 +126,6 @@ export abstract class LadderController implements AbrController {
   #probeEndedAt = -Infinity
   /** The pass waiting for a second one in a row. */
   #passed: { target: number; at: number } | undefined
-  #confirmed: Confirmed | undefined
   /** Every probe track asked for: their objects keep coming after a probe is judged. */
   readonly #probeTracks = new Set<string>()
   /** The bitrate of the switch asked for last, until it plays. */
@@ -236,14 +221,8 @@ export abstract class LadderController implements AbrController {
     this.#startProbe(ladder.playing.bitrate, target, 'gate', at)
   }
 
-  /** A down the rule wants, unless the rung is one probes confirmed and the player is doing fine on it. */
+  /** A down the rule wants: always straight away. */
   protected down(ladder: Ladder, target: number, cause: Decision['cause'], at: number): void {
-    const rung = this.#requested ?? ladder.playing.bitrate
-    if (!this.#mode.endsWith('-nohold') && keepsConfirmed(this.#confirmed, rung, this.#stallAt, this.forwardBuffer())) {
-      this.#pending.push({ action: 'Stay', cause: 'held' })
-      return
-    }
-
     this.#switch(ladder, target, 'Down', cause, at)
   }
 
@@ -278,7 +257,6 @@ export abstract class LadderController implements AbrController {
     }
 
     if (this.#requested === ladder.playing.bitrate) this.#requested = undefined
-    if (this.#confirmed?.bitrate === ladder.playing.bitrate) this.#confirmed.landedAt ??= at
     const pending = this.#pending.length > 0 ? this.#pending : [{}]
     this.#pending = []
     for (const event of pending) {
@@ -438,8 +416,6 @@ export abstract class LadderController implements AbrController {
 
     this.#switchedAt = at
     this.#passed = undefined
-    // Only a probe-led up has these causes
-    this.#confirmed = action === 'Up' && (cause === 'gate' || cause === 'stuck') ? { bitrate } : undefined
     if (action === 'Up') {
       this.#upAt = at
       this.#probeFailures = 0
@@ -461,31 +437,14 @@ export function stuckDue(at: number, calmSince: number, readyAt: number): boolea
   return at - Math.max(calmSince, readyAt) >= STUCK_AFTER
 }
 
-/**
- * Whether a rule's down from `rung` waits: probes confirmed it, no stall began after it settled,
- * and the forward buffer (s) isn't running low.
- */
-export function keepsConfirmed(
-  confirmed: Confirmed | undefined,
-  rung: number,
-  stallAt: number,
-  buffer: number,
-): boolean {
-  if (confirmed === undefined || confirmed.bitrate !== rung) return false
-  if (buffer < BUFFER_LOW) return false
-
-  return confirmed.landedAt === undefined || stallAt < confirmed.landedAt + SWITCH_SETTLE
-}
-
 /** Which probe triggers `mode` turns on. */
 export function triggersOf(mode: ProbeMode): { gate: boolean; stuck: boolean } {
-  const triggers = mode.replace(/-nohold$/, '')
-  return { gate: triggers === 'gate' || triggers === 'probe', stuck: triggers === 'stuck' || triggers === 'probe' }
+  return { gate: mode === 'gate' || mode === 'probe', stuck: mode === 'stuck' || mode === 'probe' }
 }
 
-/** A harness `abr` name: a rule, then `-probe` (both triggers), `-gate`, `-stuck` or nothing, each also with `-nohold`. */
+/** A harness `abr` name: a rule, then `-probe` (both triggers), `-gate`, `-stuck` or nothing. */
 export function parseRuleName(name: string): { rule: string; mode: ProbeMode } {
-  const match = /^(.*?)-((?:probe|gate|stuck)(?:-nohold)?)$/.exec(name)
+  const match = /^(.*?)-(probe|gate|stuck)$/.exec(name)
   return match ? { rule: match[1]!, mode: match[2] as ProbeMode } : { rule: name, mode: 'none' }
 }
 
