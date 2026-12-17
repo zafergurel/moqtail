@@ -946,7 +946,7 @@ as now). Seconds below fit / MOS / stalled s, the mean of 5 sessions:
   2.80. With the hold it was 2.65.
 - On the tuned bands SWMA is rarely stuck: 0–4 stuck probes a session. The ups they lead to cost
   more than they gain: the stuck probe's live p95 is 370–700 ms against the gate's 120–200 ms at
-  baseline and loss, and the rung it reaches stalls more often.
+  baseline and loss.
 - So part 2's probing method on SWMA is the gate alone: MOS 2.67 → 2.80, stalls 7.6 → 4.0 s, at
   29 s more below fit a session.
 
