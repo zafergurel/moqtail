@@ -17,6 +17,11 @@ How to keep it:
 
 As of 2026-12-17.
 
+- **`DOWN` 1.2 holds below the first grid (`sweep2-*`).** At `UP` 1.8, `DOWN` 1.0 and 0.8 have
+  no better MOS (2.60, 2.65 against 2.67) and stall more (9.0, 9.1 against 7.6 s) over the nine
+  cells. The MOS is flat from 0.8 to 1.2; 1.2 stalls least. `swma-u18-d12` stays SWMA's best
+  setting of the bands tried; its window, signal count, cool-off and startup are the demo's.
+
 - **Without the hold, the gate alone is what probing adds; the stuck timer hurts (`trig8-*`).**
   Rerun of the stuck and both-triggers arms on `swma-u18-d12` with no hold. Over the nine cells:
   SWMA alone MOS 2.67, + gate 2.80, + stuck 2.45, + both 2.59. The stuck timer has a lower MOS
@@ -302,6 +307,10 @@ Result (2026-12-15): `UP` 1.8, `DOWN` 1.2 (findings, "SWMA's band sweep"). `UP` 
 wrong ups under the TCP flow. `DOWN` 1.2 beats 1.5 at either `UP`: fewer quick downs from a rung
 that fits. The demo's 2.3 and 1.5 stay the code's defaults; part 2 runs SWMA as `swma-u18-d12`.
 
+Below the grid (2026-12-17, `sweep2-*`): 1.2 was the lowest `DOWN` tried, so the sweep went on to
+1.0 and 0.8 at `UP` 1.8. Neither beats 1.2: MOS 2.60 and 2.65 against 2.67, stalls 9.0 and 9.1 s
+against 7.6 s over the nine cells. 1.2 stays (findings, "SWMA's band sweep below 1.2").
+
 ### D23. A rung probes confirmed stays until the player stalls on it (2026-12-14)
 
 **Reverted (2026-12-17).** The user's call after `trig7-*`: when the rule asks for a down, it goes
@@ -533,7 +542,8 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
       when the forward buffer is under 0.5 s (the user's call). The buffer warns only 1–3 s ahead.
 - [ ] Find SWMA's best settings on its own (D24): sweep `UP` and `DOWN` (and the window if
       needed), with no probes, on A, B and D at baseline, with loss and with the TCP flow.
-      Done (`sweep1-*`, 2026-12-15): `UP` 1.8, `DOWN` 1.2.
+      Done (`sweep1-*`, 2026-12-15): `UP` 1.8, `DOWN` 1.2. Below the grid (`sweep2-*`,
+      2026-12-17): `DOWN` 1.0 and 0.8 no better; 1.2 stays.
 - [ ] Rerun the probe arms on top of `swma-u18-d12` (`swma-u18-d12-gate`, `-stuck`, `-probe`),
       at baseline, with loss and with the TCP flow. Decide whether D23's hold stays. Done
       (`trig6-*`, 2026-12-15): the gate helps, the stuck timer doesn't; the hold is mixed.
@@ -1027,6 +1037,33 @@ Mean over the nine cells: below fit s / MOS / stalled s.
   that still fit (D, and A with loss); 27 held a rung the link no longer carried (26 on B), and
   most ended in a stall and then the down. The gate arm still stalls less than SWMA alone, so the
   hold costs less than the gate gains, but this run can't split the two.
+
+### SWMA's band sweep below 1.2 (`sweep2-base`, `sweep2-loss`, `sweep2-cross`, 2026-12-17)
+
+90 sessions, `swma-u18-d10` and `swma-u18-d08`, none failed: `DOWN` 1.2 was the edge of the first
+sweep. `swma-u18-d12` is `sweep1-*`'s (its cross D cells from `sweep1-crossD2`), run three days
+earlier. Seconds below fit / MOS / stalled s, the mean of 5 sessions:
+
+| Condition | Trace | `DOWN` 1.2       | `DOWN` 1.0       | `DOWN` 0.8       |
+| --------- | ----- | ---------------- | ---------------- | ---------------- |
+| base      | A     | 43.5, 2.53, 8.5  | 43.8, 2.46, 5.6  | 43.8, 2.29, 7.7  |
+| base      | B     | 52.2, 3.15, 3.4  | 43.2, 3.26, 4.5  | 49.7, 3.04, 4.1  |
+| base      | D     | 23.2, 3.91, 1.2  | 26.0, 3.83, 1.7  | 17.5, 4.03, 1.2  |
+| loss      | A     | 46.2, 2.45, 6.2  | 44.9, 2.30, 9.1  | 43.4, 2.38, 8.4  |
+| loss      | B     | 50.6, 3.17, 2.0  | 61.2, 2.78, 6.1  | 43.7, 3.02, 6.6  |
+| loss      | D     | 50.7, 3.38, 1.9  | 46.8, 3.41, 2.1  | 23.0, 3.71, 1.2  |
+| cross     | A     | 15.1, 1.66, 20.8 | 16.5, 1.72, 23.2 | 18.3, 1.82, 18.7 |
+| cross     | B     | 33.0, 1.93, 13.4 | 50.6, 1.95, 16.7 | 38.2, 1.86, 19.8 |
+| cross     | D     | 67.1, 1.83, 11.3 | 71.0, 1.72, 12.3 | 73.0, 1.74, 14.5 |
+| mean      |       | 42.4, 2.67, 7.6  | 44.9, 2.60, 9.0  | 39.0, 2.65, 9.1  |
+
+- The MOS is flat: per cell, 1.0 is higher than 1.2 in 4 and lower in 5, 0.8 higher in 3 and
+  lower in 6. Neither trend runs with the band.
+- The lower bands stall more: 1.0 in 8 of 9 cells, 0.8 in 5. A band under 1.2 keeps a rung while
+  the estimate is already under it, and on A and B the link has fallen by then.
+- 0.8 has the least time below fit on D (base 17.5 s, loss 23.0 s): where the link has room,
+  staying pays. It doesn't carry to A and B.
+- So 1.2 stays: the same MOS, the fewest stalls. The best `DOWN` lies inside the swept range.
 
 ### SWMA's band sweep (`sweep1-base`, `sweep1-loss`, `sweep1-cross`, `sweep1-crossD2`, 2026-12-15)
 
@@ -1552,3 +1589,5 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   both triggers 2.59 against the gate's 2.80. The gate alone is part 2's probing method on SWMA.
 - 2026-12-17: the user's call: remove the stuck timer. The probe controller now only gates the
   rule's ups (`-gate`); `-stuck` and `-probe` are gone from the player and `experiment.sh`.
+- 2026-12-17: the user's call: extend the band sweep below `DOWN` 1.2 (`sweep2-*`, 90 sessions,
+  none failed). `DOWN` 1.0 and 0.8 at `UP` 1.8: no better MOS, more stalls. 1.2 stays.
