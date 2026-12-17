@@ -17,6 +17,13 @@ How to keep it:
 
 As of 2026-12-17.
 
+- **Without the hold, the gate alone is what probing adds; the stuck timer hurts (`trig8-*`).**
+  Rerun of the stuck and both-triggers arms on `swma-u18-d12` with no hold. Over the nine cells:
+  SWMA alone MOS 2.67, + gate 2.80, + stuck 2.45, + both 2.59. The stuck timer has a lower MOS
+  than SWMA alone in all 9 cells and stalls more (9.5 against 7.6 s); adding it to the gate lowers
+  the MOS in 8 of 9 cells (one level). Part 2's probing method on SWMA is the gate. See findings,
+  "The stuck and both arms without the hold".
+
 - **D23's hold is gone (the user's call, 2026-12-17): a down the rule asks for always goes through.**
   The evidence: the gate arm on `swma-u18-d12` with the hold off
   (`-nohold`) matches the gate arm with it: mean MOS 2.80 both, stalls 4.0 s against 4.9 s, below
@@ -914,6 +921,35 @@ below fit / MOS / stalled s:
 - Live delay p95 on D while probing against around: 441 / 228 ms (stuck), 374 / 156 ms (both) at
   baseline; 238–261 / 263–281 ms with loss. Gate probes 112–173 against 134–213 ms.
 
+### The stuck and both arms without the hold (`trig8-base`, `trig8-loss`, `trig8-cross`, 2026-12-17)
+
+90 sessions, `swma-u18-d12-stuck` and `swma-u18-d12-probe` on the code with no hold (D23
+reverted), none failed. SWMA alone is `sweep1-*`'s, the gate is `trig7-*`'s (the same code path
+as now). Seconds below fit / MOS / stalled s, the mean of 5 sessions:
+
+| Condition | Trace | SWMA 1.8 / 1.2   | + gate           | + stuck          | + both           |
+| --------- | ----- | ---------------- | ---------------- | ---------------- | ---------------- |
+| base      | A     | 43.5, 2.53, 8.5  | 54.9, 2.84, 4.0  | 41.6, 2.42, 9.3  | 56.0, 2.63, 6.3  |
+| base      | B     | 52.2, 3.15, 3.4  | 66.4, 3.09, 1.9  | 58.3, 2.67, 6.1  | 69.4, 2.79, 4.4  |
+| base      | D     | 23.2, 3.91, 1.2  | 55.0, 4.16, 0.0  | 40.2, 3.44, 2.0  | 34.5, 3.83, 0.6  |
+| loss      | A     | 46.2, 2.45, 6.2  | 66.8, 2.56, 4.9  | 47.3, 2.38, 5.1  | 73.3, 2.49, 4.5  |
+| loss      | B     | 50.6, 3.17, 2.0  | 72.8, 3.24, 2.6  | 65.8, 2.73, 7.6  | 80.7, 3.00, 3.1  |
+| loss      | D     | 50.7, 3.38, 1.9  | 93.8, 3.59, 0.4  | 57.7, 3.20, 2.9  | 92.8, 3.11, 1.2  |
+| cross     | A     | 15.1, 1.66, 20.8 | 20.0, 1.71, 12.9 | 18.5, 1.64, 18.7 | 20.0, 1.71, 15.9 |
+| cross     | B     | 33.0, 1.93, 13.4 | 97.9, 2.04, 5.2  | 52.7, 1.86, 19.8 | 96.8, 1.90, 11.6 |
+| cross     | D     | 67.1, 1.83, 11.3 | 114.8, 1.99, 4.1 | 82.0, 1.72, 13.9 | 114.7, 1.88, 5.7 |
+| mean      |       | 42.4, 2.67, 7.6  | 71.4, 2.80, 4.0  | 51.6, 2.45, 9.5  | 70.9, 2.59, 5.9  |
+
+- The stuck timer lowers the MOS against SWMA alone in all 9 cells, and the stalls rise (7.6 →
+  9.5 s). With the hold (`trig6-*`) it was 2.52; without it 2.45.
+- Both triggers sit under the gate alone in 8 of 9 cells (level on cross A): MOS 2.59 against
+  2.80. With the hold it was 2.65.
+- On the tuned bands SWMA is rarely stuck: 0–4 stuck probes a session. The ups they lead to cost
+  more than they gain: the stuck probe's live p95 is 370–700 ms against the gate's 120–200 ms at
+  baseline and loss, and the rung it reaches stalls more often.
+- So part 2's probing method on SWMA is the gate alone: MOS 2.67 → 2.80, stalls 7.6 → 4.0 s, at
+  29 s more below fit a session.
+
 ### The gate without the hold (`trig7-base`, `trig7-loss`, `trig7-cross`, 2026-12-16)
 
 45 sessions, `swma-u18-d12-gate-nohold`: the gate on SWMA's best bands, with D23's hold off (the
@@ -1505,3 +1541,6 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   user's call.
 - 2026-12-17: the user's call: drop the hold. When the rule asks for a down, it goes down with no
   condition; probes only gate ups. D23 reverted, `-nohold` removed with it.
+- 2026-12-17: the user's call: rerun the stuck and both arms without the hold (`trig8-*`, 90
+  sessions, none failed). The stuck timer lowers the MOS in all 9 cells (2.45 against SWMA's 2.67);
+  both triggers 2.59 against the gate's 2.80. The gate alone is part 2's probing method on SWMA.

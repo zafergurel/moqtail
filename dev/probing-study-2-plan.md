@@ -386,7 +386,9 @@ runs SWMA as `swma-u18-d12` and the probe arms rerun on top of it. Rerun (`trig6
 is what probing adds: MOS 2.67 → 2.80 and stalls 7.6 → 4.9 s over the nine cells, at a cost in
 time below fit (42 → 67 s); the stuck timer no longer helps (MOS 2.52). The gate with D23's
 hold off (`trig7-*`) has the same MOS (2.80) and fewer stalls (4.0 s), so the hold earns nothing and is
-gone: probes only gate ups, and every down the rule asks for goes through.
+gone: probes only gate ups, and every down the rule asks for goes through. Rerun without it
+(`trig8-*`), the stuck timer lowers the MOS in every cell (2.45) and both triggers sit under the
+gate alone (2.59), so the gate alone is part 2's probing method on SWMA.
 
 ### Stages
 
