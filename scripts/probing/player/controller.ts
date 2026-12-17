@@ -18,10 +18,8 @@
  * What every harness ABR rule (SWMA, dash.js's throughput rule, LoL+) shares: the video ladder,
  * the switch to the lowest rung at the start, switching, and the track probes.
  *
- * A rule only reads the media and asks for ups and downs. Two triggers add track probes: a gate
- * (an up the rule wants waits for a passing probe for its target) and a stuck timer (the rule could
- * have gone up for `STUCK_AFTER` s and didn't: probe the next rung). `mode` turns on the gate (`gate`), the stuck timer
- * (`stuck`), both (`probe`) or neither (`none`). An up on probe evidence needs two passes in a row.
+ * A rule only reads the media and asks for ups and downs. With `mode` `gate`, an up the rule wants
+ * waits for a passing track probe for its target; an up on probe evidence needs two passes in a row.
  * Probes only gate ups: every down the rule asks for goes through.
  */
 
@@ -33,11 +31,10 @@ import {
   type MediaSinkElement,
   type MediaSourceElement,
   type MOQtailPlayer,
-  type PlayerState,
   type Rendition,
 } from 'moqtail/player'
 
-export type ProbeMode = 'none' | 'gate' | 'stuck' | 'probe'
+export type ProbeMode = 'none' | 'gate'
 
 /** What the controller did on a tick, for the harness log. */
 export interface Decision {
@@ -51,7 +48,6 @@ export interface Decision {
     | 'history'
     | 'lolp'
     | 'gate'
-    | 'stuck'
     | 'veto'
     | 'unsure'
     | 'refused'
@@ -78,7 +74,6 @@ export type Arrival = { at: number; bytes: number; sent?: number }
 
 // The probe triggers, from part 1
 const TICK_MS = 500
-const STUCK_AFTER = 10
 const BACKOFF = [5, 10, 20, 40]
 const UP_MARGIN = 0.9
 const UNSATURATED = 0.95
@@ -99,7 +94,6 @@ interface Probe {
   track: string
   target: number
   rate: number
-  cause: 'gate' | 'stuck'
   startedAt: number
   arrivals: Arrival[]
   ended: boolean
@@ -115,12 +109,8 @@ export abstract class LadderController implements AbrController {
   #player: MOQtailPlayer | undefined
   #sink: MediaSinkElement | undefined
   #stop: (() => void) | undefined
-  #attachedAt = NaN
   #started = false
   #switchedAt = -Infinity
-  #upAt = -Infinity
-  #downAt = -Infinity
-  #stallAt = -Infinity
   #probe: Probe | undefined
   #probeFailures = 0
   #probeEndedAt = -Infinity
@@ -149,28 +139,15 @@ export abstract class LadderController implements AbrController {
     return () => {}
   }
 
-  /**
-   * When the rule may next go up on its own, in seconds of `now()`: the end of its cool-off. The
-   * stuck timer counts from then, so probes only add the ups the rule can't see.
-   */
-  protected get readyAt(): number {
-    return -Infinity
-  }
-
   /** When the last up or down happened, in seconds of `now()`. */
   protected get switchedAt(): number {
     return this.#switchedAt
-  }
-
-  protected get stallAt(): number {
-    return this.#stallAt
   }
 
   attach(player: MOQtailPlayer, sink: MediaSinkElement): void {
     this.detach()
     this.#player = player
     this.#sink = sink
-    this.#attachedAt = now()
 
     const unfollow = followData(player, (event, track) => {
       if (event.kind !== 'object' || track === undefined) return
@@ -187,10 +164,6 @@ export abstract class LadderController implements AbrController {
       this.onMedia(event, track)
     })
 
-    const onState = (state: PlayerState) => {
-      if (state === 'stalled') this.#stallAt = now()
-    }
-    player.on('statechange', onState)
     const unlisten = this.listen(player)
 
     const timer = setInterval(() => this.#tick(), TICK_MS)
@@ -198,7 +171,6 @@ export abstract class LadderController implements AbrController {
       clearInterval(timer)
       unfollow()
       unlisten()
-      player.off('statechange', onState)
     }
   }
 
@@ -212,13 +184,13 @@ export abstract class LadderController implements AbrController {
 
   /** An up the rule wants: straight away, or behind a probe when the gate is on. */
   protected up(ladder: Ladder, target: number, cause: Decision['cause'], at: number): void {
-    if (!triggersOf(this.#mode).gate) {
+    if (this.#mode !== 'gate') {
       this.#switch(ladder, target, 'Up', cause, at)
       return
     }
     if (this.#probe || !this.#probeAllowed(at)) return
 
-    this.#startProbe(ladder.playing.bitrate, target, 'gate', at)
+    this.#startProbe(ladder.playing.bitrate, target, at)
   }
 
   /** A down the rule wants: always straight away. */
@@ -251,11 +223,6 @@ export abstract class LadderController implements AbrController {
     if (!this.#started) this.#startLowest(ladder)
     this.#settleProbe(ladder, at)
 
-    if (triggersOf(this.#mode).stuck && !this.#probe && this.#stuck(ladder, at)) {
-      const next = ladder.renditions[ladder.renditions.indexOf(ladder.playing) + 1]!
-      this.#startProbe(ladder.playing.bitrate, next.bitrate, 'stuck', at)
-    }
-
     if (this.#requested === ladder.playing.bitrate) this.#requested = undefined
     const pending = this.#pending.length > 0 ? this.#pending : [{}]
     this.#pending = []
@@ -286,20 +253,12 @@ export abstract class LadderController implements AbrController {
     })
   }
 
-  /** Below the top, `STUCK_AFTER` s with no up, down or stall since the rule was ready, and the backoff over. */
-  #stuck(ladder: Ladder, at: number): boolean {
-    const top = ladder.renditions[ladder.renditions.length - 1]!
-    // From attach, not the first estimate: with keyframes that arrive in one read there is none
-    const calmSince = Math.max(this.#upAt, this.#downAt, this.#stallAt, this.#attachedAt)
-    return ladder.playing !== top && stuckDue(at, calmSince, this.readyAt) && this.#probeAllowed(at)
-  }
-
   #probeAllowed(at: number): boolean {
     const wait = this.#probeFailures === 0 ? 0 : BACKOFF[Math.min(this.#probeFailures, BACKOFF.length) - 1]!
     return at - this.#probeEndedAt >= wait
   }
 
-  #startProbe(current: number, target: number, cause: 'gate' | 'stuck', at: number): void {
+  #startProbe(current: number, target: number, at: number): void {
     const client = this.#player?.client
     if (!client) return
 
@@ -311,7 +270,6 @@ export abstract class LadderController implements AbrController {
       track,
       target,
       rate,
-      cause,
       startedAt: at,
       arrivals: [],
       ended: false,
@@ -319,7 +277,7 @@ export abstract class LadderController implements AbrController {
     }
     this.#probe = probe
     this.#probeTracks.add(track)
-    this.#pending.push({ action: 'Probe', cause, probeRateBps: rate })
+    this.#pending.push({ action: 'Probe', cause: 'gate', probeRateBps: rate })
 
     void (async () => {
       try {
@@ -399,7 +357,7 @@ export abstract class LadderController implements AbrController {
       return
     }
 
-    this.#switch(ladder, probe.target, 'Up', probe.cause, at, resultBps)
+    this.#switch(ladder, probe.target, 'Up', 'gate', at, resultBps)
   }
 
   #switch(
@@ -416,12 +374,7 @@ export abstract class LadderController implements AbrController {
 
     this.#switchedAt = at
     this.#passed = undefined
-    if (action === 'Up') {
-      this.#upAt = at
-      this.#probeFailures = 0
-    } else {
-      this.#downAt = at
-    }
+    if (action === 'Up') this.#probeFailures = 0
 
     this.#requested = bitrate
     this.#pending.push({ action, cause, switchedTo: bitrate, probeResultBps })
@@ -432,20 +385,10 @@ export abstract class LadderController implements AbrController {
   }
 }
 
-/** Whether the stuck timer is due: `STUCK_AFTER` s since the later of the last calm start and the rule being ready. */
-export function stuckDue(at: number, calmSince: number, readyAt: number): boolean {
-  return at - Math.max(calmSince, readyAt) >= STUCK_AFTER
-}
-
-/** Which probe triggers `mode` turns on. */
-export function triggersOf(mode: ProbeMode): { gate: boolean; stuck: boolean } {
-  return { gate: mode === 'gate' || mode === 'probe', stuck: mode === 'stuck' || mode === 'probe' }
-}
-
-/** A harness `abr` name: a rule, then `-probe` (both triggers), `-gate`, `-stuck` or nothing. */
+/** A harness `abr` name: a rule, then `-gate` or nothing. */
 export function parseRuleName(name: string): { rule: string; mode: ProbeMode } {
-  const match = /^(.*?)-(probe|gate|stuck)$/.exec(name)
-  return match ? { rule: match[1]!, mode: match[2] as ProbeMode } : { rule: name, mode: 'none' }
+  const match = /^(.*)-gate$/.exec(name)
+  return match ? { rule: match[1]!, mode: 'gate' } : { rule: name, mode: 'none' }
 }
 
 /** A track probe's rate for `next` on top of `current`, both in bits per second, as part 1. */

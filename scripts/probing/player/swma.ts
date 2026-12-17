@@ -218,13 +218,6 @@ export class SwmaController extends LadderController {
     return this.#signals.filter((s) => s.kind === kind).length
   }
 
-  /** Before the first estimate SWMA can't say: the stuck timer then counts from attach. */
-  protected get readyAt(): number {
-    if (Number.isNaN(this.#startedAt)) return -Infinity
-
-    return Math.max(this.#startedAt + STARTUP, this.#coolOffStart() + COOL_OFF)
-  }
-
   #coolOffStart(): number {
     return this.switchedAt > this.#congestionAt ? this.switchedAt : this.#congestionAt
   }

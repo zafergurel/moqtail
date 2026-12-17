@@ -1,6 +1,6 @@
 // Self-check of swma.ts's pure rules: npx tsx scripts/probing/player/swma.check.ts
 import assert from 'node:assert/strict'
-import { arrivalRate, delayTrend, parseRuleName, probeRate, probeVerdict, stuckDue, triggersOf } from './controller'
+import { arrivalRate, delayTrend, parseRuleName, probeRate, probeVerdict } from './controller'
 import { downTarget, highestWithin, mayGo, SlidingAverage } from './swma'
 
 const average = new SlidingAverage(2)
@@ -45,25 +45,9 @@ assert.equal(probeVerdict(noisy, 1.2e6), 'unsure')
 // Cut short: 4 of 11 objects
 assert.equal(probeVerdict(probe.slice(0, 4), 1.2e6), 'fail')
 
-// Each harness name selects its triggers: SWMA alone, gate only, stuck only, both
-const modes = {
-  swma: [false, false],
-  'swma-gate': [true, false],
-  'swma-stuck': [false, true],
-  'swma-probe': [true, true],
-}
-for (const [name, [gate, stuck]] of Object.entries(modes)) {
-  const { rule, mode } = parseRuleName(name)
-  assert.equal(rule, 'swma')
-  assert.deepEqual(triggersOf(mode), { gate, stuck }, name)
-}
-assert.deepEqual(parseRuleName('lolp-stuck'), { rule: 'lolp', mode: 'stuck' })
-
-// The stuck timer counts from the end of the rule's cool-off: an up at 0, SWMA ready at 15
-assert.equal(stuckDue(24.5, 0, 15), false)
-assert.equal(stuckDue(25, 0, 15), true)
-// A rule without a cool-off: 10 s after the last up
-assert.equal(stuckDue(10, 0, -Infinity), true)
+// A harness name: the rule alone, or with the gate
+assert.deepEqual(parseRuleName('swma'), { rule: 'swma', mode: 'none' })
+assert.deepEqual(parseRuleName('swma-u18-d12-gate'), { rule: 'swma-u18-d12', mode: 'gate' })
 console.log('swma ok')
 
 assert.equal(downTarget(ladder, 2.8e6, 4e6, 1.2), 2e6) // a looser down band keeps a higher rung

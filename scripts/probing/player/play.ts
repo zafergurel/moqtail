@@ -18,9 +18,8 @@
  * Plays the publisher's ladder with `abr({ probe })` and posts what the player did to `/log`,
  * one JSON line per decision, rendition change and state change, timed by this host's clock.
  * Runs in headless Chrome on the subscriber host: `play.html?source=<MSF URL>&certHash=<hex>&probe=fetch|track`.
- * `&abr=<rule>` or `&abr=<rule>-<probe|gate|stuck>` plays with a harness rule instead: `swma` (`swma.ts`), or
- * dash.js's `throughput` or `lolp` (`dashjs.ts`); `-probe` adds both probe triggers, `-gate` or
- * `-stuck` only one.
+ * `&abr=<rule>` or `&abr=<rule>-gate` plays with a harness rule instead: `swma` (`swma.ts`), or
+ * dash.js's `throughput` or `lolp` (`dashjs.ts`); `-gate` puts each up behind a track probe.
  */
 
 import { Action, abr, eachClient, followData, liveBuffer, MOQtailPlayer } from 'moqtail/player'
