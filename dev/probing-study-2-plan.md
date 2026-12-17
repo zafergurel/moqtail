@@ -384,7 +384,8 @@ SWMA's own bands come first (D24): a sweep of `UP` and `DOWN` (`sweep1-*`) found
 (MOS 3.10 against the demo's 2.96 at baseline and loss, below fit 44 s against 85 s), so part 2
 runs SWMA as `swma-u18-d12` and the probe arms rerun on top of it. Rerun (`trig6-*`), the gate
 is what probing adds: MOS 2.67 → 2.80 and stalls 7.6 → 4.9 s over the nine cells, at a cost in
-time below fit (42 → 67 s); the stuck timer no longer helps (MOS 2.52).
+time below fit (42 → 67 s); the stuck timer no longer helps (MOS 2.52). The gate with D23's
+hold off (`trig7-*`) has the same MOS (2.80) and fewer stalls (4.0 s), so the hold earns nothing.
 
 ### Stages
 

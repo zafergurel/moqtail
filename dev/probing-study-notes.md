@@ -15,7 +15,14 @@ How to keep it:
 
 ## Status
 
-As of 2026-12-15.
+As of 2026-12-17.
+
+- **D23's hold earns nothing (`trig7-*`).** The gate arm on `swma-u18-d12` with the hold off
+  (`-nohold`) matches the gate arm with it: mean MOS 2.80 both, stalls 4.0 s against 4.9 s, below
+  fit 71 s against 67 s, over the nine cells. Per cell the MOS goes either way within the noise of
+  5 sessions (higher in 3, lower in 5, level in 1); stalls are fewer without the hold in 5 cells,
+  more in 2. Open: the user's call on dropping the hold (D23). See findings, "The gate without
+  the hold".
 
 - **On SWMA's best bands the gate is what probing adds (`trig6-*`).** On `swma-u18-d12` the gate
   raises the mean MOS from 2.67 to 2.80 and cuts stalls from 7.6 s to 4.9 s a session over the
@@ -511,7 +518,8 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
       at baseline, with loss and with the TCP flow. Decide whether D23's hold stays. Done
       (`trig6-*`, 2026-12-15): the gate helps, the stuck timer doesn't; the hold is mixed.
 - [ ] Decide D23 with a gate arm on `swma-u18-d12` with the hold off, against `trig6-*`'s gate
-      arm (a method suffix for the controller; 45 sessions). Needs the user's go.
+      arm (a method suffix for the controller; 45 sessions). Run (`trig7-*`, 2026-12-16): the
+      hold earns nothing. Left: the user's call on dropping it.
 - [ ] The relay's scaling with cores, a model parameter (the user, 2026-12-05): one core cost
       0.088 % of a core per 1 Mbps viewer against 0.167 % on all 12 threads, so cores add
       capacity with diminishing returns. `--relay-cpu` takes a list of physical cores;
@@ -898,6 +906,34 @@ below fit / MOS / stalled s:
   At baseline and with loss it vetoed no right up; delay 3.4–5.3 s.
 - Live delay p95 on D while probing against around: 441 / 228 ms (stuck), 374 / 156 ms (both) at
   baseline; 238–261 / 263–281 ms with loss. Gate probes 112–173 against 134–213 ms.
+
+### The gate without the hold (`trig7-base`, `trig7-loss`, `trig7-cross`, 2026-12-16)
+
+45 sessions, `swma-u18-d12-gate-nohold`: the gate on SWMA's best bands, with D23's hold off (the
+`-nohold` suffix, in the probe controller only). None failed; no decision was held (181 in
+`trig6-*`'s gate arm). Seconds below fit / MOS / stalled s, the mean of 5 sessions:
+
+| Condition | Trace | + gate (`trig6`) | + gate, no hold  |
+| --------- | ----- | ---------------- | ---------------- |
+| base      | A     | 54.0, 2.89, 4.5  | 54.9, 2.84, 4.0  |
+| base      | B     | 64.1, 3.16, 1.9  | 66.4, 3.09, 1.9  |
+| base      | D     | 35.7, 4.00, 0.9  | 55.0, 4.16, 0.0  |
+| loss      | A     | 59.8, 2.56, 4.9  | 66.8, 2.56, 4.9  |
+| loss      | B     | 85.5, 3.03, 2.0  | 72.8, 3.24, 2.6  |
+| loss      | D     | 69.8, 3.73, 0.6  | 93.8, 3.59, 0.4  |
+| cross     | A     | 20.0, 1.75, 12.6 | 20.0, 1.71, 12.9 |
+| cross     | B     | 98.1, 1.97, 9.6  | 97.9, 2.04, 5.2  |
+| cross     | D     | 111.9, 2.08, 6.7 | 114.8, 1.99, 4.1 |
+| mean      |       | 66.5, 2.80, 4.9  | 71.4, 2.80, 4.0  |
+
+- The MOS is level: 2.80 both. Per cell the difference goes either way and stays within 0.2 but
+  for loss B (+0.21 without the hold) and base D (+0.16).
+- Without the hold the player stalls less: fewer stalls in 5 cells, more in 2 (loss B, cross A),
+  level in 2. That fits `trig6-*`: about half the held episodes delayed a right down until a stall.
+- The cost is time below fit, 5 s more a session: without the hold SWMA's down takes back some
+  probe-led ups that still fit, most on D (base 36 → 55 s, loss 70 → 94 s).
+- So the hold doesn't pay for itself, and it is the one piece of probe logic that overrides the
+  rule's downs. Dropping it leaves the probe layer a pure gate on ups.
 
 ### The probe arms on SWMA's best bands (`trig6-base`, `trig6-loss`, `trig6-cross`, 2026-12-15)
 
@@ -1455,3 +1491,8 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
 - 2026-12-15: `trig6-*` scored (135 sessions, none failed). On `swma-u18-d12` the gate helps
   (MOS 2.67 → 2.80, stalls 7.6 → 4.9 s) at a cost in time below fit; the stuck timer no longer
   does (MOS 2.52). D23's hold is half right, half late; a gate arm with the hold off would decide it.
+- 2026-12-16: the user's go for the hold-off gate arm. Built the `-nohold` suffix in the probe
+  controller (not in SWMA) and ran `trig7-*` (45 sessions, none failed).
+- 2026-12-17: `trig7-*` scored. Without D23's hold the gate arm has the same MOS (2.80), fewer
+  stalls (4.0 against 4.9 s) and 5 s more below fit. The hold earns nothing; dropping it is the
+  user's call.
