@@ -273,8 +273,8 @@ comparison then credits track partly for rules FETCH didn't get; state that.
 
 After a lone track pass, probe again as soon as the relay's gap allows, instead of waiting for the
 model. In the up-rule runs, 83 of 132 first passes expired before the model probed again. Cost:
-two probes about a second apart. Library only; SWMA already does this (D10). Waiting for the
-user's decision.
+two probes about a second apart. Library only; SWMA already does this (D10). **Decided
+(2026-12-18):** future work for the library's ABR, stated in the paper; not built for the study.
 
 ### D10. SWMA re-probes on its tick and lets the relay enforce the gap
 
@@ -530,7 +530,7 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
 
 ### Before part 2
 
-- [ ] D9: the confirming probe, the user's decision.
+- [x] D9: the confirming probe. Future work for the library's ABR (2026-12-18).
 - [ ] Score `pilot6-base` against the pilot's criteria (plan, "Pilot"): time below fit, wrong
       ups, MOS, probe bytes, live delay p95 while probing against not. Compare with
       `pilot5-base` and `pilot4-base`.
@@ -617,12 +617,14 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
     duration at a fixed probe rate.
 
 - [ ] Work items 1 to 8 of `dev/probing-study-2-plan.md`.
-- [ ] Live delay on trace A's drop: in `live-smoke` A rep 1, the link falls from 5 to 1.2 Mbps at
+- [x] Live delay on trace A's drop: in `live-smoke` A rep 1, the link falls from 5 to 1.2 Mbps at
       60 s while SWMA plays 2 Mbps; SWMA goes down only at 80.8 s (the 15 s cool-off after its
       up at 50.2 s), stalling all along, and the 2 Mbps track's delay grows to 10 s: nothing
       drops the backlog, and the player plays it out. Session p95 is then 8–10 s, set by this
       drop, not by probes. Decide how to score delay cost: per the plan's criterion 3, on trace
-      D only, or as p95 while probing against the seconds around it, excluding congestion.
+      D only, or as p95 while probing against the seconds around it, excluding congestion. **Decided (2026-12-18):** delay cost is
+      reported on trace D only, live p95 during probes against outside them, as the price of
+      probing (D14); criterion 3 reported as failed.
 - [ ] Split wrong up-switches into probe errors and timing (the link dropped between the decision
       and the switch landing).
 - [ ] Move the pilot scoring (`pilot_sessions.py` and the P.1203 run) into the repo's scoring
@@ -672,7 +674,7 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
       but are not run with the gate. SWMA's window, signal count, cool-off and startup are the
       demo's: a stated limitation.
 - [ ] Report `head1-*` as the one headline run; earlier runs only for the design steps.
-- [ ] Tag the study at its final state as `probing-study-2` on the `zafergurel` fork.
+- [x] Tag the study at its final state as `probing-study-2` on the `zafergurel` fork (2026-12-18).
 
 - [ ] Slides and paper state D22: SWMA as tested lets a down, and the congestion rule, run during
       its 15 s cool-off, which holds only ups; the demo holds both. This is how the method should
