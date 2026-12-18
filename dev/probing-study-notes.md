@@ -669,6 +669,10 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
 
 ### Paper and draft
 
+- [ ] One journal paper covers parts 1 and 2, 8–10 pages, IEEEtran journal (the user's call,
+      2026-12-18): `~/Desktop/switch-paper/probing-overleaf/probing.tex`, outline and page
+      budget at its top.
+
 - [ ] Question B is narrowed to SWMA (the user's call, 2026-12-18): the paper shows probing on one
       ABR on the testbed and points to the Puffer replay for scale. Throughput and LoL+ stay built
       but are not run with the gate. SWMA's window, signal count, cool-off and startup are the
