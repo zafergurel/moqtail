@@ -632,7 +632,9 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
 
 ### The judge
 
-- [ ] Validate the trend judge on a real jittery path (Wi-Fi).
+- [x] Validate the trend judge on a real jittery path (Wi-Fi). Not run: the paper states it as a
+      limitation (the user's call, 2026-12-18). The judge is tested on wired links with synthetic
+      jitter only.
 - [ ] Find why `p4d-bytes` passed 7 of 28 probes from 2 Mbps on the 3.8 Mbps link (`p4m-bbr`,
       same rate rule without the byte check: 1 of 28). Its logs can't tell: a pass records
       next / 0.9, not what the probe measured. The play page now logs every probe object
@@ -664,6 +666,13 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
 - [ ] Tag the paper and the draft at the part 1 state. Only when asked.
 
 ### Paper and draft
+
+- [ ] Question B is narrowed to SWMA (the user's call, 2026-12-18): the paper shows probing on one
+      ABR on the testbed and points to the Puffer replay for scale. Throughput and LoL+ stay built
+      but are not run with the gate. SWMA's window, signal count, cool-off and startup are the
+      demo's: a stated limitation.
+- [ ] Report `head1-*` as the one headline run; earlier runs only for the design steps.
+- [ ] Tag the study at its final state as `probing-study-2` on the `zafergurel` fork.
 
 - [ ] Slides and paper state D22: SWMA as tested lets a down, and the congestion rule, run during
       its 15 s cool-off, which holds only ups; the demo holds both. This is how the method should
