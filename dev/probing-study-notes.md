@@ -15,7 +15,15 @@ How to keep it:
 
 ## Status
 
-As of 2026-12-17.
+As of 2026-12-18.
+
+- **Probing helps SWMA, beyond chance (`head1-*`, 270 sessions).** One run, 10 sessions a cell, the
+  three arms side by side. Mean over the nine cells, with 95 % intervals: SWMA alone MOS 2.53
+  [2.47, 2.60], stalls 9.3 s; + gate 2.78 [2.72, 2.85], 5.0 s; a cautious SWMA (`UP` 2.3) 2.62
+  [2.58, 2.66], 7.7 s. The gate against SWMA alone: MOS +0.25 [+0.16, +0.34], stalls −4.2 s,
+  p < 0.001 each, at 23 s more below fit. Against the cautious SWMA it wins on all three: MOS
+  +0.16, stalls −2.7 s, 9 s less below fit (p < 0.01 each). So the probes add information, not
+  only caution. See findings, "The headline comparison".
 
 - **`DOWN` 1.2 holds below the first grid (`sweep2-*`).** At `UP` 1.8, `DOWN` 1.0 and 0.8 have
   no better MOS (2.60, 2.65 against 2.67) and stall more (9.0, 9.1 against 7.6 s) over the nine
@@ -937,6 +945,51 @@ below fit / MOS / stalled s:
 - Live delay p95 on D while probing against around: 441 / 228 ms (stuck), 374 / 156 ms (both) at
   baseline; 238–261 / 263–281 ms with loss. Gate probes 112–173 against 134–213 ms.
 
+### The headline comparison (`head1-base`, `head1-loss`, `head1-cross`, 2026-12-18)
+
+270 sessions, none failed: `swma-u18-d12` (SWMA alone), `swma-u18-d12-gate` and `swma-u23-d12`
+(a cautious SWMA: the same `DOWN`, the demo's `UP`), in one run, 10 sessions a cell. The question:
+does the gate help SWMA, and is it more than going up less often? Seconds below fit / MOS / stalled
+s, the mean of 10 sessions:
+
+| Condition | Trace | SWMA 1.8 / 1.2   | + gate           | SWMA 2.3 / 1.2   |
+| --------- | ----- | ---------------- | ---------------- | ---------------- |
+| base      | A     | 42.7, 2.45, 7.3  | 53.6, 2.66, 6.8  | 92.7, 2.43, 6.1  |
+| base      | B     | 57.7, 3.02, 4.5  | 67.2, 3.68, 0.2  | 85.9, 3.29, 1.7  |
+| base      | D     | 26.4, 3.54, 1.8  | 54.3, 3.98, 0.4  | 118.6, 3.48, 0.8 |
+| loss      | A     | 46.6, 2.39, 7.6  | 69.6, 2.52, 5.1  | 91.2, 2.27, 7.8  |
+| loss      | B     | 74.6, 2.74, 3.7  | 78.6, 3.17, 1.6  | 88.5, 3.16, 1.6  |
+| loss      | D     | 47.3, 3.31, 3.1  | 92.5, 3.46, 0.7  | 118.6, 3.56, 0.6 |
+| cross     | A     | 17.5, 1.76, 21.5 | 20.0, 1.66, 15.0 | 20.0, 1.66, 20.1 |
+| cross     | B     | 54.1, 1.82, 20.2 | 94.0, 1.90, 9.7  | 47.6, 1.88, 17.9 |
+| cross     | D     | 67.3, 1.79, 13.7 | 113.7, 2.02, 5.8 | 60.9, 1.87, 12.6 |
+
+The mean over the nine cells, with 95 % intervals (`analysis/arm_stats.py`: each cell's sessions
+resampled within the cell; the p value shuffles arm labels within each cell, 10,000 draws):
+
+| Arm            | MOS               | Stalled s         | Below fit s          |
+| -------------- | ----------------- | ----------------- | -------------------- |
+| SWMA 1.8 / 1.2 | 2.53 [2.47, 2.60] | 9.26 [8.60, 9.95] | 48.25 [45.76, 50.75] |
+| + gate         | 2.78 [2.72, 2.85] | 5.03 [4.57, 5.50] | 71.49 [68.24, 74.68] |
+| SWMA 2.3 / 1.2 | 2.62 [2.58, 2.66] | 7.69 [7.14, 8.27] | 80.44 [78.30, 82.54] |
+
+| The gate minus | MOS                          | Stalled s                    | Below fit s                     |
+| -------------- | ---------------------------- | ---------------------------- | ------------------------------- |
+| SWMA 1.8 / 1.2 | +0.25 [+0.16, +0.34] p<0.001 | −4.23 [−5.07, −3.41] p<0.001 | +23.23 [+19.09, +27.32] p<0.001 |
+| SWMA 2.3 / 1.2 | +0.16 [+0.09, +0.24] p<0.001 | −2.65 [−3.39, −1.93] p<0.001 | −8.96 [−12.86, −5.02] p=0.008   |
+
+- The gate helps SWMA: a higher MOS in 8 of 9 cells (lower on cross A, where every arm is near
+  1.7) and fewer stalls in all 9. The cost is time below fit, 23 s a session: an up waits for its
+  probe.
+- It is more than caution. Raising SWMA's `UP` to 2.3 also cuts stalls, but less (7.7 s), and
+  costs more time below fit (80 s against 71 s). The gate beats it on all three measures: the
+  probes skip the ups that would stall and keep the ones that fit. MOS higher in 8 of 9 cells,
+  fewer stalls in 6.
+- Run to run, a cell's mean moves: SWMA alone on base D had MOS 3.91 in `sweep1-*` and 3.54 here.
+  Comparisons across runs (`trig*` against `sweep1-*`) carry that; this run doesn't.
+- The intervals take the nine cells as fixed: they say how sure the means are on these traces and
+  conditions, not on other links.
+
 ### The stuck and both arms without the hold (`trig8-base`, `trig8-loss`, `trig8-cross`, 2026-12-17)
 
 90 sessions, `swma-u18-d12-stuck` and `swma-u18-d12-probe` on the code with no hold (D23
@@ -1591,3 +1644,8 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   rule's ups (`-gate`); `-stuck` and `-probe` are gone from the player and `experiment.sh`.
 - 2026-12-17: the user's call: extend the band sweep below `DOWN` 1.2 (`sweep2-*`, 90 sessions,
   none failed). `DOWN` 1.0 and 0.8 at `UP` 1.8: no better MOS, more stalls. 1.2 stays.
+- 2026-12-17: the user's call: the headline comparison with 10 sessions a cell (`head1-*`, 270
+  sessions): SWMA alone, + gate and the cautious `swma-u23-d12` in one run.
+- 2026-12-18: `head1-*` scored, none failed. The gate against SWMA alone: MOS +0.25, stalls −4.2 s
+  (p < 0.001 each), 23 s more below fit; against the cautious SWMA it wins on all three. Added
+  `analysis/arm_stats.py` for the intervals and p values.

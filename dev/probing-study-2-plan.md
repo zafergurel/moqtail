@@ -390,6 +390,9 @@ hold off (`trig7-*`) has the same MOS (2.80) and fewer stalls (4.0 s), so the ho
 gone: probes only gate ups, and every down the rule asks for goes through. Rerun without it
 (`trig8-*`), the stuck timer lowers the MOS in every cell (2.45) and both triggers sit under the
 gate alone (2.59), so the gate alone is part 2's probing method on SWMA.
+The headline comparison (`head1-*`, one run, 10 sessions a cell): the gate raises SWMA's MOS by
+0.25 [0.16, 0.34] and cuts stalls by 4.2 s a session (p < 0.001 each), at 23 s more below fit, and
+beats a cautious SWMA (`UP` 2.3) on MOS, stalls and time below fit.
 
 ### Stages
 
