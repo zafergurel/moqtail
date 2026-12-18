@@ -1670,5 +1670,8 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
 - 2026-12-17: the user's call: the headline comparison with 10 sessions a cell (`head1-*`, 270
   sessions): SWMA alone, + gate and the cautious `swma-u23-d12` in one run.
 - 2026-12-18: `head1-*` scored, none failed. The gate against SWMA alone: MOS +0.25, stalls −4.2 s
+- 2026-12-18: the paper drafted as one journal paper (8 pages, IEEEtran journal): the final
+  verdict, relay cost, Puffer across seven ABRs, SWMA with the gate; negative results left out.
+  Local commits in the Overleaf clone, not pushed. Open: authors, the moq-vs-dash citation.
   (p < 0.001 each), 23 s more below fit; against the cautious SWMA it wins on all three. Added
   `analysis/arm_stats.py` for the intervals and p values.
