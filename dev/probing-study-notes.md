@@ -674,6 +674,14 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
       but are not run with the gate. SWMA's window, signal count, cool-off and startup are the
       demo's: a stated limitation.
 - [ ] Report `head1-*` as the one headline run; earlier runs only for the design steps.
+- [ ] The paper leaves out the negative results (the user's call, 2026-12-18): the stuck timer
+      (`trig8-*`) and D23's hold (`trig7-*`) stay in these notes, not in the paper.
+- [ ] Puffer gets its own section, and answers "one ABR" (the user's call, 2026-12-18): the
+      replay keeps each viewer on Puffer's own ABR (Fugu and variants, Maguro, BBA, Unagi, BOLA)
+      and finds missed up-switches under every one (model doc section 9). SWMA on the testbed
+      shows what the gate does to an ABR's QoE; Puffer shows the need and the load across seven
+      ABRs on real viewers. Use section 9's numbers (0.96–1.45 probes per watch hour), not the
+      first replay's 33–38, which ran SWMA instead of Puffer's ABRs.
 - [x] Tag the study at its final state as `probing-study-2` on the `zafergurel` fork (2026-12-18).
 
 - [ ] Slides and paper state D22: SWMA as tested lets a down, and the congestion rule, run during
