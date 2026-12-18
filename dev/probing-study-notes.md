@@ -15,8 +15,16 @@ How to keep it:
 
 ## Status
 
-As of 2026-12-18.
+As of 2026-12-19.
 
+- **`head1-*` is under review: a player bug favoured the gate.** A live switch up asked for as a
+  group's keyframe arrives dropped that group and requested it again (fixed in moqtail#526, on
+  this branch as `a672a3f1`). SWMA alone and the cautious SWMA ask for ups on keyframe arrival;
+  the gate asks when its probe ends. In `head1-*`, 81 % of SWMA alone's ups stalled within 4 s
+  (75 % cautious, 22 % gate), most 0.5–1.0 s after the up, about 0.7 s each. Counting those
+  stalls as the bug, the gate's stall gain over SWMA alone falls from 4.2 s to about 1.8 s, and
+  over the cautious SWMA from 2.7 s to 1.6 s. `head2-*` reruns head1 with the fix (started
+  2026-12-19 00:52, about 9 hours). Don't quote head1's gains until it's scored.
 - **Probing helps SWMA, beyond chance (`head1-*`, 270 sessions).** One run, 10 sessions a cell, the
   three arms side by side. Mean over the nine cells, with 95 % intervals: SWMA alone MOS 2.53
   [2.47, 2.60], stalls 9.3 s; + gate 2.78 [2.72, 2.85], 5.0 s; a cautious SWMA (`UP` 2.3) 2.62
@@ -712,6 +720,8 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
 ### Housekeeping
 
 - [ ] `spread` is public API: run `npm run docs:build` and check the generated reference.
+- [ ] Score `head2-*` (head1 with the player switch fix) and replace head1's numbers in the paper:
+      the abstract, the SWMA section, its table and figures, and the discussion.
 
 ## Findings
 
@@ -1675,3 +1685,9 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   Local commits in the Overleaf clone, not pushed. Open: authors, the moq-vs-dash citation.
   (p < 0.001 each), 23 s more below fit; against the cautious SWMA it wins on all three. Added
   `analysis/arm_stats.py` for the intervals and p values.
+- 2026-12-19: the player's switch point dropped the group arriving when a switch up was asked for
+  on its keyframe; SWMA's ups stalled and the gate's mostly didn't, which flattered the gate in
+  `head1-*`. Fixed in the player (moqtail#526, `a672a3f1` here), deployed to both hosts (stamp
+  `0df581a6+da39a3ee5e6b + a672a3f1 player fix`, the old player build kept in
+  `~/projects/moqtail-probing-player-dist-head1` on hp). The user's call: rerun head1 as
+  `head2-*`, same arguments.
