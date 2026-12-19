@@ -728,8 +728,8 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
 - [ ] `spread` is public API: run `npm run docs:build` and check the generated reference.
 - [x] Score `head2-*` (head1 with the player switch fix) and replace head1's numbers in the paper:
       the abstract, the SWMA section, its table and figures, and the discussion.
-- [ ] Rewrite the paper's Bands paragraph from `sweep3-*`: `UP` 1.8 / `DOWN` 1.2 is no longer best on
-      every trace; it ties `u18-d10` and `u18-d08` on MOS. The user decides whether to keep it.
+- [x] Rewrite the paper's Bands paragraph from `sweep3-*`: `UP` 1.8 / `DOWN` 1.2 is no longer best on
+      every trace; it ties `u18-d10` and `u18-d08` on MOS. The user kept it; no `head2-*` rerun.
 
 ## Findings
 
@@ -1709,3 +1709,5 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
 - 2026-12-19: `sweep3-*` scored. `UP` 1.8 holds; among its `DOWN` values 1.0, 0.8 and 1.2 tie on
   MOS, 1.2 has the fewest stalls and 1.0 and 0.8 spend about 10 s less below fit. `head2-*` used
   `u18-d12`, which stays defensible; the paper's Bands paragraph needs rewriting.
+- 2026-12-19: the user kept `UP` 1.8 / `DOWN` 1.2 (a tie needs no change, no `head2-*` rerun). The
+  paper's Bands paragraph now gives the `sweep3-*` numbers (Overleaf `0a7f56f`).
