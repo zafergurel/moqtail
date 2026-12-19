@@ -1711,3 +1711,9 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   `u18-d12`, which stays defensible; the paper's Bands paragraph needs rewriting.
 - 2026-12-19: the user kept `UP` 1.8 / `DOWN` 1.2 (a tie needs no change, no `head2-*` rerun). The
   paper's Bands paragraph now gives the `sweep3-*` numbers (Overleaf `0a7f56f`).
+- 2026-12-20: reviewing the paper as a Q1 reviewer gave a major revision; the first gap is quality
+  on one ABR. `tput-smoke-*` (18 sessions, 1 rep, `throughput` and `throughput-gate`, as `head2-*`):
+  the dash.js throughput rule asks for ups and the gate probes them; no session failed. Same pattern
+  as SWMA: on its own link the gate delays ups (trace D base: below fit 1 s alone, 27 s gated);
+  under cross the rule went up 10 times on B and D, 2 wrong, and the gate let none through. The
+  scorer now counts the throughput rule's ups (9fddf506). The full run waits on the user.
