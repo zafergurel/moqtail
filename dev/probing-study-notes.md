@@ -1694,3 +1694,7 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
 - 2026-12-19: `head2-*` scored (`scored-swma/h2.json`, `h2mos.json`, `head2_report.md`), none
   failed. The gate's MOS gain over SWMA alone fell from +0.25 to +0.06 (not significant); its stall
   gain from −4.2 s to −1.8 s, all of it under cross traffic. The paper's SWMA result needs rewriting.
+- 2026-12-19: the user's call: rerun the band sweep with the player fix, since `sweep1-*` and
+  `sweep2-*` chose `UP` 1.8 / `DOWN` 1.2 on the old player. `sweep3-*` runs all eight bands
+  (`swma`, `u23-d12`, `u18-d15`, `u18-d12`, `u15-d15`, `u15-d12`, `u18-d10`, `u18-d08`), 5 reps,
+  traces A, B, D, base, loss and cross: 360 sessions, about 12 hours from 11:13.
