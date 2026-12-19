@@ -17,14 +17,14 @@ How to keep it:
 
 As of 2026-12-19.
 
-- **`head1-*` is under review: a player bug favoured the gate.** A live switch up asked for as a
-  group's keyframe arrives dropped that group and requested it again (fixed in moqtail#526, on
-  this branch as `a672a3f1`). SWMA alone and the cautious SWMA ask for ups on keyframe arrival;
-  the gate asks when its probe ends. In `head1-*`, 81 % of SWMA alone's ups stalled within 4 s
-  (75 % cautious, 22 % gate), most 0.5–1.0 s after the up, about 0.7 s each. Counting those
-  stalls as the bug, the gate's stall gain over SWMA alone falls from 4.2 s to about 1.8 s, and
-  over the cautious SWMA from 2.7 s to 1.6 s. `head2-*` reruns head1 with the fix (started
-  2026-12-19 00:52, about 9 hours). Don't quote head1's gains until it's scored.
+- **With the player switch fix, the gate's gain is mostly gone (`head2-*`, 270 sessions).** Same
+  arms and cells as `head1-*`, with moqtail#526 (`a672a3f1`). Mean over nine cells, 95 % intervals:
+  SWMA alone MOS 2.77 [2.71, 2.83], stalls 6.4 s; + gate 2.83 [2.78, 2.87], 4.5 s; cautious 2.77
+  [2.73, 2.81], 6.3 s. Gate minus SWMA alone: MOS +0.06 [−0.02, +0.13] (p 0.16), stalls −1.8 s
+  [−2.5, −1.1], below fit +22 s. Gate minus cautious: MOS +0.05 (p 0.14), stalls −1.7 s, below fit
+  −11 s. The stall gain is all under cross traffic (−5.5 s, MOS +0.16); base and loss show none.
+  Ups followed by a stall within 4 s fell from 81 % to 25 % (SWMA alone), 75 % to 16 % (cautious),
+  22 % to 4 % (gate). `head1-*`'s MOS +0.25 and stalls −4.2 s were mostly the player bug.
 - **Probing helps SWMA, beyond chance (`head1-*`, 270 sessions).** One run, 10 sessions a cell, the
   three arms side by side. Mean over the nine cells, with 95 % intervals: SWMA alone MOS 2.53
   [2.47, 2.60], stalls 9.3 s; + gate 2.78 [2.72, 2.85], 5.0 s; a cautious SWMA (`UP` 2.3) 2.62
@@ -1691,3 +1691,6 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   `0df581a6+da39a3ee5e6b + a672a3f1 player fix`, the old player build kept in
   `~/projects/moqtail-probing-player-dist-head1` on hp). The user's call: rerun head1 as
   `head2-*`, same arguments.
+- 2026-12-19: `head2-*` scored (`scored-swma/h2.json`, `h2mos.json`, `head2_report.md`), none
+  failed. The gate's MOS gain over SWMA alone fell from +0.25 to +0.06 (not significant); its stall
+  gain from −4.2 s to −1.8 s, all of it under cross traffic. The paper's SWMA result needs rewriting.
