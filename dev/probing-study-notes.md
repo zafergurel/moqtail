@@ -1717,3 +1717,5 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   as SWMA: on its own link the gate delays ups (trace D base: below fit 1 s alone, 27 s gated);
   under cross the rule went up 10 times on B and D, 2 wrong, and the gate let none through. The
   scorer now counts the throughput rule's ups (9fddf506). The full run waits on the user.
+- 2026-12-20: the user's call: the full run. `tput1-*` (`throughput`, `throughput-gate`, 10 reps,
+  traces A, B, D, base, loss and cross, 180 sessions) from 00:41, about 6 hours.
