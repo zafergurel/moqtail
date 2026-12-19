@@ -17,6 +17,12 @@ How to keep it:
 
 As of 2026-12-19.
 
+- **With the player fix, `UP` 1.8 / `DOWN` 1.2 ties the lower `DOWN` bands (`sweep3-*`, 360
+  sessions).** Mean over nine cells, 95 % intervals: `u18-d10` MOS 2.92 [2.84, 2.99], stalls 6.7 s,
+  below fit 36 s; `u18-d08` 2.89, 7.7 s, 35 s; `u18-d12` 2.83 [2.76, 2.90], 6.3 s, 46 s; the demo's
+  `u23-d15` 2.70, 7.4 s, 84 s. `u18-d12` minus `u18-d10`: MOS −0.08 [−0.19, +0.02] (p 0.18), stalls
+  −0.5 s (p 0.50), below fit +9.5 s (p 0.002). It still beats the demo (MOS +0.13, p 0.02), both
+  `DOWN` 1.5 bands (+0.22, +0.24) and `u23-d12` on below fit (−33 s). No band wins every trace.
 - **With the player switch fix, the gate's gain is mostly gone (`head2-*`, 270 sessions).** Same
   arms and cells as `head1-*`, with moqtail#526 (`a672a3f1`). Mean over nine cells, 95 % intervals:
   SWMA alone MOS 2.77 [2.71, 2.83], stalls 6.4 s; + gate 2.83 [2.78, 2.87], 4.5 s; cautious 2.77
@@ -720,8 +726,10 @@ draft should say a probe track for bandwidth estimation is sent at a constant ra
 ### Housekeeping
 
 - [ ] `spread` is public API: run `npm run docs:build` and check the generated reference.
-- [ ] Score `head2-*` (head1 with the player switch fix) and replace head1's numbers in the paper:
+- [x] Score `head2-*` (head1 with the player switch fix) and replace head1's numbers in the paper:
       the abstract, the SWMA section, its table and figures, and the discussion.
+- [ ] Rewrite the paper's Bands paragraph from `sweep3-*`: `UP` 1.8 / `DOWN` 1.2 is no longer best on
+      every trace; it ties `u18-d10` and `u18-d08` on MOS. The user decides whether to keep it.
 
 ## Findings
 
@@ -1698,3 +1706,6 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   `sweep2-*` chose `UP` 1.8 / `DOWN` 1.2 on the old player. `sweep3-*` runs all eight bands
   (`swma`, `u23-d12`, `u18-d15`, `u18-d12`, `u15-d15`, `u15-d12`, `u18-d10`, `u18-d08`), 5 reps,
   traces A, B, D, base, loss and cross: 360 sessions, about 12 hours from 11:13.
+- 2026-12-19: `sweep3-*` scored. `UP` 1.8 holds; among its `DOWN` values 1.0, 0.8 and 1.2 tie on
+  MOS, 1.2 has the fewest stalls and 1.0 and 0.8 spend about 10 s less below fit. `head2-*` used
+  `u18-d12`, which stays defensible; the paper's Bands paragraph needs rewriting.
