@@ -47,6 +47,9 @@ from trace_result import OVERHEAD, jsonl, value_at  # noqa: E402
 
 LADDER = [500_000, 1_000_000, 2_000_000, 4_000_000, 8_000_000]
 ARMS = ["swma", "swma-gate", "swma-stuck", "swma-probe"]
+# The rule's own ups: SWMA's, or dash.js's throughput rule (`history` when its switch history caps it)
+RULE_UPS = ("swma", "throughput", "history")
+RULES = ("swma", "throughput")
 STUCK_S = 10
 AFTER_UP_S = 10
 AROUND_S = 5
@@ -63,7 +66,7 @@ def sessions(runs):
     for run in runs:
         for path in sorted(Path(run).glob("*.player.jsonl")):
             cell = json.loads(Path(str(path).replace(".player.jsonl", ".json")).read_text())
-            if "failed" in cell or not cell["method"].startswith("swma"):
+            if "failed" in cell or not cell["method"].startswith(RULES):
                 continue
             log = sorted(jsonl(path), key=lambda e: e["at_us"])
             link = [tuple(int(x) for x in line.split(","))
@@ -224,8 +227,8 @@ def score(s):
         "stuck_ups": len(probe_led),
         "stuck_wrong_ups": sum(1 for at, b, cause in ups if cause == "stuck" and b > s.fit(at)),
         "stall_after_stuck_up_s": sum(s.stalled_between(at, at + AFTER_UP_S * 1_000_000) for at in probe_led),
-        "swma_ups": sum(1 for _, _, cause in ups if cause == "swma"),
-        "swma_wrong_ups": sum(1 for at, b, cause in ups if cause == "swma" and b > s.fit(at)),
+        "swma_ups": sum(1 for _, _, cause in ups if cause in RULE_UPS),
+        "swma_wrong_ups": sum(1 for at, b, cause in ups if cause in RULE_UPS and b > s.fit(at)),
         "gate_wrong_ups": sum(1 for at, b, cause in ups if cause == "gate" and b > s.fit(at)),
         "wants": [(t <= s.fit(start), outcome, delay) for start, t, outcome, delay in s.gate_wants()],
         "p95_probe_ms": during, "p95_around_ms": around,
