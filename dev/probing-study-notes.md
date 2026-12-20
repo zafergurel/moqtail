@@ -1734,3 +1734,9 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   and a results paragraph; abstract, Q4, contributions, discussion, limitations, conclusion and
   future work say two throughput ABRs. Still 10 pages. Next, the user's ask: port dash.js's
   throughput rule as a MOQtail ABR (as SWMA in PR 525) and compare it with the ML ABR.
+- 2026-12-20: `throughputAbr()` ported to plugin-abr on `feat/throughput-abr` (dd522abb, local
+  worktree `throughput-abr`, not pushed). hp comparison ML / SWMA / throughput running in
+  `~/abr3` (3 reps, none/4000/2000 kbit/s, 90 s). The user's call: MOS adds little; a variant
+  `probe-without-mos.tex` (Overleaf 2c22323, local) leads the ABR section with stalls and
+  below fit, one merged table for both ABRs, new figures `gate-summary` and
+  `swma-timeline-stalls`; MOS is one "check" paragraph. Phases 4/5 keep their MOS.
