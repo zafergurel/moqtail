@@ -1729,3 +1729,8 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
 - 2026-12-20: `tput1-*` scored. The gate's stall cut under cross carries over to the throughput rule
   (−2.7 s, half SWMA's), its MOS gain there does not; with loss it raises the MOS by 0.23. Overall
   +0.07 MOS at p 0.05. The paper can now show the gate on two ABRs; the user decides.
+- 2026-12-20: the user's call: add the throughput rule to the paper. Overleaf fd47b1a (local, not
+  pushed): section "Probing With ABRs on the Testbed" gets a dash.js subsection, Table `tab:tput`
+  and a results paragraph; abstract, Q4, contributions, discussion, limitations, conclusion and
+  future work say two throughput ABRs. Still 10 pages. Next, the user's ask: port dash.js's
+  throughput rule as a MOQtail ABR (as SWMA in PR 525) and compare it with the ML ABR.
