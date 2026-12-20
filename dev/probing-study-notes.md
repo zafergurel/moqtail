@@ -15,8 +15,15 @@ How to keep it:
 
 ## Status
 
-As of 2026-12-19.
+As of 2026-12-20.
 
+- **The gate on a second ABR, dash.js's throughput rule (`tput1-*`, 180 sessions).** Mean over nine
+  cells: alone MOS 2.72 [2.68, 2.76], stalls 7.2 s, below fit 57 s; + gate 2.79 [2.74, 2.83], 6.0 s,
+  65 s. Gate minus alone: MOS +0.07 [+0.01, +0.13] (p 0.05), stalls −1.2 s [−1.9, −0.4] (p 0.007),
+  below fit +7.9 s. Per condition: base MOS −0.05, stalls 0, below fit +11 s; loss MOS +0.23
+  [0.09, 0.36] (p 0.008), stalls −0.9 s, below fit 0; cross MOS +0.03 (p 0.49), stalls −2.7 s
+  [−4.0, −1.4] (p 0.002), below fit +12 s. Under cross the rule alone went up 112 times, 23 wrong;
+  the gate let none through and 3 right ups. At base the gate let 2 wrong ups through (alone: 0).
 - **With the player fix, `UP` 1.8 / `DOWN` 1.2 ties the lower `DOWN` bands (`sweep3-*`, 360
   sessions).** Mean over nine cells, 95 % intervals: `u18-d10` MOS 2.92 [2.84, 2.99], stalls 6.7 s,
   below fit 36 s; `u18-d08` 2.89, 7.7 s, 35 s; `u18-d12` 2.83 [2.76, 2.90], 6.3 s, 46 s; the demo's
@@ -1719,3 +1726,6 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   scorer now counts the throughput rule's ups (9fddf506). The full run waits on the user.
 - 2026-12-20: the user's call: the full run. `tput1-*` (`throughput`, `throughput-gate`, 10 reps,
   traces A, B, D, base, loss and cross, 180 sessions) from 00:41, about 6 hours.
+- 2026-12-20: `tput1-*` scored. The gate's stall cut under cross carries over to the throughput rule
+  (−2.7 s, half SWMA's), its MOS gain there does not; with loss it raises the MOS by 0.23. Overall
+  +0.07 MOS at p 0.05. The paper can now show the gate on two ABRs; the user decides.
