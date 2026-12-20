@@ -1745,3 +1745,10 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   SWMA 54 %; no stalls. 4 Mbps: throughputAbr 70 % 1080p (flaps 1080/720, 4 switches, 0.02 s
   stalls), ML and SWMA stay at 720p. 2 Mbps: all ~95 % 540p; stalls ML 0.81 s, throughput 0.31 s,
   SWMA 0.02 s.
+- 2026-12-20: review fix in throughputAbr (fast step: a one-read group moves up one rung), PR 528
+  opened from the fork. The user's call: rerun throughputAbr on hp with the fix (9 runs, same
+  backup folder, `results-post.jsonl`). No limit 91 % 1080p, 0 s stalls; 2 Mbps 96 % 540p,
+  0.90 s; 4 Mbps 84 % 1080p but 2.48 s stalls a run (0, 3.3, 4.1 s). Three more 4 Mbps runs
+  with decisions logged (`results-diag.jsonl`: 6.6, 0, 6.5 s): the fast step never fired; the
+  rule's estimate sits near 3.2 Mbps, above 1080p's 2.84, so it holds 1080p with a thin margin
+  and stalls by chance. dash.js behaviour, not the fix. PR 528 table updated with the rerun.
