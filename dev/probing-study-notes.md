@@ -1740,3 +1740,8 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   `probe-without-mos.tex` (Overleaf 2c22323, local) leads the ABR section with stalls and
   below fit, one merged table for both ABRs, new figures `gate-summary` and
   `swma-timeline-stalls`; MOS is one "check" paragraph. Phases 4/5 keep their MOS.
+- 2026-12-20: hp comparison done (`~/development/moqtail-probing-results/abr3-compare-20261220`,
+  27 runs, one ML run at no limit failed to connect). No limit: throughputAbr 93 % 1080p, ML 90 %,
+  SWMA 54 %; no stalls. 4 Mbps: throughputAbr 70 % 1080p (flaps 1080/720, 4 switches, 0.02 s
+  stalls), ML and SWMA stay at 720p. 2 Mbps: all ~95 % 540p; stalls ML 0.81 s, throughput 0.31 s,
+  SWMA 0.02 s.
