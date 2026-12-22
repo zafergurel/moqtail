@@ -1766,3 +1766,7 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
 - 2026-12-22: the user's call: the paper shows the delay trend only. Both versions get
   "The probes' verdicts" and Table `tab:verdicts` (base / loss / cross: probes, no room, passed
   with no room, failed with room, unsure), Overleaf local commit, not pushed. Still 10 pages.
+- 2026-12-22: the user's call: the paper is the no-MOS version, `probe-without-mos.tex`; later
+  edits go there only. Both versions got the abstract fixes from the review (M1): no "only spare
+  capacity", the no-false-fit claim limited to the emulated lossless link, and Puffer's missed
+  ups as what probes would have caught in the replay.
