@@ -1770,3 +1770,14 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   edits go there only. Both versions got the abstract fixes from the review (M1): no "only spare
   capacity", the no-false-fit claim limited to the emulated lossless link, and Puffer's missed
   ups as what probes would have caught in the replay.
+- 2026-12-22: Wi-Fi tests dropped: the user's advisor finds home Wi-Fi not meaningful and
+  suggests 3G/LTE traces instead (M7). Downloaded to
+  `~/development/moqtail-probing-results/traces-dl/`: Norway HSDPA 3G (Riiser 2013, 86 logs),
+  Ghent 4G/LTE (van der Hooft 2016, 40 logs), Mahimahi LTE (Netravali 2015; traces from
+  Sprout, Winstein 2013; 6 files). `scripts/probing/analysis/plot_traces.py` writes
+  `traces-examples.png` and `traces-cdf.png` there. Per-second rate p10 / median / p90 (Mbps):
+  A–D 2.0 / 3.8 / 7.0, Norway 0.11 / 0.98 / 2.49 (51 % of seconds under 1 Mbps), Ghent
+  9.3 / 28.8 / 54.0, Mahimahi 1.7 / 6.4 / 20.6. The median change from the previous second is
+  17–19 % in all three real sets; A–D change in under 5 % of seconds. Norway fits the
+  0.5–8 Mbps ladder as is; Ghent needs scaling down. The four bib entries are in
+  `probing.bib` (Overleaf local commit 74e9ecd, not pushed, not cited yet).
