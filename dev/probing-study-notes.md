@@ -1781,3 +1781,19 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   17–19 % in all three real sets; A–D change in under 5 % of seconds. Norway fits the
   0.5–8 Mbps ladder as is; Ghent needs scaling down. The four bib entries are in
   `probing.bib` (Overleaf local commit 74e9ecd, not pushed, not cited yet).
+- 2026-12-22: plan for the cellular trace run (`cell1-*`), waiting on the user:
+  - Loader: `analysis/make_traces.py` cuts 120 s windows from the downloads into
+    `scripts/probing/traces/<name>.steps` ("t rate" per second, then "120 end");
+    `experiment.sh` takes `--traces` names besides A–D and reads the file. Steps already change
+    tc in place (`tc class change`), so 1 s steps don't reset the queue. Rate 0 means "no limit"
+    to `set_bandwidth.sh`, so steps are floored at 100 kbit/s.
+  - Traces: 26 windows. Norway 3G 10 (two per mode: bus, metro, tram, car, train; ferry if
+    short), Ghent 4G 10 scaled by 1/7 (median about 4 Mbps), Mahimahi LTE 6 (one per file, as
+    recorded). A window is kept if its mean is within the 0.5–8 Mbps ladder; picked with a
+    fixed seed.
+  - Arms: `swma-u18-d12`, `swma-u18-d12-gate`, `throughput`, `throughput-gate`. Base condition
+    only (100 ms, 300 ms queue, no loss, no cross): the trace is the variation.
+  - Size: 26 × 4 × 3 reps = 312 sessions, about 11 h (tput1 took about 2 min a session).
+    Smoke test first: 3 traces × 4 arms × 1 rep, about 25 min.
+  - Scoring: the scorer is trace-agnostic (reads `.link.csv`), but "fits" against the rate of
+    one second is noisy on real traces; also score against the mean of the next 4 s.
