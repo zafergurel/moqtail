@@ -1756,9 +1756,13 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   stronger one). The user's call: the minimum set for M2 (the paper's verdict has no accuracy
   table of its own) is the log analysis; Wi-Fi (M7) waits for a machine the user will give.
   `scripts/probing/analysis/gate_probe_verdicts.py` scores every gate probe of `head2-*` and
-  `tput1-*` (1,129) with the old rate verdict and the delay trend, against room = link (halved
-  under cross) minus the playing rung. Its delay-trend verdicts match the player's in 1,118.
+  `tput1-*` (1,149) with the old rate verdict and the delay trend, against room = link (halved
+  under cross) minus the playing rung. Its delay-trend verdicts match the player's decisions in
+  1,118 of 1,129 probes a cross-check could pair.
   Probes fire only on the rule's ups, so 43 had no room: wrong passes new 4, old 2, all under
   cross. Wrong fails with room: new 134 against old 412, with 288 unsure. By condition, new /
   old wrong fails: base 5 / 10, loss 12 / 61, cross 117 / 341. Wrong passes stay with the
   phase 1–3 re-judge (4,416 probes, 1 against 20).
+- 2026-12-22: the user's call: the paper shows the delay trend only. Both versions get
+  "The probes' verdicts" and Table `tab:verdicts` (base / loss / cross: probes, no room, passed
+  with no room, failed with room, unsure), Overleaf local commit, not pushed. Still 10 pages.
