@@ -1804,3 +1804,10 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   `wrong_up_switches_ahead`: fit against the link's mean over the next 4 s. Copied to both hosts
   (stamp `... + a672a3f1 player fix + cellular traces`; no full deploy, so the player build
   stays). `cell-smoke` (n3g-01, g4g-01, mm-02; four arms; 1 rep) from 20:20.
+- 2026-12-22: `cell-smoke` done, 12/12 played. The 4 s fit had a bug (steps after the window
+  counted negative); fixed, self-tested, cells rescored, the scorer re-copied to both hosts.
+  Gated arms probe 12–18 times a session on g4g-01 and mm-02. Every arm sits below fit most of
+  the session (below 80–108 s of 120; mean 0.8–1.4 Mbps against a best of 2.1–2.4) with a
+  buffer near 0.9 s. On n3g-01 (mean 0.97 Mbps, dips to 0.14) all four arms stall 16–20 s at the
+  0.5 Mbps rung, with no ups to gate: windows under the lowest rung only add noise. Wrong ups:
+  1 in 12 sessions. The gate cut stalls in 3 of 3 pairs on g4g-01 and mm-02, one rep each.

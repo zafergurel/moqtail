@@ -66,7 +66,7 @@ def score(log, link, ladder, share=1.0):
     # over the next FIT_WINDOW_US: what the rung has to sustain, not one second's rate.
     def fit_ahead_at(at):
         spans = steps(link_times, link_values, at + FIT_WINDOW_US)
-        bits = sum(v * (min(u, at + FIT_WINDOW_US) - max(t, at)) for t, u, v in spans if u > at)
+        bits = sum(v * (min(u, at + FIT_WINDOW_US) - max(t, at)) for t, u, v in spans if u > at and t < at + FIT_WINDOW_US)
         return rung_for(bits / FIT_WINDOW_US)
 
     cuts = sorted({started, end, *(t for t in rung_times + link_times if started < t < end)})
@@ -301,6 +301,9 @@ def self_test():
     # A one-second spike to 5 at 7 s: the up to 4 fits that second, not the next four
     spike = score(log, [(0, 2.1), (7_000_000, 5), (8_000_000, 2.1)], ladder)
     assert spike["wrong_up_switches"] == 0 and spike["wrong_up_switches_ahead"] == 1, spike
+    # Steps after the window don't count: a later drop to 1 leaves the next 4 s at 5
+    late = score(log, [(0, 2.1), (7_000_000, 5), (12_000_000, 1)], ladder)
+    assert late["wrong_up_switches_ahead"] == 0, late
 
     assert jain([2, 2]) == 1 and jain([4, 0]) == 0.5 and jain([0, 0]) is None
     probe_log = log[:2] + [
