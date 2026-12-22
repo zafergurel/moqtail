@@ -1797,3 +1797,10 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
     Smoke test first: 3 traces × 4 arms × 1 rep, about 25 min.
   - Scoring: the scorer is trace-agnostic (reads `.link.csv`), but "fits" against the rate of
     one second is noisy on real traces; also score against the mean of the next 4 s.
+- 2026-12-22: the user's call: build and smoke. `analysis/make_traces.py` cut 25 windows into
+  `scripts/probing/traces/` (Norway 10, Ghent 10, Mahimahi 5: TMobile-LTE-short has no window
+  with a mean in the ladder); `index.csv` names each window's source. `experiment.sh` takes
+  their names in `--traces`. `player_result.py` adds `below_ahead_s`, `above_ahead_s`,
+  `wrong_up_switches_ahead`: fit against the link's mean over the next 4 s. Copied to both hosts
+  (stamp `... + a672a3f1 player fix + cellular traces`; no full deploy, so the player build
+  stays). `cell-smoke` (n3g-01, g4g-01, mm-02; four arms; 1 rep) from 20:20.

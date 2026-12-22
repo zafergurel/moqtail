@@ -41,6 +41,8 @@ from trace_result import OVERHEAD, jsonl, steps, value_at
 MIN_PLAYED_US = 5_000_000
 # play.html logs an ABR decision every half second.
 DECISION_US = 500_000
+FIT_WINDOW_US = 4_000_000
+SAMPLE_US = 100_000
 
 
 def score(log, link, ladder, share=1.0):
@@ -54,9 +56,18 @@ def score(log, link, ladder, share=1.0):
     link_times = [t for t, _ in link]
     link_values = [r for _, r in link]
 
+    def rung_for(rate):
+        return max([b for b in ladder if b * OVERHEAD <= rate * share], default=ladder[0])
+
     def fit_at(at):
-        rate = value_at(link_times, link_values, at) * share
-        return max([b for b in ladder if b * OVERHEAD <= rate], default=ladder[0])
+        return rung_for(value_at(link_times, link_values, at))
+
+    # A recorded trace moves every second, so a rung also "fits" against the link's mean
+    # over the next FIT_WINDOW_US: what the rung has to sustain, not one second's rate.
+    def fit_ahead_at(at):
+        spans = steps(link_times, link_values, at + FIT_WINDOW_US)
+        bits = sum(v * (min(u, at + FIT_WINDOW_US) - max(t, at)) for t, u, v in spans if u > at)
+        return rung_for(bits / FIT_WINDOW_US)
 
     cuts = sorted({started, end, *(t for t in rung_times + link_times if started < t < end)})
     below = above = bits = best = 0.0
@@ -68,6 +79,9 @@ def score(log, link, ladder, share=1.0):
         below += seconds if rung < fit else 0
         above += seconds if rung > fit else 0
     span = (end - started) / 1e6
+    grid = range(started, end, SAMPLE_US)
+    below_ahead = sum(SAMPLE_US for t in grid if value_at(rung_times, rung_values, t) < fit_ahead_at(t)) / 1e6
+    above_ahead = sum(SAMPLE_US for t in grid if value_at(rung_times, rung_values, t) > fit_ahead_at(t)) / 1e6
 
     states = [e for e in log if e["event"] == "state" and e["at_us"] >= started]
     stalls = [(e["at_us"], n["at_us"] if n else end) for e, n in zip(states, states[1:] + [None]) if e["state"] == "stalled"]
@@ -86,6 +100,9 @@ def score(log, link, ladder, share=1.0):
         "switches": len(renditions),
         "up_switches": len(ups),
         "wrong_up_switches": sum(1 for at, bitrate in ups if bitrate > fit_at(at)),
+        "below_ahead_s": below_ahead,
+        "above_ahead_s": above_ahead,
+        "wrong_up_switches_ahead": sum(1 for at, bitrate in ups if bitrate > fit_ahead_at(at)),
         "stalls": len(stalls),
         "stalled_s": stalled,
         "rebuffer_ratio": stalled / span,
@@ -281,6 +298,9 @@ def self_test():
     assert score(log, [(0, 4.2), (6_000_000, 6)], ladder, share=0.5)["below_s"] == 2
     # The up to 4 lands at 7 s, after the link rose to 5 at 6 s: right, though the link was 2.1 at 3 s
     assert score(log, [(0, 2.1), (6_000_000, 5)], ladder)["wrong_up_switches"] == 0
+    # A one-second spike to 5 at 7 s: the up to 4 fits that second, not the next four
+    spike = score(log, [(0, 2.1), (7_000_000, 5), (8_000_000, 2.1)], ladder)
+    assert spike["wrong_up_switches"] == 0 and spike["wrong_up_switches_ahead"] == 1, spike
 
     assert jain([2, 2]) == 1 and jain([4, 0]) == 0.5 and jain([0, 0]) is None
     probe_log = log[:2] + [

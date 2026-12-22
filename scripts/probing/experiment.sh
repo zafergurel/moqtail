@@ -43,7 +43,8 @@
 #   --cross <kind>      Competing traffic through the same shaped link, one long flow
 #                       from the relay host: none, tcp (Cubic, iperf3) or quic-bbr3
 #                       (BBRv3, quinn's perf tool from PERF) (default none)
-#   --traces <list>     Link traces A, B, C or D (see trace_steps); replaces --rates
+#   --traces <list>     Link traces A, B, C, D (see trace_steps) or recorded ones named after
+#                       scripts/probing/traces/<name>.steps; replaces --rates
 #                       and --probes
 #   --methods <list>    How the client goes up the ladder: none and/or paced for the
 #                       test client; fetch and/or track for the browser player's
@@ -162,7 +163,10 @@ if [ -n "$TRACES" ]; then
   # One cell per method: the method takes the place of the probe, the trace that
   # of the rate.
   PROBES="$METHODS"; RATES="$TRACES"
-  [[ "$TRACES" =~ ^[ABCD](,[ABCD])*$ ]] || die "--traces are A, B, C or D"
+  for t in ${TRACES//,/ }; do
+    [[ "$t" =~ ^[ABCD]$ ]] || [ -f "$SCRIPT_DIR/traces/$t.steps" ] \
+      || die "--traces are A, B, C, D or a name in scripts/probing/traces/"
+  done
   [[ "$METHODS" =~ ^(none|paced|fetch|track|$RULES)(,(none|paced|fetch|track|$RULES))*$ ]] \
     || die "--methods are none, paced, fetch, track, or a rule: swma, throughput, lolp, each also with -gate"
 fi
@@ -560,6 +564,11 @@ probe_seconds() {
 # The steps of a trace: one "<second> <bit/s>" line each, then "<second> end".
 # With --trace-reference every rate is scaled to that reference capacity.
 trace_steps() {
+  # A recorded trace plays as cut (see analysis/make_traces.py).
+  if [ -f "$SCRIPT_DIR/traces/$1.steps" ]; then
+    cat "$SCRIPT_DIR/traces/$1.steps"
+    return
+  fi
   local reference=4000000
   [ "$1" = A ] && reference=2000000
   native_trace_steps "$1" | awk -v to="${TRACE_REFERENCE:-$reference}" -v from="$reference" \
