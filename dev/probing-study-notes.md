@@ -1811,3 +1811,7 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   buffer near 0.9 s. On n3g-01 (mean 0.97 Mbps, dips to 0.14) all four arms stall 16–20 s at the
   0.5 Mbps rung, with no ups to gate: windows under the lowest rung only add noise. Wrong ups:
   1 in 12 sessions. The gate cut stalls in all 4 pairs on g4g-01 and mm-02 (one rep each, so no claim yet).
+- 2026-12-22: the user's call: keep Norway as is (3G answers "does probing hurt on a poor
+  link"; a 1 Mbps bar for Norway alone would look like picking traces). The paper describes the
+  window rule (mean within the 0.5–8 Mbps ladder). `cell1-*` (25 traces, four arms, 3 reps,
+  300 sessions) from 22:50, about 10.5 h.
