@@ -1752,3 +1752,13 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   with decisions logged (`results-diag.jsonl`: 6.6, 0, 6.5 s): the fast step never fired; the
   rule's estimate sits near 3.2 Mbps, above 1080p's 2.84, so it holds 1080p with a thin margin
   and stalls by chance. dash.js behaviour, not the fix. PR 528 table updated with the rerun.
+- 2026-12-22: Q1 reviewer pass on both paper versions (major revision; the no-MOS variant is the
+  stronger one). The user's call: the minimum set for M2 (the paper's verdict has no accuracy
+  table of its own) is the log analysis; Wi-Fi (M7) waits for a machine the user will give.
+  `scripts/probing/analysis/gate_probe_verdicts.py` scores every gate probe of `head2-*` and
+  `tput1-*` (1,129) with the old rate verdict and the delay trend, against room = link (halved
+  under cross) minus the playing rung. Its delay-trend verdicts match the player's in 1,118.
+  Probes fire only on the rule's ups, so 42 had no room: wrong passes new 4, old 2, all under
+  cross. Wrong fails with room: new 134 against old 412, with 288 unsure. By condition, new /
+  old wrong fails: base 5 / 10, loss 12 / 61, cross 117 / 341. Wrong passes stay with the
+  phase 1–3 re-judge (4,416 probes, 1 against 20).
