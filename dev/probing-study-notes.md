@@ -1893,3 +1893,9 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   (500 ms, 2 s, g50, greedy b152778-d1000); then `r2-base`, `r2-tcp`, `r2-quic` (traces A, B,
   D; fetch and track; the library's ML ABR). R2 uses BBR, not BBRv3: BBRv3 needs part 1's
   backported relay build, and the ABR sections all ran on BBR. About 19 h in all.
+- 2026-12-23 17:52: R1 8 of 9 runs done (`r1-pair-0.5-1` at 54/120, R2 queued). Shipping verdict:
+  8 false fits in 560 sessions without room (1.4 %; two passes, if independent, 0.02 %); 6 of
+  them BBR under a TCP flow, 2 Cubic at 1 % loss. No false fit on the base pairs, RTT, queue,
+  jitter or ablations. False no-fits: Cubic at 1 % loss 22/60, at 5 % 30/60, Cubic under TCP 24.
+  Unsure: RTT 600 ms 20/60, queue 70 ms BBR 17, BBR under TCP 38. The greedy ablation isn't
+  scored (no target rate; check). Scorer skips sessions without live delay stats.

@@ -93,7 +93,7 @@ def score(run):
         v = verdict(c, probe_rows(path, str(s["request_id"])))
         out[key][(t, v)] += 1
         out[key]["n"] += 1
-        if t == "fail" and room >= 0.7:
+        if t == "fail" and room >= 0.7 and c.get("live_p95_rise_ms") is not None:
             rises[key].append(c["live_p95_rise_ms"])
     return meta, out, rises
 
