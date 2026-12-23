@@ -1851,3 +1851,8 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   pages by cutting the replay's limits paragraph (in Limitations already), tightening "Two
   views" (now naming 4G and LTE) and "A probe has a cost", and dropping "uses only the room
   the media leaves" from Active probing. Overleaf local commit, not pushed.
+- 2026-12-23: the user flagged Bentaleb et al., "Toward One-Second Latency: Evolution of Live
+  Media Streaming", IEEE COMST 28 (2026), DOI 10.1109/COMST.2025.3555514, as important. Cited
+  in the intro's low-latency ABR sentence and in Background 2.2 (which now cites the survey
+  instead of listing ACTE, LoL+ and L2A again). Kept 10 pages: shorter future work, and the
+  P.1203 caveat left only in Metrics. Overleaf local commits 8b4cf5b and this one, not pushed.
