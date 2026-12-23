@@ -1837,3 +1837,9 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   significance. Both rewritten in `probe-without-mos.tex` that way; the limitations, the verdict
   paragraph and the first future-work item were tightened to keep 10 pages. Overleaf local
   commit, not pushed.
+- 2026-12-23: Overleaf had the user's change (Deniz Ugur removed from the authors). In
+  `probe-without-mos.tex`: "cell" replaced (it meant both one session and a trace × condition):
+  a session is one repetition, a configuration what part 1 repeats, a scenario a trace under a
+  condition (and each cellular window); the gate-summary figure's legend follows. The Metrics
+  paragraph now gives one sentence per verdict rule and defines PCT and PDT. quinn gets a
+  GitHub footnote. Overleaf local commit, not pushed; 10 pages.
