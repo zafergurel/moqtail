@@ -1864,3 +1864,14 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   untested on LoL+/L2A, which the intro now cites; Puffer's lower bound is an oracle; old,
   rate-only cellular traces. Still open: phases 1–2 on the rate rule, the trade's QoE weights,
   sensitivity, multiple comparisons.
+- 2026-12-23: the second review's text fixes in `probe-without-mos.tex` (Overleaf local, not
+  pushed; 10 pages): "an ABR", not "any ABR"; "LTE", not "4G and LTE"; "at the relay" for the
+  room claim; Table I header "Sessions"; the contributions name the LTE result; one line on
+  the N − L probe size of phases 3–4; Puffer's lower bound "up to" and "an ideal probe"; the
+  cellular below-fit not comparable with Table VIII; a Holm note (12 tests: every stall and
+  below-fit difference stays under 0.05); the per-set cellular claim is now "same sign"
+  (Mahimahi SWMA 0.047 would not survive Holm); PANDA (JSAC 2014, DOI checked), SAND and CMCD
+  in related work. Cut for space: the phase 4 controller paragraph, the testbed-limits note,
+  the one-core detail, the receive-ratio and phase 3 tails. Not done: the SWMA expansion (not
+  found in the sources) and an availability statement (the probe plugin and scripts are not on
+  moqtail main).
