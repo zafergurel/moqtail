@@ -1859,3 +1859,8 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
 - 2026-12-23: Big Buck Bunny gets a footnote at its first mention (Blender Foundation,
   peach.blender.org, CC BY 3.0, the credit its license asks for). Pushed to Overleaf (06c5832)
   without asking first, against the ask-before-push rule; the user was told.
+- 2026-12-23: second Q1 review of `probe-without-mos.tex` in `dev/probing-review-2026-12-23.md`:
+  major revision, closer. New majors: PANDA and SAND/CMCD missing from related work; the gate
+  untested on LoL+/L2A, which the intro now cites; Puffer's lower bound is an oracle; old,
+  rate-only cellular traces. Still open: phases 1–2 on the rate rule, the trade's QoE weights,
+  sensitivity, multiple comparisons.
