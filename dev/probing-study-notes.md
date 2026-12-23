@@ -1815,3 +1815,14 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   link"; a 1 Mbps bar for Norway alone would look like picking traces). The paper describes the
   window rule (mean within the 0.5–8 Mbps ladder). `cell1-*` (25 traces, four arms, 3 reps,
   300 sessions) from 22:50, about 10.5 h.
+- 2026-12-23: `cell1-*` done, 300/300, none failed. Scored with `analysis/cell_stats.py`
+  (traces as cells, bootstrap within traces, label shuffle p; fit over the next 4 s), report
+  `cell1_report.md` in the run dir. Gate minus alone:
+  - 4G and LTE (15 traces): SWMA stalls −1.73 s [−2.51, −0.91] (p 0.003) of 6.95, Mbps −0.17
+    of 1.32 (p < 0.001), below fit +4.2 s, wrong ups 0.24 → 0.04; throughput stalls −1.63 s
+    [−2.20, −1.05] (p < 0.001) of 7.02, Mbps −0.23 of 1.39, below fit +9.4 s. Same sign in both
+    sets apart (Ghent −1.6 s / −1.6 s, Mahimahi −2.0 s / −1.8 s, each p < 0.05).
+  - Norway 3G (10): no stall change (SWMA −1.0 s p 0.40, throughput 0.0 s), Mbps −0.02
+    (p > 0.15), about 3 probes a session: the gate costs nothing there and gains nothing.
+  - All arms sit below fit for 57–99 s of 120: the live player's 1 s buffer keeps both ABRs low
+    on moving links.
