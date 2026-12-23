@@ -1826,3 +1826,9 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
     (p > 0.15), about 3 probes a session: the gate costs nothing there and gains nothing.
   - All arms sit below fit for 57–99 s of 120: the live player's 1 s buffer keeps both ABRs low
     on moving links.
+- 2026-12-23: the user's call: add `cell1-*` to the paper. `probe-without-mos.tex` gets
+  subsection "Recorded cellular links" (`sec:cellular`) with Table `tab:cellular` (stalled s,
+  Mbps per set and arm), plus a line each in the abstract, question 4, limitations (traces
+  replay only the rate) and conclusion. To stay at 10 pages: the cross paragraph's probe counts,
+  the "Errors on the safe side" tail and the "Two views" opener were cut, and the new bib
+  entries lost their pages. Overleaf local commit, not pushed (with 74e9ecd, the bib).
