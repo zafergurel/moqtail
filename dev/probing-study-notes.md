@@ -1832,3 +1832,8 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   replay only the rate) and conclusion. To stay at 10 pages: the cross paragraph's probe counts,
   the "Errors on the safe side" tail and the "Two views" opener were cut, and the new bib
   entries lost their pages. Overleaf local commit, not pushed (with 74e9ecd, the bib).
+- 2026-12-23: the user's rule for the abstract and the conclusion: context and goal, methods
+  (enough to judge credibility, with sizes), headline results with numbers, one line of
+  significance. Both rewritten in `probe-without-mos.tex` that way; the limitations, the verdict
+  paragraph and the first future-work item were tightened to keep 10 pages. Overleaf local
+  commit, not pushed.
