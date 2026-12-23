@@ -1875,3 +1875,10 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   the one-core detail, the receive-ratio and phase 3 tails. Not done: the SWMA expansion (not
   found in the sources) and an availability statement (the probe plugin and scripts are not on
   moqtail main).
+- 2026-12-23: the user's rule: no result from an old tool or method stays in the paper. Audit
+  in `dev/probing-rerun-plan.md`: Section V (phases 1–5) and the re-judge are old tools or the
+  rate rule; the relay cost, Puffer (but for its 1-in-17 error input), sweep3, head2, tput1,
+  the verdict table and cell1 are current. Required: R1 verdict accuracy on the emulated link
+  (about 2,000 sessions, about 7 h), R2 track vs FETCH in the player (360 sessions, about 12 h,
+  or 6 h at 5 reps), R3 Puffer rerun offline; phase 3 dropped. Optional: LoL+ gate, sensitivity,
+  5G traces. Waiting on the user.
