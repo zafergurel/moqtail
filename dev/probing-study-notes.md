@@ -1882,3 +1882,14 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   (about 2,000 sessions, about 7 h), R2 track vs FETCH in the player (360 sessions, about 12 h,
   or 6 h at 5 reps), R3 Puffer rerun offline; phase 3 dropped. Optional: LoL+ gate, sensitivity,
   5G traces. Waiting on the user.
+- 2026-12-23: the user's call: run R1 and R2. Smokes passed (`r1-smoke`: 6/6 right on 1→2;
+  `r2-smoke`: FETCH and track probes run, 50 objects one per group; trace D stays at 2 Mbps).
+  `analysis/r1_score.py` scores open-loop probes with the shipping verdict (byte check, delay
+  trend, 2σ; fewer than 3 objects unsure, as the player), truth = room (link, halved under
+  cross, minus live) over the probe rate. Links per switch at room 0.5, 0.85, 1.0, 1.18, 1.5,
+  2.5. Queued from 11:48, BBR and Cubic, 10 reps: `r1-pair-0.5-1`, `r1-pair-1-2`,
+  `r1-pair-2-4`, `r1-rtt` (2, 300, 600 ms), `r1-queue` (70, 1000 ms), `r1-loss` (1, 5 %),
+  `r1-jitter` (20 ms), `r1-cross` (TCP, links doubled for the fair share), `r1-ablation`
+  (500 ms, 2 s, g50, greedy b152778-d1000); then `r2-base`, `r2-tcp`, `r2-quic` (traces A, B,
+  D; fetch and track; the library's ML ABR). R2 uses BBR, not BBRv3: BBRv3 needs part 1's
+  backported relay build, and the ABR sections all ran on BBR. About 19 h in all.
