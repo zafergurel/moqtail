@@ -1843,3 +1843,11 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   condition (and each cellular window); the gate-summary figure's legend follows. The Metrics
   paragraph now gives one sentence per verdict rule and defines PCT and PDT. quinn gets a
   GitHub footnote. Overleaf local commit, not pushed; 10 pages.
+- 2026-12-23: the user: the intro overclaimed that a low-latency player has nothing to
+  measure. Rewritten: low-latency ABRs estimate with bursts, heuristics and online learning
+  (ACTE, Bentaleb NOSSDAV 2019; LoL+, Bentaleb TMM 2022; L2A, Karagkioules MMSys 2020; DOIs
+  checked on Crossref) and do well; the gap is that they read only the media they receive, so
+  room above the playing rate shows only in bursts. Background 2.2 says the same. Kept at 10
+  pages by cutting the replay's limits paragraph (in Limitations already), tightening "Two
+  views" (now naming 4G and LTE) and "A probe has a cost", and dropping "uses only the room
+  the media leaves" from Active probing. Overleaf local commit, not pushed.
