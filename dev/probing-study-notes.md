@@ -1907,3 +1907,13 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   without a competitor FETCH 1.4–1.7 s vs track 0.6–0.7 s (during probes 2.5–2.8 s vs ~1 s);
   stalls mixed (no competitor: track 0.75 vs 1.31 Cubic, 3.63 vs 3.01 BBR); a TCP flow takes
   the link and both stall 11–16 s; QUIC BBRv3: similar stalls, fewer wrong ups with track.
+- 2026-12-24: Section V rewritten from R1 and R2 (Overleaf local, not pushed; 10 pages): new
+  verdict experiments and player experiments in the methodology (matrix 1,920 sessions, traces
+  A, B, D), "The Verdict and the Probe Track" with Tables verdict-acc, ablation and fetch; phase
+  3, the rate rule, the re-judge, SLoPS/Completion metrics, MOS and Jain for phases 4–5 gone;
+  abstract, Q1, design (two passes from 8 of 600), discussion, limitations and conclusion
+  restated. R2 tests (pairs by trace, cc, competitor, rep): wrong ups 15 vs 4 p 0.024; live
+  p95 no competitor 1.57 vs 0.68 s p < 0.001; stalls level (p ≥ 0.1); under TCP the live p95
+  during a track probe 5.4 vs 2.4 s (p < 0.001), not explained. Open: R3 (Puffer upper bound
+  still on 1 in 17): the Puffer day is gone from hp (`~/projects/moqtail-probing/puffer`), so
+  it needs a 14 GB re-download. The library's `TRACK_CONFIRMING` comment still says 1 in 17.
