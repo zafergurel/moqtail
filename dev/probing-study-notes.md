@@ -1917,3 +1917,12 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   during a track probe 5.4 vs 2.4 s (p < 0.001), not explained. Open: R3 (Puffer upper bound
   still on 1 in 17): the Puffer day is gone from hp (`~/projects/moqtail-probing/puffer`), so
   it needs a 14 GB re-download. The library's `TRACK_CONFIRMING` comment still says 1 in 17.
+- 2026-12-24: the Puffer day was gone: `deploy.sh`'s `rsync --delete` wiped
+  `~/projects/moqtail-probing/puffer` (my placement, 2026-12-06). Re-downloaded the four files
+  the replay reads to hp `~/data/puffer/2026-11-29T11_2026-11-30T11/` (7.2 GB with the sorted
+  copies), outside any deploy folder; the deploy now excludes `puffer` (bb4ae4d7). The user:
+  the data is part of the study, keep it. R3: the replay at 1/17 reproduces the paper exactly
+  (7,559 / 11,443 probes, 2,487 gained), so the data matches. At 8/600: lower bound unchanged;
+  upper 11,254 probes, 1.43 per watch hour, 2,736 rungs gained; refusals and CPU unchanged at
+  the stated precision. Paper (Overleaf local): 0.96–1.43, 7,559–11,254, the replay text cites
+  8 of 600, puffer-abrs.pdf regenerated. Runs in `~/data/puffer/{old17,r3}/` (symlinks).
