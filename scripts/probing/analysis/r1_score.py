@@ -70,7 +70,8 @@ def probe_rows(json_path, request_id):
 def truth(session, cross):
     link = session["rate"] / (2 if cross != "none" else 1)
     room = (link - session["live_bps"]) / session["probe_summary"]["target_rate"]
-    if room >= 1:
+    # The links are set in whole bits per second, so the 1.0 link can fall a bit short of the probe
+    if room >= 1 - 1e-5:
         return "pass", room
     if room < 0.9:
         return "fail", room

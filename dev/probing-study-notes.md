@@ -1926,3 +1926,11 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   upper 11,254 probes, 1.43 per watch hour, 2,736 rungs gained; refusals and CPU unchanged at
   the stated precision. Paper (Overleaf local): 0.96–1.43, 7,559–11,254, the replay text cites
   8 of 600, puffer-abrs.pdf regenerated. Runs in `~/data/puffer/{old17,r3}/` (symlinks).
+- 2026-12-24: reviewer: use FP/TP terms; "wrong up" doesn't say up or down. Paper (Overleaf
+  local, 10 pages): positive = pass; TP, TN, FP, FN, unsure abstains; FP rate and TP rate;
+  "up-switch false positive" for wrong ups, below fit = up-switch false negatives, downs always
+  go through; Tables III, IV, V, IX headers. Found and fixed an R1 scorer bug: the 1.0 link
+  is set 1 bit/s under the rounded probe rate, so it scored "either"; now passes truth within
+  1e-5. FN rise (Cubic loss 1 % 22→26, 5 % 30→40; TCP Cubic 24→34, BBR 1→2; loss 5 % BBR
+  2→3; jitter 0→5 BBR, 0→1 Cubic); FP unchanged (8). Rates over Table III: FP 8/480 1.7 %,
+  TP 761/960 79 %; without loss or a competitor FP 0/360, TP 672/720 93 %, FN 7.
