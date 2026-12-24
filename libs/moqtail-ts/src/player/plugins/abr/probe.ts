@@ -98,7 +98,8 @@ const PROBE_QUIET = 0.5
 const TREND_CONFIDENCE = 2
 /**
  * Track probes in a row that must pass to go up. Each verdict is already a test with confidence, so
- * fewer are needed than FETCH's `CONFIRMING`; one alone still passes wrongly about once in 17.
+ * fewer are needed than FETCH's `CONFIRMING`; one alone still passed on a link without room in 8 of 600
+ * sessions, all with loss or a competing flow.
  */
 const TRACK_CONFIRMING = 2
 
