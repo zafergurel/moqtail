@@ -58,8 +58,8 @@ PROBE_SECONDS = 1.0
 # Judged once the relay ended it and nothing came for 0.5 s
 PROBE_JUDGED = PROBE_SECONDS + 0.5
 PASS_FRESH = 10.0
-# One pass alone is wrong about once in 17 (part 1)
-WRONG_PASS = 1 / 17
+# One pass alone passed on a link without room in 8 of 600 sessions (verdict experiments, R1)
+WRONG_PASS = 8 / 600
 # The library's prober's default object rate; each object on its own stream (g1)
 PROBE_OBJECTS = 50
 # Below the top rung this long without a move: stalled (the player's STUCK_AFTER)
