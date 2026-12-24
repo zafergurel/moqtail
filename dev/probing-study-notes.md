@@ -1899,3 +1899,11 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   jitter or ablations. False no-fits: Cubic at 1 % loss 22/60, at 5 % 30/60, Cubic under TCP 24.
   Unsure: RTT 600 ms 20/60, queue 70 ms BBR 17, BBR under TCP 38. The greedy ablation isn't
   scored (no target rate; check). Scorer skips sessions without live delay stats.
+- 2026-12-24: R1 and R2 done, none failed. R1 (shipping verdict): 8 false fits in 600 sessions
+  without room (1.3 %; two passes, if independent, 0.018 %); 0.5→1 clean. Greedy ablation
+  (b152778-d1000, judged against 1.22 Mbps): fails every time (60 of 60 with room said no):
+  bursts leave a delay slope a paced probe doesn't. R2 (library ML ABR, A/B/D, BBR+Cubic, 10
+  reps, 60 sessions per method per competitor): wrong ups FETCH 15 of 180 vs track 4; live p95
+  without a competitor FETCH 1.4–1.7 s vs track 0.6–0.7 s (during probes 2.5–2.8 s vs ~1 s);
+  stalls mixed (no competitor: track 0.75 vs 1.31 Cubic, 3.63 vs 3.01 BBR); a TCP flow takes
+  the link and both stall 11–16 s; QUIC BBRv3: similar stalls, fewer wrong ups with track.
