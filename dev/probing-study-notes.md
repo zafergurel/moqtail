@@ -1948,3 +1948,8 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   traces only; the 0.5→1 delay rise (209 / 89 ms) was missing. Table fetch now has up-switches
   (133 F, 99 T): under a competitor track goes up less (32 vs 86), and under QUIC its FP share
   per up is no better (4 of 22 vs 8 of 58). The text says so.
+- 2026-12-27: tagged `probing-study-3` on the fork: the state behind the paper as pushed to
+  Overleaf (406257f). It covers sweep3, head2, tput1, cell1, R1, R2, the Puffer replay and the
+  scoring scripts. Since R1 and R2 ran, only a comment in `probe.ts`, `deploy.sh` and the
+  analysis scripts changed. The runs' metadata records no commit, so the link from a run to its
+  code is by date. The competing BBRv3 flow is `probing-study-1-perf` on `zafergurel/quinn`.
