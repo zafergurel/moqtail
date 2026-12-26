@@ -1934,3 +1934,17 @@ three passes) 17 of 43. CUBIC and BBRv3 on trace D show the same pattern.
   1e-5. FN rise (Cubic loss 1 % 22→26, 5 % 30→40; TCP Cubic 24→34, BBR 1→2; loss 5 % BBR
   2→3; jitter 0→5 BBR, 0→1 Cubic); FP unchanged (8). Rates over Table III: FP 8/480 1.7 %,
   TP 761/960 79 %; without loss or a competitor FP 0/360, TP 672/720 93 %, FN 7.
+- 2026-12-26: the unexplained TCP gap (live p95 5.4 vs 2.4 s while a probe ran) was the metric,
+  not the probes. `live_delay_p95_probe_ms` counts delay only while a half-second decision still
+  says `probing`: 411 of FETCH's 549 probes under TCP started and ended between decisions and
+  were never counted, against 6 of track's 544. New `r2_score.py` takes the 3 s after every probe
+  request for both: TCP 5.87 (F) vs 5.22 s (T), p 0.15; QUIC BBRv3 3.34 vs 2.03 s, p < 0.001;
+  none 2.77 vs 0.82 s, p < 0.001. It reproduces the rest of the fetch table. The gate section's
+  "while a probe runs" delays are track probes only, which that metric does count.
+- 2026-12-26: reviewer pass over the paper (Overleaf local, not pushed; 10 pages). Fixed: the
+  greedy row was hand-scored before the 1.0-link fix (FN 60 → 80 of 80; `r1_score.py` now scores
+  it); Limitations still said Cubic failed 24 of 40 (34); the abstract and conclusion gave the
+  live delay claim without "no competing flow"; "up to half under a competing flow" held for two
+  traces only; the 0.5→1 delay rise (209 / 89 ms) was missing. Table fetch now has up-switches
+  (133 F, 99 T): under a competitor track goes up less (32 vs 86), and under QUIC its FP share
+  per up is no better (4 of 22 vs 8 of 58). The text says so.

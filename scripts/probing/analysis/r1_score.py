@@ -67,9 +67,14 @@ def probe_rows(json_path, request_id):
     return sorted(rows)
 
 
+def probe_rate(session):
+    """The rate the probe asks about; a greedy probe names none, so it is judged as the paced one."""
+    return session["probe_summary"].get("target_rate") or session["next_bps"] / 0.9 - session["live_bps"]
+
+
 def truth(session, cross):
     link = session["rate"] / (2 if cross != "none" else 1)
-    room = (link - session["live_bps"]) / session["probe_summary"]["target_rate"]
+    room = (link - session["live_bps"]) / probe_rate(session)
     # The links are set in whole bits per second, so the 1.0 link can fall a bit short of the probe
     if room >= 1 - 1e-5:
         return "pass", room
@@ -86,7 +91,7 @@ def score(run):
     for path in sorted(Path(run).glob("*_rep*.json")):
         c = json.loads(path.read_text())
         s = c.get("probe_summary") or {}
-        if "failed" in c or "refused" in s or not s.get("target_rate") or not s.get("planned_bytes"):
+        if "failed" in c or "refused" in s or not s.get("planned_bytes"):
             out[(c.get("cc"), c.get("probe"))]["skipped"] += 1
             continue
         key = (c["cc"], c["probe"], c["delay_ms"], c["queue_ms"], c["loss_pct"])
@@ -116,7 +121,9 @@ def main(runs):
             rise = sorted(rises[key])
             median = f"{rise[len(rise) // 2]:.0f}" if rise else "–"
             print(f"| {label} | {key[0]} | {key[1]} | {key[2]} | {key[3]} | {key[4]} | {c['n']} | {false_fit} | {false_no_fit} | {unsure} | {median} |")
-            # Single-pass wrong rate on links without room, for the Puffer replay
+            # Single-pass wrong rate on links without room, for the Puffer replay, which sends paced probes
+            if "-r" not in key[1]:
+                continue
             totals["no room"] += sum(v for k, v in c.items() if isinstance(k, tuple) and k[0] == "fail")
             totals["false fit"] += false_fit
     if totals["no room"]:
